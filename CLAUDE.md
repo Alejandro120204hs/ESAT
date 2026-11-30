@@ -58,8 +58,9 @@ nunca inglés, en toda la UI. Instalación nueva: README (`.env.example` con MyS
 `SUPERADMIN_*` / `ADMIN_GENERAL_*`; es lo único que siembra: los datos de prueba siguen yendo directo a la BD).
 **Nunca deshacer migraciones** con datos: `AppServiceProvider::protegerMigraciones` lo niega (A12); se vuelve atrás
 restaurando un respaldo. **Nada de dinero ni historial se borra**: la BD rechaza (RESTRICT) borrar un estudiante con
-matrícula, una matrícula con cobros/recibos, y una cuenta que registró recibos, notas, asistencia o auditoría (B35); las
-cuentas se desactivan. `database/esat.sql` es un volcado de la BD local con
+matrícula, una matrícula con cobros/recibos, y una cuenta que registró recibos, notas, asistencia o auditoría (B35), ni un
+grupo con historial de matrículas o contenido del Aula, ni un estudiante con intentos de evaluación (ES29); las cuentas se
+desactivan. `database/esat.sql` es un volcado de la BD local con
 datos personales, hashes y sesiones: **no subirlo a Git**.
 
 Los problemas abiertos de la revisión completa (21-10-2026) están en `HALLAZGOS.md`,
@@ -97,7 +98,9 @@ tienen panel (ver "Panel Docente" y "Panel Estudiante"). La secretaría, el Admi
 el estudiante y el docente tienen su propio perfil (`estudiante/perfil` y `docente/perfil`, desde `ProfileController@edit`; ninguno de los dos cambia su nombre). **Nadie elimina su propia
 cuenta** (no hay `DELETE /profile`: borraría en cascada matrículas, pagos y recibos).
 El teléfono, también el de `/profile`, se guarda solo con dígitos y debe ser un celular
-(`^3\d{9}$`).
+(`^3\d{9}$`). En el perfil del estudiante y del docente, **cambiar el correo pide la contraseña actual** (`clave_actual`,
+el campo aparece al editar el correo), lo que cambia va a la auditoría y el celular del estudiante no puede ser el de su
+contacto de emergencia (`ProfileUpdateRequest`, ES18).
 
 **Convención de contraseña**: la clave inicial de cualquier cuenta creada
 (admin, estudiante, etc.) es su número de documento/cédula — no se pide
@@ -195,6 +198,9 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   `ValidationException`; la Form Request sola no basta. Una matrícula vigente por estudiante también la exige la BD
   (`matriculas.vigente_de`, columna calculada: no se escribe; al insertar por SQL, nombrar las columnas). Códigos y
   consecutivos nuevos: `Configuracion::bloquear()`. Un choque de índice único responde 409 (`bootstrap/app.php`).
+  Las escrituras del estudiante en el Aula bloquean su fila de `users` y su matrícula (en ese orden) y leen la evaluación o
+  la actividad con bloqueo **compartido** (todo el grupo responde a la vez); la hora de llegada se toma antes de esperar
+  bloqueos y el archivo se guarda antes de la transacción (auditoría del panel Estudiante, ES16).
 - Los datos de prueba se insertan **directo en la BD** (no seeders), sin
   marcarlos como ficticios.
 - Datos propios de un rol van en una tabla de perfil 1 a 1 con `users`
@@ -238,6 +244,9 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   dos usan `PagoService::elegirPlan` (matrícula bloqueada; solo activa, con grupo y sin plan; elegido, no cambia), que
   genera las cuotas **desde el inicio de clases** (`primeraCuota`: el día 10 del mes en que empieza el grupo, o del
   siguiente si empieza después del 10; las que ya pasaron quedan vencidas) y lo registra en la auditoría de la matrícula.
+  Si se aplazó y volvió, el plan cobra **lo mismo que si lo hubiera elegido desde el principio**
+  (`PagoService::tramosDeCuotas`: las cuotas que vencían hasta el aplazamiento y las que faltan desde el reintegro con
+  `primeraCuotaDesde`, la misma del reintegro; `fechasCuotas` da esas fechas para el aviso de vencidas, ES11).
 - **Matrículas** (`Admin/Matriculas/MatriculaController` + `PagoController`, `Academico/MatriculaService`,
   `Finanzas/PagoService`): la matrícula **guarda su grupo** (`matriculas.curso_id`; `curso_estudiante`
   sigue siendo la lista del grupo y se mantiene sincronizada). Una matrícula **vigente** (activa o
@@ -274,7 +283,7 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     "Por matricular".
   - **Derecho de matrícula**: vence al iniciar clases del grupo (`vencimientoDerecho`). **No bloquea el ingreso**
     (decidido el 24-11-2026, lo pidió el cliente; antes no lo dejaba entrar): sin pagarlo entra igual, la deuda se
-    acumula como cualquier cobro vencido y no se gradúa sin paz y salvo (`derechoVencido` ya no se usa para el acceso).
+    acumula como cualquier cobro vencido y no se gradúa sin paz y salvo (`derechoVencido` se quitó, ES27).
     Al **aplazar** sin haberlo pagado queda **en espera**
     (`fecha_vencimiento` null) y vence al iniciar el grupo al que se reintegre; si ya lo pagó se le
     guarda. Al **retirarse** antes de que venza, se anula (con abono parcial o pagado completo, A9): de lo
@@ -415,13 +424,24 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   "Otras matrículas de X". Matrículas tiene 3 pestañas: vigentes (activas/aplazadas), Por matricular
   (sin matrícula vigente: nunca matriculados, o retirados/graduados que vuelven) y Finalizadas
   (graduadas/retiradas, solo consulta).
+- **Endurecimiento** (auditoría del panel Estudiante, ES19–ES20 y su revisión):
+  - `CabecerasDeSeguridad` (middleware global, también en 404/419) pone `nosniff`, `X-Frame-Options: SAMEORIGIN` y
+    `Referrer-Policy`;
+  - todo nombre de archivo subido pasa por `App\Support\Archivos::nombre()`: sin caracteres de control ni de formato y
+    con una extensión de las aceptadas. Al agregar una subida, usarlo; si acepta otra extensión, agregarla a
+    `Archivos::EXTENSIONES`;
+  - "¿Olvidaste tu contraseña?" responde siempre lo mismo (tampoco "espera un momento") y tiene `throttle:6,1`;
+  - `PATCH /profile` y `PUT /password` tienen `throttle:10,1`;
+  - sin CSP todavía: los paneles pasan sus datos en `<script>` en línea y haría falta un nonce.
 - **Login** (`LoginRequest`): una cuenta con `activo=0` no puede ingresar, y cada ingreso
   guarda `users.ultimo_acceso` (también el de la cookie "Recordarme": listener de `Login` en `AppServiceProvider`, B22). El middleware `EnsureAccountIsEnabled` (agregado al grupo `web` en
   `bootstrap/app.php`) revisa lo mismo **en cada petición**: si la cuenta se desactiva o se bloquea,
   cierra la sesión abierta (y con ella la cookie "Recordarme") y vuelve al login
   con el motivo; a un `fetch` le responde 401. La regla vive en un solo lugar,
   `EnsureAccountIsEnabled::motivo()`, y `LoginRequest` usa la misma: si se agrega otra razón para
-  bloquear el acceso, va ahí. `User::$attributes` pone `activo = true` también en memoria; en
+  bloquear el acceso, va ahí. El bloqueo **por intentos fallidos** solo frena los ingresos nuevos: una sesión ya abierta
+  (o la cookie "Recordarme") sigue (`motivo($user, enSesion: true)` en cada petición), para que nadie saque a otra
+  persona escribiendo mal su clave (ES4). `User::$attributes` pone `activo = true` también en memoria; en
   pruebas, un modelo que otra petición cambió hay que `refresh()`-arlo antes de `update()`.
   `pagos:vencer` está programado en `routes/console.php`, pero nada ejecuta el scheduler.
 - `EstudianteService::matriculaVigente()` / `grupoDeMatricula()`: matrícula y grupo que se
@@ -458,7 +478,9 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   (sus clases de todos los grupos) y Reportes (`pasos` de cada matrícula). Las matrículas de un grupo, también las que ya
   se cambiaron: `Curso::matriculasEnGrupo()` (cargar `matriculas` y `matriculasDelHistorial` con `grupos`). Quien se cambió
   aparece en el grupo viejo como **"trasladado"** ("Cambió de grupo", solo consulta); su docente viejo solo califica los
-  módulos que terminó antes de irse (`NotasRequest`). Pruebas en `tests/Feature/Admin/HistorialGruposMatriculaTest.php`.
+  módulos que terminó antes de irse (`NotasRequest`). Un módulo sin nota que no se cruza con ninguna ventana es
+  **`no_cursado`** (`Matricula::cruzaVentanas`, la regla de `cursoAqui` del docente) en el panel del estudiante y en
+  Calificaciones: no es pendiente del docente (ES10). Pruebas en `tests/Feature/Admin/HistorialGruposMatriculaTest.php`.
 - **Festivos y "No hubo clase"** (decidido con el usuario el 27-11-2026): `App\Support\Festivos` calcula los festivos de
   Colombia (ley Emiliani, Pascua por Meeus); `config('academico.festivos')` los apaga (las pruebas de fechas fijas lo hacen).
   El docente marca "No hubo clase" con motivo (`POST docente/asistencia/{curso}/sin-clase` y `/con-clase` para deshacer,
@@ -524,12 +546,15 @@ sus comunicados, foro y perfil en `tests/Feature/Docente/ComunicacionDocenteTest
 el Aula en Notas y lo que imprime en `tests/Feature/Docente/AulaMaterialTest.php`.
 Panel Estudiante: acceso por rol, redirección y su perfil en `tests/Feature/Estudiante/PanelEstudianteTest.php`; lo
 que ve y lo que guarda (plan de pago —también el que elige la Secretaría—, comunicados leídos, foro, evaluaciones,
-entregas y lo que crea y califica el docente en su Aula virtual) en `tests/Feature/Estudiante/BackendEstudianteTest.php`.
+entregas y lo que crea y califica el docente en su Aula virtual) en `tests/Feature/Estudiante/BackendEstudianteTest.php`;
+la auditoría del panel (HALLAZGOS §11: correctas en la gracia, reabrir, sesión, otras deudas, aplazado, plan tras reintegro,
+grupo anterior, archivos, límites, foro; y los bajos: correo con clave, recuperar clave, cabeceras, tema cerrado, avance,
+aviso de vencidas, clase de hoy, RESTRICT del Aula) en `tests/Feature/Estudiante/AuditoriaEstudianteTest.php`.
 Sitio público (una página por programa y escuela, rutas de siempre, cierre del footer):
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 372 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 417 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -711,7 +736,7 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
   `sedeId()`, que el general sobrescribe con la elegida) o agregan lo propio (malla del programa, sedes de un comunicado).
   Todo queda en la auditoría con la sede afectada (`Auditoria::registrar(..., $sedeId)`).
   - Programas: la malla se guarda en orden (conserva ids), las horas del programa = suma de módulos, y con notas **o
-    evaluaciones/actividades del Aula virtual** en sus módulos la malla no cambia (`Programa::mallaEnUso`). Un programa no
+    evaluaciones/actividades/material del Aula virtual** en sus módulos la malla no cambia (`Programa::mallaEnUso`). Un programa no
     se desactiva, ni sale de "activo" desde el formulario, ni deja de ofrecerse en una sede (Admin o secretaría) con
     grupos vigentes **o estudiantes aplazados** (`Programa::impedimentoParaRetirar`). **La duración (meses y división) no cambia con matrículas vigentes** (activas o aplazadas) en el
     programa: sus cuotas y su grado dependen de ella; el formulario la muestra bloqueada (`vigentes`) y lo valida
@@ -781,12 +806,19 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
     límite** (`evaluaciones.duracion_minutos`, `Evaluacion::DURACIONES` o sin límite). Con tiempo, el estudiante ve las
     preguntas al pulsar Comenzar (`POST estudiante/aula/evaluaciones/{id}/iniciar`, tabla `evaluacion_intentos`: abrirla
     otra vez no reinicia el reloj); su tiempo termina en `Evaluacion::terminaPara` (nunca después del cierre), el reloj usa
-    los segundos que da el servidor (`intento.restante`), lo marcado se guarda en `sessionStorage` y al llegar a cero se
-    envía solo: lo que falte queda con `respuestas_estudiante.opcion_id` null y cuenta como malo (60 s de gracia,
-    `GRACIA_SEGUNDOS`). Quien la comenzó y no envió a tiempo queda sin responder. Una evaluación **ya comenzada o
-    respondida se corrige** (textos, cierre —se puede conservar uno vencido— y la respuesta correcta, que recalcula
-    `es_correcta` de quienes ya respondieron) pero no se agregan ni quitan preguntas u opciones, no cambia el tiempo y no se
-    elimina. Pruebas en `tests/Feature/Docente/EvaluacionesTest.php`.
+    los segundos que da el servidor (`intento.restante`), lo marcado se guarda en `localStorage` (clave
+    `aul-marcas-{estudiante}-{evaluación}`, una marca por pregunta: dos pestañas se juntan; se borra al terminar, al abrir
+    el Aula si ya no sirve y al cerrar sesión) y al llegar a cero se envía solo: lo que falte queda con
+    `respuestas_estudiante.opcion_id` null y cuenta como malo (20 s de gracia, `GRACIA_SEGUNDOS`, ES17; un envío que falla
+    por red, sesión o servidor se reintenta cada 3 s dentro de la gracia y conserva las marcas; agotada, queda sin responder).
+    Quien la comenzó y no envió a tiempo queda sin responder (salir de la página con el tiempo corriendo pregunta antes).
+    Además del reloj de cada segundo, `armarAlarmas` deja avisos únicos desde la hora de fin y se revisa al volver a la
+    pestaña: Chrome despierta los relojes repetidos de una pestaña oculta una vez por minuto, más que la gracia.
+    Las correctas le llegan al estudiante solo **pasada la gracia** (`Evaluacion::correctasVisibles`, ES1). Una evaluación
+    **ya comenzada o respondida se corrige** (textos, cierre —se puede conservar uno vencido— y la respuesta correcta, que
+    recalcula `es_correcta` de quienes ya respondieron) pero no se agregan ni quitan preguntas u opciones, no cambia el
+    tiempo y no se elimina. Una que **ya cerró no cambia su cierre** (`Evaluacion::NO_REABRIR`, en la Form Request y en el
+    servicio, ES2): para dar más tiempo se publica otra. Pruebas en `tests/Feature/Docente/EvaluacionesTest.php`.
   - **Comunicados** (`comunicados/index`, `com-`, `Docente/Comunicados/ComunicadoController` +
     `Comunicacion/ComunicadoDocenteService`, decidido con el usuario el 24-11-2026): pestaña Recibidos (lo que la
     secretaría o el Admin manda a toda la sede o a los docentes; lista + lector del Estudiante, abrir lo marca leído) y Mis
@@ -846,14 +878,24 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
   de `fechasModulos` y el estado de `Calificacion::estado()` (o `no_cursado`, `sin_nota`, `en_curso`, `por_iniciar`); clases
   desde su matrícula hasta que se aplazó/retiró (P/T/A/E, sin registrar, hoy, futura) y % de `AsistenciaService::porcentaje`;
   pagos con `PagoService::resumen` (cobros, recibos sin anulados, "A pagar este mes" = vencido + del mes, y cuántas cuotas
-  quedarían vencidas con cada plan); comunicados visibles (su sede o rol, o su grupo; publicados, sin archivar, con matrícula
-  vigente y cuenta activa); foro de su sede sin lo oculto. Cada vista lo pasa con `@include('estudiante.partials.datos')`
+  quedarían vencidas con cada plan: sin cuotas de $ 0 y descontando el saldo a favor); comunicados que le llegan
+  (`ComunicadoService::recibidosPorEstudiante`, junto a `personas()`: su sede o rol, o su grupo; publicados, sin archivar,
+  con matrícula vigente y cuenta activa); foro de su sede sin lo oculto. Todo con la hora de `datos($ahora)` (nunca
+  `today()`), y el panel recibe `reloj` (ms del servidor) y `zona` (minutos): `EST_DATOS.minutosAhora()` / `hoyAhora()` dan
+  la hora de la sede aunque el equipo tenga otra, y al pasar la medianoche `datos.js` cambia `D.hoy` y avisa con el evento
+  `est:nuevo-dia` (el Inicio se recarga, ES26). Si dos escrituras se cruzan, `datos.js` se queda con la respuesta de
+  `reloj` más alto (la que el servidor armó después). Cada vista lo pasa con `@include('estudiante.partials.datos')`
   (`window.EST_SERVIDOR`: datos, institución de Admin › Configuración, sede, logo y rutas) y
   `public/assets/js/estudiante/datos.js` arma `EST_DATOS` y `EST_API` (`fetch` con CSRF; 401/419 recarga, 422 muestra el
-  primer error). Toda escritura responde `{ok, mensaje, datos}` y `datos.js` reemplaza `EST_DATOS` sin recargar.
+  primer error; 409/429/500 con mensaje propio). Toda escritura responde `{ok, mensaje, datos}` y `datos.js` reemplaza
+  `EST_DATOS` sin recargar. El foro (lo más pesado) solo se arma en su pantalla y sus escrituras (`datos(..., conForo:
+  true)`; en las demás `foro` es null, ES15). Las escrituras tienen **límite de frecuencia** por estudiante
+  (`AppServiceProvider::limitarEscrituras`: `throttle:estudiante` 60/min; `throttle:estudiante-publicar` —temas,
+  respuestas y reportes del foro, entregas— 10/min y 100/día; ES14).
 - Pantallas (cada una con su Blade/CSS/JS y su prefijo):
-  - **Inicio** (`dashboard`, `ini-`): saludo con resumen, clase de hoy, tu avance (promedio, módulos aprobados,
-    asistencia), pendientes con enlace (por responder y entregar, por habilitar, pagos, comunicados sin leer) y el horario
+  - **Inicio** (`dashboard`, `ini-`): saludo con resumen, clase de hoy, tu avance (el % de la carrera lo calcula
+    `PanelEstudianteService::avance`: clases dictadas de su grupo ÷ clases del grupo, congelado el día en que se aplazó,
+    retiró o graduó; promedio, módulos aprobados, asistencia), pendientes con enlace (por responder y entregar, por habilitar, pagos, comunicados sin leer) y el horario
     semanal del Docente con un solo grupo (tono neutro `ini-c-grupo`).
   - **Mi programa** (`programa/index`, `mpr-`): pestañas Notas (malla con nota, estado y lo que tiene en el Aula) y
     Asistencia (calendario del mes con P/T/A/E, lista de faltas, tardes y excusas); **boletín imprimible** (informativo:
@@ -864,18 +906,27 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
     mínimo 1,0) y las correctas solo viajan **después del cierre**; una actividad recibe y **cambia su archivo hasta la fecha
     límite** o hasta que el docente la califique (PDF, Word, JPG o PNG, ≤ 10 MB, disco privado `aula/{sede}/actividad-{id}`;
     el archivo viejo se borra después de guardar); ninguna calcula la nota del módulo (la sigue poniendo el docente en
-    Notas). Solo responde o entrega quien tiene la matrícula **activa** en el grupo. `?id=evaluacion-ID` o
+    Notas). Solo responde o entrega quien tiene la matrícula **activa** en el grupo. El Aula es la de su grupo y la de
+    los grupos de su historial (`AulaService::paraMatricula`): cada ítem trae `participa` (puede responder o entregar),
+    `grupo` (grupo anterior) y `leToco` (estuvo abierto mientras estaba en el grupo); lo demás es **Solo consulta**, no
+    cuenta como pendiente ni como "no respondida", y `aulaMotivo` dice por qué (aplazado, retirado, graduado; ES9, ES12).
+    Archivos: el anterior se borra cuando la petición confirma y el nuevo si se deshace (`borrarAlConfirmar`, ES13).
+    `?id=evaluacion-ID` o
     `?id=actividad-ID` (evaluaciones y actividades son tablas distintas y repiten números), `?modulo=ID`. Pestaña
     **Material** (27-11-2026) con lo que sube el docente, y la guía de cada actividad en su cajón.
   - **Mis pagos** (`pagos/index`, `pag-`): solo consulta (se paga en la sede): elegir el plan una vez (`POST
     estudiante/pagos/plan`, `PagoService::elegirPlan`, con aviso de las cuotas que ya vencieron y confirmación), estado de
     cuenta (a pagar este mes, próxima cuota, pagado), cobros y recibos imprimibles con la hoja del recibo de la secretaría.
-    Constancia y paz y salvo: en la secretaría.
+    Lo que debe en **otras matrículas** (una retirada que quedó debiendo) sale aparte (`pagos.otras`, aviso en Mis pagos y
+    pendiente en el Inicio, ES5). Constancia y paz y salvo: en la secretaría.
   - **Comunicados** (`comunicados/index`, `com-`): lista + lector; se marca leído al abrir
-    (`comunicado_lecturas`, `insertOrIgnore`: la primera lectura no cambia); adjunto por `estudiante.comunicados.adjunto`.
+    (`ComunicadoService::marcarLeido`, el mismo del Docente: la primera lectura no cambia); adjunto por
+    `estudiante.comunicados.adjunto`.
     Uno que no le corresponde responde 404. `?id=ID`.
   - **Foro** (`foro/index`, `for-`): lo lee cualquiera; abre temas, responde y reporta **solo con matrícula vigente**
-    (`Requests/Estudiante/Foro/ExigeMatriculaVigente`, `participaForo`). El de su sede con `ForoService` y las Form Requests de la secretaría (las suyas las
+    (`ForoService::participa`, que usan `Requests/Estudiante/Foro/ExigeMatriculaVigente` y `participaForo`; reportar es
+    `ForoService::reportar`). **Decidido:** los temas, respuestas y reportes de estudiantes y docentes no van a la
+    auditoría (el foro guarda autor y fecha; la moderación sí va, ES21). El de su sede con `ForoService` y las Form Requests de la secretaría (las suyas las
     extienden: solo su sede, no fija temas); categorías, búsqueda, conversación en cajón, responder (no en temas cerrados ni
     ocultos), abrir tema y reportar con motivo (uno por mensaje, ni los propios ni los ocultos), con un adjunto PDF/JPG/PNG
     ≤ 5 MB. `?tema=ID`.
