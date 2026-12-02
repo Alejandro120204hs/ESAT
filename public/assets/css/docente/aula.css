@@ -332,6 +332,15 @@ select.dau-input { appearance: auto; }
 .dau-calif textarea.dau-input { min-height: 40px; }
 .dau-calif-err { grid-column: 1 / -1; font-size: 0.8rem; color: var(--red); font-weight: 600; }
 .dau-calif-err:empty { display: none; }
+/* Otra oportunidad para un estudiante (01-12-2026) */
+.dau-oport-hist { list-style: none; margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #F5F7FA; display: flex; flex-direction: column; gap: 4px; }
+.dau-oport-hist li { font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
+.dau-oport { margin-top: 8px; }
+.dau-oport .dau-btn[hidden], .dau-oport-form[hidden] { display: none; }
+.dau-oport-form { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 8px; align-items: end; padding: 10px; border-radius: 8px; background: #FDF3E7; }
+.dau-oport-form .dau-calif-err, .dau-oport-acc { grid-column: 1 / -1; }
+.dau-oport-acc { display: flex; gap: 8px; }
+@media (max-width: 640px) { .dau-oport-form { grid-template-columns: 1fr; } }
 
 @media (max-width: 640px) {
     .dau-acciones { width: 100%; }

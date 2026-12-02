@@ -52,13 +52,22 @@
     // Evaluaciones y actividades vienen de tablas distintas y pueden tener el mismo número: se buscan por "tipo-id"
     function clave(x) { return x.tipo + '-' + x.id; }
     function buscar(c) { return todos().filter(function (x) { return clave(x) === c; })[0] || null; }
+    // La mejor nota de los intentos anteriores (otro intento, 01-12-2026)
+    function mejorAnterior(x) {
+        var ns = (x.anteriores || []).map(function (o) { return o.nota; }).filter(function (n) { return n != null; });
+        return ns.length ? Math.max.apply(null, ns) : null;
+    }
     function estadoDe(x) {
         if (x.tipo === 'evaluacion') {
             if (x.respuesta) return 'calificada';
             if (x.leToco === false) return 'sin_acceso';
+            // No usó el otro intento a tiempo: cuenta lo que tenía
+            if ((x.cerrada || (x.intento && x.intento.expirada)) && mejorAnterior(x) != null) return 'calificada';
             if (x.cerrada || (x.intento && x.intento.expirada)) return 'no_respondida';
             return x.participa ? 'por_hacer' : 'sin_acceso';
         }
+        // Corrección pedida: vuelve a estar por hacer hasta su nueva fecha
+        if (x.correccion && x.participa) return 'por_hacer';
         if (!x.entrega) {
             if (x.leToco === false) return 'sin_acceso';
             return x.cerrada ? 'no_entregada' : (x.participa ? 'por_hacer' : 'sin_acceso');
@@ -71,7 +80,8 @@
         if (x.leToco === false && x.cerrada) return 'Estuvo abierta cuando no estabas en este grupo: no cuenta como pendiente.';
         return x.grupo ? 'Es de tu grupo anterior (' + x.grupo + '): queda solo para consulta.' : (D.aulaMotivo || 'Queda solo para consulta.');
     }
-    function notaDe(x) { return x.tipo === 'evaluacion' ? (x.respuesta && x.respuesta.nota) : (x.entrega && x.entrega.nota); }
+    // Evaluación: la que cuenta es la mejor de sus intentos (notaCuenta)
+    function notaDe(x) { return x.tipo === 'evaluacion' ? (x.notaCuenta != null ? x.notaCuenta : (x.respuesta && x.respuesta.nota)) : (x.entrega && x.entrega.nota); }
     var TAG = {
         calificada:    ['app-status-active', 'Calificada'],
         entregada:     ['app-status-muted', 'Esperando calificación'],
@@ -141,7 +151,8 @@
         } else if (est === 'sin_acceso') {
             txt = (x.cerrada ? 'Cerró el ' : (x.tipo === 'evaluacion' ? 'Cierra el ' : 'Se entrega hasta el ')) + fechaCorta(x.cierra);
         } else if (est === 'calificada' || est === 'entregada') {
-            txt = (x.tipo === 'evaluacion' ? 'Respondida el ' + fechaCorta(x.respuesta.fecha) : 'Entregada el ' + fechaCorta(x.entrega.fecha));
+            var resp = x.respuesta || (x.anteriores || []).filter(function (o) { return o.fecha; }).slice(-1)[0];
+            txt = (x.tipo === 'evaluacion' ? (resp ? 'Respondida el ' + fechaCorta(resp.fecha) : 'Cerró el ' + fechaCorta(x.cierra)) : 'Entregada el ' + fechaCorta(x.entrega.fecha));
         } else {
             txt = 'Cerró el ' + fechaCorta(x.cierra);
         }
@@ -315,6 +326,14 @@
         if (x.tipo === 'evaluacion') cajonEvaluacion(x, est); else cajonActividad(x, est);
     }
 
+    /* Otro intento que le dio el docente (01-12-2026) */
+    function avisoOtroIntento(x) {
+        if (!x.otroIntento) return '';
+        var antes = mejorAnterior(x);
+        return aviso('neutro', 'info', 'Tu docente te dio otro intento: <b>' + esc(x.otroIntento.motivo) + '</b>. Puedes responderla hasta el <b>' +
+            esc(fechaCorta(x.otroIntento.hasta) + ' a las ' + hora(x.otroIntento.hasta)) + '</b>.' + (antes != null ? ' Cuenta la mejor nota entre este intento y el anterior (' + esc(nota(antes)) + ').' : ''));
+    }
+
     /* Evaluación */
     function cajonEvaluacion(x, est) {
         var body = '', foot = $('aul-dw-foot');
@@ -328,7 +347,7 @@
         }
         if (est === 'por_hacer' && x.duracion && !x.intento) {
             // Con tiempo límite: las preguntas salen al comenzar y desde ahí corre el reloj
-            body = info([['Cierra', cierreTxt], ['Preguntas', String(x.numPreguntas)], ['Tiempo', x.duracion + ' minutos'], ['Intentos', 'Una sola vez']]) +
+            body = avisoOtroIntento(x) + info([['Cierra', cierreTxt], ['Preguntas', String(x.numPreguntas)], ['Tiempo', x.duracion + ' minutos'], ['Intentos', 'Una sola vez']]) +
                 (x.descripcion ? '<p class="aul-texto">' + esc(x.descripcion) + '</p>' : '') +
                 aviso('neutro', 'reloj', 'Tienes <b>' + x.duracion + ' minutos</b> desde que la comiences' + ' (como máximo hasta el cierre). <b>No se puede pausar</b> y el tiempo sigue corriendo aunque salgas de esta página. Déjala abierta: cuando se acabe se envía lo que hayas marcado y lo que falte cuenta como malo. <b>Si la cierras sin enviar, queda sin responder.</b>');
             $('aul-dw-body').innerHTML = body;
@@ -340,7 +359,7 @@
         }
         if (est === 'por_hacer') {
             var b = borrador[x.id] || (borrador[x.id] = leerMarcas(x.id));
-            body = info([['Cierra', cierreTxt], ['Preguntas', String(x.preguntas.length)], x.duracion ? ['Tiempo', x.duracion + ' minutos'] : ['Intentos', 'Una sola vez']]) +
+            body = avisoOtroIntento(x) + info([['Cierra', cierreTxt], ['Preguntas', String(x.preguntas.length)], x.duracion ? ['Tiempo', x.duracion + ' minutos'] : ['Intentos', 'Una sola vez']]) +
                 (x.descripcion ? '<p class="aul-texto">' + esc(x.descripcion) + '</p>' : '') +
                 aviso('neutro', 'info', x.duracion
                     ? 'Tu tiempo ya está corriendo. Deja esta página abierta: al acabarse se envía lo que hayas marcado; si la cierras sin enviar, queda sin responder. <b>Solo se responde una vez.</b>'
@@ -372,10 +391,15 @@
             return;
         }
 
-        if (est === 'calificada') {
+        if (est === 'calificada' && !x.respuesta) {
+            // Tenía otro intento y no lo usó: cuenta lo que tenía
+            body = '<div class="aul-resultado"><span class="aul-resultado-nota aul-tono-' + tono(x.notaCuenta) + '">' + esc(nota(x.notaCuenta)) + '</span>' +
+                '<span class="aul-resultado-txt"><b>No usaste el otro intento</b>Cuenta la nota de tu intento anterior.</span></div>';
+        } else if (est === 'calificada') {
             var r = x.respuesta;
             body = '<div class="aul-resultado"><span class="aul-resultado-nota aul-tono-' + tono(r.nota) + '">' + esc(nota(r.nota)) + '</span>' +
-                '<span class="aul-resultado-txt"><b>Acertaste ' + r.aciertos + ' de ' + x.preguntas.length + '</b>Respondida el ' + esc(fechaCorta(r.fecha)) + ' a las ' + esc(hora(r.fecha)) + '</span></div>';
+                '<span class="aul-resultado-txt"><b>Acertaste ' + r.aciertos + ' de ' + x.preguntas.length + '</b>Respondida el ' + esc(fechaCorta(r.fecha)) + ' a las ' + esc(hora(r.fecha)) + '</span></div>' +
+                (mejorAnterior(x) != null ? aviso('neutro', 'info', 'En tu intento anterior sacaste <b>' + esc(nota(mejorAnterior(x))) + '</b>. Cuenta la mejor: <b>' + esc(nota(x.notaCuenta)) + '</b>.') : '');
             body += x.verCorrectas ? '' : aviso('neutro', 'info', x.cerrada ? 'En unos segundos verás aquí las respuestas correctas. Mientras tanto ves lo que marcaste.'
                 : 'Las respuestas correctas se muestran después del cierre, el <b>' + esc(fechaCorta(x.cierra)) + ' a las ' + esc(hora(x.cierra)) + '</b>. Mientras tanto ves lo que marcaste.');
         } else if (x.intento && x.intento.expirada) {
@@ -599,6 +623,11 @@
             '<div><p class="aul-seccion-titulo">Instrucciones</p><p class="aul-texto">' + esc(x.instrucciones) + '</p></div>' +
             (x.adjunto ? '<div><p class="aul-seccion-titulo">Archivo de tu docente</p>' + archivoHtml(x.adjunto, 'Guía de la actividad') + '</div>' : '');
 
+        if (x.correccion) {
+            var ant = (x.anteriores || []).slice(-1)[0] || {};
+            body += aviso('neutro', 'info', 'Tu docente te pidió corregirla: <b>' + esc(x.correccion.motivo) + '</b>. Sube el archivo corregido hasta el <b>' +
+                esc(fechaCorta(x.correccion.hasta) + ' a las ' + hora(x.correccion.hasta)) + '</b>.' + (ant.nota != null ? ' Tu nota anterior fue ' + esc(nota(ant.nota)) + (ant.comentario ? ': «' + esc(ant.comentario) + '»' : '') + '. La nueva la reemplaza.' : ''));
+        }
         if (est === 'calificada') {
             var e = x.entrega;
             body += '<div class="aul-resultado"><span class="aul-resultado-nota aul-tono-' + tono(e.nota) + '">' + esc(nota(e.nota)) + '</span>' +

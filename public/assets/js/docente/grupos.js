@@ -143,7 +143,7 @@
             if (m.estado !== 'terminado') return;
             if (e.hasta && e.hasta <= m.fin) return; // se fue antes de que el módulo terminara
             r.cursados++;
-            if (x.estado === 'aprobado' || x.estado === 'habilito') r.aprobados++;
+            if (x.estado === 'aprobado' || x.estado === 'habilito' || x.estado === 'repitio') r.aprobados++;
             else if (x.estado === 'reprobado') r.reprobados++;
             else if (x.estado === 'sin_nota' && e.matricula.estado === 'activo') r.sinNota++;
         });
@@ -179,6 +179,7 @@
 
     // Finalizado (solo consulta) · Por iniciar (en planificación) · Activo (en la ficha; en la tarjeta lo dice la pestaña)
     function estadoTag(g) {
+        if (g.aCargo) return '<span class="app-status-tag app-status-muted">Ya no está a tu cargo</span>';
         if (g.soloConsulta) return '<span class="app-status-tag app-status-muted">Finalizado</span>';
         if (g.estado === 'planificacion') return '<span class="app-status-tag app-status-muted">Por iniciar</span>';
         return '<span class="app-status-tag app-status-active">Activo</span>';
@@ -203,7 +204,7 @@
 
         var modulo;
         if (fin) {
-            modulo = '<strong>Terminó el ' + esc(fLarga(g.fin)) + '</strong>';
+            modulo = g.aCargo ? '<strong>Lo dictaste hasta el ' + esc(fLarga(g.aCargo.ultimo)) + '</strong>' : '<strong>Terminó el ' + esc(fLarga(g.fin)) + '</strong>';
         } else if (g.moduloActual) {
             modulo = '<span>Módulo ' + numeroModulo(g, g.moduloActual) + ' de ' + g.modulos.length + ':</span> <strong>' + esc(g.moduloActual.nombre) + '</strong>';
         } else if (r.siguiente) {
@@ -212,7 +213,9 @@
             modulo = '<span>Sin módulos en curso</span>';
         }
 
-        var gente = '<span>' + (fin
+        var gente = '<span>' + (g.aCargo
+            ? esc(plural(g.estudiantes.length, 'estudiante', 'estudiantes') + ' en tus clases')
+            : fin
             ? esc(plural(g.graduados, 'graduado', 'graduados') + ' de ' + g.estudiantes.length)
             : esc(plural(g.activos, 'estudiante', 'estudiantes') + ' de ' + g.cupo + ' cupos')) + '</span>';
         var asistencia = g.pct == null
@@ -243,11 +246,13 @@
             '<p class="grp-card-horario"><span class="grp-jornada">' + esc(g.jornada) + '</span>' + horarioHtml(g) + '</p>' +
             '<div class="grp-avance">' +
                 '<p class="grp-modulo">' + modulo + '</p>' +
+                // Un grupo que ya no tiene: sin barra de avance (sigue con otro docente)
+                (g.aCargo ? '' :
                 '<div class="grp-avance-fila">' +
                     '<div class="grp-barra" role="progressbar" aria-label="Clases dadas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + r.avance + '"' +
                         ' aria-valuetext="' + r.dadas + ' de ' + r.total + ' clases dadas"><span style="width:' + r.avance + '%"></span></div>' +
                     '<span class="grp-avance-pct" aria-hidden="true">' + r.avance + ' %</span>' +
-                '</div>' +
+                '</div>') +
             '</div>' +
             '<p class="grp-card-resumen">' + gente + '<span class="grp-sep" aria-hidden="true"></span>' + asistencia +
                 (bajo ? '<span class="grp-sep" aria-hidden="true"></span>' + bajo : '') + '</p>' +
@@ -275,7 +280,7 @@
         var otra = vista === 'vigentes' ? 'finalizados' : 'vigentes';
         vacioLimp.hidden = true; vacioOtra.hidden = true;
         if (!todos.length) {
-            vacioTtl.textContent = vista === 'vigentes' ? 'No tienes grupos vigentes' : 'Todavía no tienes grupos finalizados';
+            vacioTtl.textContent = vista === 'vigentes' ? 'No tienes grupos vigentes' : 'Todavía no tienes grupos anteriores';
             vacioSub.textContent = vista === 'vigentes'
                 ? 'Cuando la sede te asigne un grupo, aparecerá aquí con su horario y sus estudiantes.'
                 : 'Los grupos que termines quedarán aquí para consultar su asistencia y sus notas.';
@@ -285,7 +290,7 @@
             vacioLimp.hidden = false;
         }
         if (q && cuenta[otra]) {
-            vacioOtra.textContent = 'Ver ' + plural(cuenta[otra], otra === 'vigentes' ? 'vigente' : 'finalizado', otra);
+            vacioOtra.textContent = 'Ver ' + plural(cuenta[otra], otra === 'vigentes' ? 'vigente' : 'anterior', otra === 'vigentes' ? 'vigentes' : 'anteriores');
             vacioOtra.dataset.vista = otra;
             vacioOtra.hidden = false;
         }
@@ -391,6 +396,74 @@
     }
     document.getElementById('grp-dw-imprimir').addEventListener('click', function () { if (actual) imprimirLista(actual); });
 
+    /* ── Boletín de notas (01-12-2026): de un estudiante o de todo el grupo, uno por página ──
+       La hoja del boletín del estudiante: datos, cada módulo con su nota, habilitación y estado, promedio y asistencia. */
+    var ESTADO_BOL = { aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado',
+        repite: 'En repetición', repitio: 'Aprobado al repetirlo', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
+    var MAT_BOL = { aplazado: 'Aplazada', retirado: 'Retirada', graduado: 'Graduada', trasladado: 'Cambió de grupo' };
+    function notaBol(v) { return v == null ? '—' : Number(v).toFixed(1).replace('.', ','); }
+    function fBol(iso) { var f = fecha(iso); return f.getDate() + ' de ' + MESES[f.getMonth()] + ' de ' + f.getFullYear(); }
+    function hojaBoletin(g, e) {
+        var X = window.DOC_DOC.esc, S = window.DOC_SERVIDOR || {}, a = e.asistencia || {};
+        // Cada módulo: la nota del docente, el Aula virtual (y cuánto vale) y la del módulo; abajo, cada trabajo del Aula (02-12-2026)
+        var AULA = S.aula || {}, trabajos = [];
+        var filas = g.modulos.map(function (m, i) {
+            var x = e.notas[m.id] || {}, est = x.estado === 'sin_nota' && m.estado !== 'terminado' ? m.estado : x.estado;
+            var lista = ((AULA[g.id] || {})[e.id] || {})[m.id] || [], prom = D.promedioAula(g.id, e.id, m.id), peso = m.pesoAula || 0;
+            lista.forEach(function (t) {
+                trabajos.push('<tr><td>' + (i + 1) + '</td><td>' + X((t.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' · ' + t.titulo) + '</td>' +
+                    '<td class="rc-num">' + X(notaBol(t.nota) + (t.sinHacer ? ' (sin hacer)' : '')) + '</td></tr>');
+            });
+            return '<tr><td>' + (i + 1) + '</td><td>' + X(m.nombre) + '</td><td class="rc-num">' + m.horas + '</td>' +
+                '<td class="rc-num">' + X(x.rep ? '—' : notaBol(x.nd != null ? x.nd : x.n)) + '</td>' +
+                '<td class="rc-num">' + X(prom != null ? notaBol(prom) + (peso ? ' (' + peso + ' %)' : ' (ref.)') : '—') + '</td>' +
+                '<td class="rc-num"><b>' + X(x.final != null ? notaBol(x.final) + (x.marca === 'R' ? ' (R)' : '') : '—') + '</b></td>' +
+                '<td class="rc-num">' + X(notaBol(x.h)) + '</td><td>' + X(ESTADO_BOL[est] || '') + '</td></tr>';
+        }).join('');
+        var hoy = D.hoy;
+        return {
+            titulo: 'Boletín de notas',
+            numero: e.matricula.codigo,
+            extra: 'Generado el ' + fBol(hoy),
+            contenido:
+                '<div class="rc-datos">' +
+                    '<div><span>Estudiante</span><strong>' + X(e.nombres + ' ' + e.apellidos) + '</strong></div>' +
+                    '<div><span>Documento</span><strong>' + X((e.tipoDoc || '') + ' ' + (e.documento || '')) + '</strong></div>' +
+                    '<div><span>Programa</span><strong>' + X(g.programa) + '</strong></div>' +
+                    '<div><span>Grupo</span><strong>' + X(g.nombre + ' · ' + g.codigo + ' · ' + g.jornada) + '</strong></div>' +
+                    '<div><span>Docente</span><strong>' + X(S.docente || '—') + '</strong></div>' +
+                    '<div><span>Clases</span><strong>' + X('Del ' + fBol(g.inicio) + ' al ' + fBol(g.fin)) + '</strong></div>' +
+                    (MAT_BOL[e.matricula.estado] ? '<div><span>Matrícula</span><strong>' + X(MAT_BOL[e.matricula.estado] + (e.matricula.estadoFecha ? ' desde el ' + fBol(e.matricula.estadoFecha) : '')) + '</strong></div>' : '') +
+                '</div>' +
+                '<table class="rc-tabla"><thead><tr><th>#</th><th>Módulo</th><th class="rc-num">Horas</th><th class="rc-num">Docente</th><th class="rc-num">Aula</th><th class="rc-num">Nota</th><th class="rc-num">Habilitación</th><th>Estado</th></tr></thead>' +
+                '<tbody>' + filas + '</tbody>' +
+                '<tfoot><tr><td></td><td>Promedio de los módulos con nota</td><td></td><td></td><td></td><td class="rc-num">' + X(notaBol(e.promedio)) + '</td><td></td><td></td></tr></tfoot></table>' +
+                (trabajos.length ? '<table class="rc-tabla"><thead><tr><th>#</th><th>Aula virtual: trabajo</th><th class="rc-num">Nota</th></tr></thead><tbody>' + trabajos.join('') + '</tbody></table>' : '') +
+                '<div class="rc-datos"><div class="rc-full"><span>Asistencia en este grupo</span><strong>' +
+                    X((a.pct == null ? '—' : a.pct + ' %') + ' · asistió a ' + ((a.P || 0) + (a.T || 0)) + ' de ' + ((a.P || 0) + (a.T || 0) + (a.A || 0)) + ' clases' +
+                        (a.E ? ' · ' + plural(a.E, 'falta con excusa', 'faltas con excusa') : '')) +
+                '</strong></div></div>' +
+                '<div class="rc-pie"><div class="rc-firma"><span></span>' + X(S.docente || 'Docente') + ' · Docente</div></div>' +
+                '<p class="rc-nota">Boletín informativo generado por el docente desde la plataforma de ESAT. Se aprueba con 3,0; (R) = aprobado al repetir el módulo. ' +
+                    '«Aula» es el promedio del Aula virtual del módulo (lo no hecho y ya cerrado vale 1,0); entre paréntesis, cuánto vale en la nota, o «ref.» si es solo de práctica. ' +
+                    'No reemplaza el certificado de notas que expide la administración de la sede.</p>'
+        };
+    }
+    paneles.estudiantes.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-boletin]');
+        if (!b || !actual || !window.DOC_DOC) return;
+        var e = actual.estudiantes.filter(function (x) { return x.id === +b.dataset.boletin; })[0];
+        if (e) window.DOC_DOC.imprimir(hojaBoletin(actual, e));
+    });
+    document.getElementById('grp-dw-boletines').addEventListener('click', function () {
+        if (!actual || !window.DOC_DOC) return;
+        // Los mismos de la lista de clase: los activos (en un grupo finalizado, también los graduados)
+        var g = actual, lista = g.estudiantes.filter(function (e) { return g.soloConsulta ? e.matricula.estado === 'graduado' || e.matricula.estado === 'activo' : e.matricula.estado === 'activo'; })
+            .slice().sort(function (a, b) { return (a.apellidos + ' ' + a.nombres).localeCompare(b.apellidos + ' ' + b.nombres, 'es'); });
+        if (!lista.length) { toast('El grupo no tiene estudiantes para el boletín.'); return; }
+        window.DOC_DOC.imprimir({ hojas: lista.map(function (e) { return hojaBoletin(g, e); }) });
+    });
+
     function abrirFicha(id, origen) {
         var g = D.grupos.filter(function (x) { return x.id === id; })[0];
         if (!g) return false;
@@ -476,7 +549,9 @@
             '<span class="grp-jornada-tag">' + esc(g.jornada) + '</span>' +
             '<span class="grp-esc-tag">' + esc(g.escuela) + '</span>';
         dwSolo.hidden = !g.soloConsulta;
-        dwSoloTxt.textContent = g.soloConsulta ? 'Terminó el ' + fLarga(g.fin) + '; su asistencia y sus notas ya no se modifican.' : '';
+        document.getElementById('grp-dw-solo-ttl').textContent = g.aCargo ? 'Ya no está a tu cargo: solo consulta.' : 'Grupo finalizado: solo consulta.';
+        dwSoloTxt.textContent = g.aCargo ? 'Lo dictaste del ' + fLarga(g.aCargo.desde) + ' al ' + fLarga(g.aCargo.ultimo) + '; ves la asistencia, los estudiantes y las notas de esas fechas.'
+            : g.soloConsulta ? 'Terminó el ' + fLarga(g.fin) + '; su asistencia y sus notas ya no se modifican.' : '';
         // Un grupo finalizado solo conserva "Imprimir lista"
         dwFoot.hidden = false;
         document.getElementById('grp-dw-asistencia').hidden = g.soloConsulta;
@@ -494,11 +569,11 @@
     }
 
     /* Estudiantes */
-    var ORDEN_ESTADO = { activo: 0, graduado: 0, aplazado: 1, trasladado: 2, retirado: 2 };
+    var ORDEN_ESTADO = { activo: 0, graduado: 0, repite: 1, aplazado: 1, trasladado: 2, retirado: 2 };
     var FILTROS = [
         { id: 'todos',     lbl: 'Todos',              fn: function () { return true; } },
         // En un grupo finalizado ya no hay activos: el filtro muestra a los graduados
-        { id: 'activos',   lbl: 'Activos',            fn: function (e) { return e.matricula.estado === (actual && actual.soloConsulta ? 'graduado' : 'activo'); } },
+        { id: 'activos',   lbl: 'Activos',            fn: function (e) { return e.matricula.estado === (actual && actual.soloConsulta && !actual.aCargo ? 'graduado' : 'activo'); } },
         { id: 'fallas',    lbl: 'Con fallas (< 80 %)', fn: function (e) { return e.asistencia.situacion === 'fallas'; } },
         { id: 'habilitar', lbl: 'Por habilitar',      fn: function (e, n) { return n.porHabilitar > 0; } }
     ];
@@ -510,7 +585,8 @@
             aplazado: ['app-status-warn', 'Aplazado'],
             retirado: ['app-status-muted', 'Retirado'],
             trasladado: ['app-status-muted', 'Cambió de grupo'],
-            graduado: ['grp-st-graduado', 'Graduado']
+            graduado: ['grp-st-graduado', 'Graduado'],
+            repite: ['app-status-warn', e.repiteTxt || 'Repite un módulo']
         }[m.estado] || ['app-status-muted', m.estado];
         var desde = (m.estado === 'aplazado' || m.estado === 'retirado' || m.estado === 'trasladado') && m.estadoFecha
             ? '<span class="grp-est-desde">desde el ' + esc(fCorta(m.estadoFecha)) + '</span>' : '';
@@ -549,7 +625,9 @@
                     '<div class="grp-est-doc"><span>' + esc(e.tipoDoc) + ' ' + esc(e.documento) + '</span><span class="grp-sep" aria-hidden="true"></span><span>' + esc(e.edad) + ' años</span>' +
                         (e.menor ? '<span class="grp-menor">Menor</span>' : '') + '</div>' +
                 '</div>' +
-                '<div class="grp-est-estado">' + estadoMatricula(e) + '</div>' +
+                '<div class="grp-est-estado">' + estadoMatricula(e) +
+                    // Boletín de notas del estudiante (quien solo repite aquí un módulo tiene el suyo en su grupo)
+                    (e.matricula.estado !== 'repite' ? '<button type="button" class="grp-link-btn" data-boletin="' + e.id + '">Boletín</button>' : '') + '</div>' +
             '</div>' +
             '<div class="grp-est-datos">' +
                 '<div class="grp-est-dato"><span class="grp-est-lbl">Asistencia</span>' +
@@ -584,7 +662,12 @@
 
         var retirados = g.estudiantes.filter(function (e) { return e.matricula.estado === 'retirado'; }).length;
         var t = tonoPct(g.pct);
-        var datos = g.soloConsulta
+        var datos = g.aCargo
+            ? [['Estudiantes', String(g.estudiantes.length)],
+               ['Clases dictadas', String(g.clases.filter(function (c) { return c.estado === 'registrada'; }).length)],
+               ['Asistencia', '<span class="grp-tono-' + t + '">' + esc(pctTxt(g.pct)) + '</span>'],
+               ['Bajo el ' + D.MINIMO + ' %', conTono(g.bajoMinimo, 'bad')]]
+            : g.soloConsulta
             ? [['Graduados', g.graduados + ' <small>de ' + g.estudiantes.length + '</small>'],
                ['Asistencia', '<span class="grp-tono-' + t + '">' + esc(pctTxt(g.pct)) + '</span>'],
                ['Retirados', String(retirados)],
@@ -601,7 +684,7 @@
             '<div class="grp-seccion-fila">' +
                 '<div class="grp-chips" role="radiogroup" aria-label="Filtrar estudiantes">' + FILTROS.map(function (f) {
                     return '<label class="grp-chip"><input type="radio" name="grp-filtro-est" value="' + f.id + '"' + (f.id === filtroEst ? ' checked' : '') + '>' +
-                        '<span>' + esc(f.id === 'activos' && g.soloConsulta ? 'Graduados' : f.lbl) + ' <b>' + cuenta[f.id] + '</b></span></label>';
+                        '<span>' + esc(f.id === 'activos' && g.soloConsulta && !g.aCargo ? 'Graduados' : f.lbl) + ' <b>' + cuenta[f.id] + '</b></span></label>';
                 }).join('') + '</div>' +
                 '<p class="grp-leyenda"><b>P</b> presente · <b>T</b> tarde · <b>A</b> ausente · <b>E</b> excusa</p>' +
             '</div>' +
@@ -678,7 +761,7 @@
         var p = paneles.horario, r = resumen(g);
         var proxima;
         if (g.soloConsulta) {
-            proxima = '<div class="grp-proxima is-fin">' + ICON.cal + '<p><strong>El grupo ya terminó.</strong> Su última clase fue el ' +
+            proxima = '<div class="grp-proxima is-fin">' + ICON.cal + '<p><strong>' + (g.aCargo ? 'Ya no está a tu cargo.</strong> Tu última clase fue el ' : 'El grupo ya terminó.</strong> Su última clase fue el ') +
                 esc(fLarga(g.clases.length ? g.clases[g.clases.length - 1].fecha : g.fin)) + '.</p></div>';
         } else if (r.proxima) {
             var esHoy = r.proxima.fecha === HOY;

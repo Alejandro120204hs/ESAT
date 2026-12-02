@@ -63,26 +63,37 @@
         habilito:      ['app-status-active', 'Aprobado en habilitación'],
         por_habilitar: ['app-status-danger', 'Por habilitar'],
         reprobado:     ['app-status-danger', 'Reprobado'],
+        repite:        ['app-status-warn', 'Lo estás repitiendo'],
+        repitio:       ['app-status-active', 'Aprobado al repetirlo'],
         sin_nota:      ['app-status-muted', 'Sin nota todavía'],
         en_curso:      ['mpr-chip-curso', 'En curso'],
         por_iniciar:   ['app-status-muted', 'Por iniciar'],
         no_cursado:    ['app-status-muted', 'No lo cursaste aquí']
     };
+    /* Cómo va en el Aula virtual de este módulo (02-12-2026): cada trabajo con su nota, el promedio, cuánto vale en la nota
+       del módulo y la nota de su docente. Lo que no hizo y ya cerró vale 1,0. */
     function aulaDe(m) {
-        var ev = D.evaluaciones.filter(function (e) { return e.moduloId === m.id; }).length;
-        var ac = D.actividades.filter(function (a) { return a.moduloId === m.id; }).length;
-        if (!ev && !ac) return '';
-        var partes = [];
-        if (ev) partes.push(plural(ev, 'evaluación', 'evaluaciones'));
-        if (ac) partes.push(plural(ac, 'actividad', 'actividades'));
-        return '<a class="mpr-mod-aula" href="' + esc(enlace(URL_AULA, { modulo: m.id })) + '">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>' +
-            'En el Aula: ' + esc(partes.join(' y ')) + '</a>';
+        var A = m.aula || { trabajos: [], peso: 0 };
+        if (!A.trabajos.length) return '';
+        var cuenta = A.peso ? 'cuenta el ' + A.peso + NB + '% de tu nota' : 'no cuenta en la nota, es de práctica';
+        var lineas = A.trabajos.map(function (t) {
+            var n = t.nota == null ? '<span class="mpr-aula-pend">' + (t.cierra > D.hoy ? 'Abierto' : 'Por calificar') + '</span>'
+                : '<b class="mpr-tono-' + tonoNota(t.nota) + '">' + esc(nota(t.nota)) + '</b>' + (t.sinHacer ? ' <small>sin ' + (t.tipo === 'evaluacion' ? 'responder' : 'entregar') + '</small>' : '');
+            return '<li><span>' + esc((t.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' · ' + t.titulo) + '</span>' + n + '</li>';
+        }).join('');
+        var docente = A.peso && m.nd != null ? '<p class="mpr-aula-calc">Nota de tu docente <b>' + esc(nota(m.nd)) + '</b> (' + (100 - A.peso) + NB + '%) + Aula <b>' +
+            esc(nota(m.na)) + '</b> (' + A.peso + NB + '%) = <b>' + esc(nota(m.n)) + '</b></p>' : '';
+        return '<details class="mpr-aula"><summary>' +
+                '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>' +
+                'Aula virtual: ' + (A.promedio != null ? '<b class="mpr-tono-' + tonoNota(A.promedio) + '">' + esc(nota(A.promedio)) + '</b> de promedio' : 'sin notas todavía') +
+                ' · ' + esc(cuenta) + '</summary>' +
+            '<ul class="mpr-aula-lista">' + lineas + '</ul>' + docente +
+            '<a class="mpr-mod-aula" href="' + esc(enlace(URL_AULA, { modulo: m.id })) + '">Ir al Aula de este módulo</a></details>';
     }
     function pintarMalla() {
         $('mpr-malla').innerHTML = D.modulos.map(function (m) {
             var e = m.estadoNota, tag = ESTADO[e] || ESTADO.sin_nota;
-            var clase = e === 'aprobado' || e === 'habilito' ? 'is-bien' : (e === 'por_habilitar' || e === 'reprobado' ? 'is-mal' : (e === 'en_curso' ? 'is-actual' : (e === 'por_iniciar' ? 'is-futuro' : '')));
+            var clase = e === 'aprobado' || e === 'habilito' || e === 'repitio' ? 'is-bien' : (e === 'por_habilitar' || e === 'reprobado' ? 'is-mal' : (e === 'en_curso' || e === 'repite' ? 'is-actual' : (e === 'por_iniciar' ? 'is-futuro' : '')));
             var txt = '';
             if (e === 'en_curso') {
                 var clases = D.clases.filter(function (c) { return c.moduloId === m.id; });
@@ -105,7 +116,16 @@
                     ? 'Pasó cuando no estabas en este grupo: antes de que llegaras o mientras tu matrícula no estaba activa.'
                     : 'No lo cursas mientras tu matrícula no esté activa.') + '</p>';
             } else if (e === 'reprobado') {
-                txt = '<p class="mpr-mod-txt">No aprobaste la habilitación. El administrativo te dirá cómo repetir el módulo.</p>';
+                // Repetir un módulo perdido (01-12-2026): en otro grupo de la carrera, sin costo; lo asigna la administración
+                txt = '<p class="mpr-mod-txt">' + (m.rep
+                    ? 'No aprobaste la repetición en el ' + esc(m.rep.grupo) + '. La administración de tu sede te asignará otro grupo para repetirlo, sin costo.'
+                    : 'No aprobaste la habilitación. La administración de tu sede te asignará un grupo para repetir el módulo, sin costo.') + '</p>';
+            } else if (e === 'repite') {
+                txt = '<p class="mpr-mod-txt">Lo repites en el <b>' + esc(m.rep.grupo) + '</b>' +
+                    (m.rep.ini ? ', del ' + esc(fechaCorta(m.rep.ini)) + ' al ' + esc(fechaCorta(m.rep.fin)) : '') +
+                    '. Allá te toman asistencia y te ponen la nota.</p>';
+            } else if (e === 'repitio') {
+                txt = '<p class="mpr-mod-txt">Lo perdiste y lo aprobaste al repetirlo en el ' + esc(m.rep.grupo) + (m.rep.fecha ? ' el ' + esc(fechaCorta(m.rep.fecha)) : '') + '.</p>';
             }
             var der = m.nota != null
                 ? '<span class="mpr-nota mpr-tono-' + tonoNota(m.nota) + '">' + esc(nota(m.nota)) + '</span>'
@@ -266,14 +286,25 @@
 
     /* ── Boletín imprimible ───────────────────── */
     var ESTADO_MAT_DOC = { aplazado: 'Aplazada', retirado: 'Retirada', graduado: 'Graduada' };
-    var ESTADO_DOC = { aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
+    var ESTADO_DOC = { aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado', repite: 'En repetición', repitio: 'Aprobado al repetirlo', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
     $('mpr-imprimir').addEventListener('click', function () {
         var E = D.estudiante, A = D.asistencia, e = window.EST_DOC.esc;
+        // Cada módulo: la nota de su docente, el Aula virtual (y cuánto vale) y la del módulo (02-12-2026)
         var filas = D.modulos.map(function (m) {
+            var A = m.aula || { peso: 0, trabajos: [] };
             return '<tr><td>' + m.numero + '</td><td>' + e(m.nombre) + '</td><td class="rc-num">' + m.horas + '</td>' +
-                '<td class="rc-num">' + (m.n != null ? e(nota(m.n)) : '—') + '</td><td class="rc-num">' + (m.h != null ? e(nota(m.h)) : '—') + '</td>' +
+                '<td class="rc-num">' + e(m.rep ? '—' : (m.nd != null ? nota(m.nd) : (m.n != null ? nota(m.n) : '—'))) + '</td>' +
+                '<td class="rc-num">' + e(A.promedio != null ? nota(A.promedio) + (A.peso ? ' (' + A.peso + ' %)' : ' (ref.)') : '—') + '</td>' +
+                '<td class="rc-num"><b>' + (m.n != null ? e(nota(m.n)) : '—') + '</b></td><td class="rc-num">' + (m.h != null ? e(nota(m.h)) : '—') + '</td>' +
                 '<td>' + e(ESTADO_DOC[m.estadoNota] || '') + '</td></tr>';
         }).join('');
+        var trabajos = [];
+        D.modulos.forEach(function (m) {
+            ((m.aula || {}).trabajos || []).forEach(function (t) {
+                trabajos.push('<tr><td>' + m.numero + '</td><td>' + e((t.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' · ' + t.titulo) + '</td>' +
+                    '<td class="rc-num">' + e(t.nota != null ? nota(t.nota) + (t.sinHacer ? ' (sin hacer)' : '') : (t.cierra > D.hoy ? 'Abierto' : 'Por calificar')) + '</td></tr>');
+            });
+        });
         window.EST_DOC.imprimir({
             titulo: 'Boletín de notas',
             numero: M.codigo,
@@ -288,13 +319,14 @@
                     '<div><span>Clases</span><strong>' + e(G ? 'Del ' + fechaAnio(G.inicio) + ' al ' + fechaAnio(G.fin) : '—') + '</strong></div>' +
                     (M.estado !== 'activo' ? '<div><span>Matrícula</span><strong>' + e((ESTADO_MAT_DOC[M.estado] || M.estado) + (M.estadoFecha ? ' desde el ' + fechaAnio(M.estadoFecha) : '')) + '</strong></div>' : '') +
                 '</div>' +
-                '<table class="rc-tabla"><thead><tr><th>#</th><th>Módulo</th><th class="rc-num">Horas</th><th class="rc-num">Nota</th><th class="rc-num">Habilitación</th><th>Estado</th></tr></thead>' +
+                '<table class="rc-tabla"><thead><tr><th>#</th><th>Módulo</th><th class="rc-num">Horas</th><th class="rc-num">Docente</th><th class="rc-num">Aula</th><th class="rc-num">Nota</th><th class="rc-num">Habilitación</th><th>Estado</th></tr></thead>' +
                 '<tbody>' + filas + '</tbody>' +
-                '<tfoot><tr><td></td><td>Promedio de los módulos con nota</td><td></td><td class="rc-num">' + e(nota(D.promedio)) + '</td><td></td><td></td></tr></tfoot></table>' +
+                '<tfoot><tr><td></td><td>Promedio de los módulos con nota</td><td></td><td></td><td></td><td class="rc-num">' + e(nota(D.promedio)) + '</td><td></td><td></td></tr></tfoot></table>' +
+                (trabajos.length ? '<table class="rc-tabla"><thead><tr><th>Módulo</th><th>Aula virtual: trabajo</th><th class="rc-num">Nota</th></tr></thead><tbody>' + trabajos.join('') + '</tbody></table>' : '') +
                 '<div class="rc-datos"><div class="rc-full"><span>Asistencia</span><strong>' +
                     e((A.pct == null ? '—' : A.pct + ' %') + ' · asistió a ' + (A.P + A.T) + ' de ' + (A.P + A.T + A.A) + ' clases' + (A.E ? ' · ' + plural(A.E, 'falta con excusa', 'faltas con excusa') : '')) +
                 '</strong></div></div>' +
-                '<p class="rc-nota">Boletín informativo generado desde el panel del estudiante. Se aprueba con 3,0. No reemplaza el certificado de notas que expide la administración de la sede.</p>'
+                '<p class="rc-nota">Boletín informativo generado desde el panel del estudiante. Se aprueba con 3,0. «Aula» es el promedio del Aula virtual del módulo (lo no hecho y ya cerrado vale 1,0); entre paréntesis, cuánto vale en la nota, o «ref.» si es solo de práctica. No reemplaza el certificado de notas que expide la administración de la sede.</p>'
         });
     });
 

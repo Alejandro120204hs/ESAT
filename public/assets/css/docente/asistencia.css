@@ -280,6 +280,7 @@ button.tas-dia:focus-visible { outline: 2px solid var(--orange); outline-offset:
 .tas-doc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
 .tas-pct { font-family: "Archivo", system-ui; font-weight: 800; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
 .tas-salida { padding: 1px 8px; border-radius: 999px; background: #F1F5F9; color: #475569; font-weight: 600; font-size: 0.7rem; }
+.tas-salida.tas-repite { background: #FDF3E7; color: #8A4A06; }
 
 /* Opciones: control segmentado P T A E con radios reales (cada uno ≥ 44 × 40 px).
    Colores de la planilla del Admin: verde presente, ámbar tarde, rojo ausente, azul excusa. */

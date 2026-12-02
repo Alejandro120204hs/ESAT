@@ -20,6 +20,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
 @endphp
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="doc-wrap adm-anim">
 
     {{-- Encabezado --}}
@@ -112,7 +113,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
             <input type="hidden" id="doc-filter-estado" data-combobox-value>
         </div>
         <span class="doc-count-badge" id="doc-count">{{ $totalDocentes }} docentes</span>
-            <button type="button" class="doc-btn doc-btn-ghost doc-btn-sm" id="doc-exportar" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="doc-btn doc-btn-ghost doc-btn-sm" id="doc-exportar" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -151,6 +152,8 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                             <div>
                                 <div class="doc-person-name">{{ $d['nombres'] }} {{ $d['apellidos'] }}</div>
                                 <div class="doc-person-cedula">{{ $d['tipo_doc'] }} {{ $d['cedula'] }}</div>
+                                {{-- Documentos de la contratación que faltan o vencieron (solo aviso, 01-12-2026) --}}
+                                <span class="doc-docs-tag" data-docs-tag @if(! $d['documentos']['faltan']) hidden @endif>{{ $d['documentos']['faltan'] }} {{ $d['documentos']['faltan'] === 1 ? 'documento pendiente' : 'documentos pendientes' }}</span>
                             </div>
                         </div>
                     </td>
@@ -237,6 +240,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
             <button class="doc-dtab is-active" data-tab="general" role="tab">General</button>
             <button class="doc-dtab" data-tab="academico" role="tab">Académico</button>
             <button class="doc-dtab" data-tab="cursos" role="tab">Cursos</button>
+            <button class="doc-dtab" data-tab="documentos" role="tab">Documentos <span class="doc-dtab-num" id="dw-docs-num" hidden></span></button>
         </div>
 
         {{-- Cuerpo --}}
@@ -316,6 +320,12 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                         Sin cursos asignados actualmente.
                     </div>
                 </div>
+            </div>
+
+            {{-- Tab Documentos: lo que entrega al contratarlo (01-12-2026; solo avisa, no bloquea) --}}
+            <div class="doc-tab-panel" data-panel="documentos">
+                <p class="doc-docs-ayuda">Marca lo que ya entregó. Los antecedentes vencen al año de su fecha. Si falta algo, solo se avisa: igual se le pueden asignar grupos.</p>
+                <div id="dw-docs"></div>
             </div>
 
         </div>{{-- /doc-drawer-body --}}

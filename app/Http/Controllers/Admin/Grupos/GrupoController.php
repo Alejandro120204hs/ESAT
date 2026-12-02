@@ -10,6 +10,7 @@ use App\Models\Academico\Escuela;
 use App\Models\Academico\Programa;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
+use App\Services\Academico\CalificacionService;
 use App\Services\Academico\HorarioService;
 use App\Services\Finanzas\PagoService;
 use Illuminate\Http\JsonResponse;
@@ -85,7 +86,7 @@ class GrupoController extends Controller
                 'fecha_fin'    => $fin,
                 'estado'       => $request->input('estado'),
             ]);
-            $curso->docentes()->sync($request->filled('docente_id') ? [$request->integer('docente_id')] : []);
+            $curso->asignarDocente($request->filled('docente_id') ? $request->integer('docente_id') : null);
 
             return $curso;
         });
@@ -119,10 +120,14 @@ class GrupoController extends Controller
                 'fecha_fin'    => $fin,
                 'estado'       => $request->input('estado'),
             ]);
-            $curso->docentes()->sync($request->filled('docente_id') ? [$request->integer('docente_id')] : []);
+            $curso->asignarDocente($request->filled('docente_id') ? $request->integer('docente_id') : null);
             // Si se corrió el inicio, el derecho de matrícula y las cuotas de sus estudiantes vencen según el nuevo día
             if ($curso->wasChanged('fecha_inicio')) {
                 app(PagoService::class)->reprogramarDerechosDelGrupo($curso);
+            }
+            // Otro inicio u otra carrera: los módulos se reparten de nuevo desde el inicio (solo pasa si nada se ha dictado)
+            if ($curso->wasChanged(['fecha_inicio', 'programa_id'])) {
+                app(CalificacionService::class)->olvidarModulos($curso);
             }
         });
 

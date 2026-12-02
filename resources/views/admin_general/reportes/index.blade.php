@@ -1,6 +1,6 @@
 {{-- Reportes (Admin de ESAT general): solo consulta. Datos reales: AdminGeneral ReporteController@index (FinanzasService) los
      pasa en window.GEN_DATOS. Por mes y sede: matriculados, novedades, recaudo, ingresos y egresos, cartera por edades (a hoy).
-     Imprimir y Excel. reportes.js escapa todo. --}}
+     Imprimir y Exportar (Excel, Word o PDF). reportes.js escapa todo. --}}
 @extends('admin_general.layout')
 
 @section('title', 'Reportes')
@@ -11,6 +11,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="rep-wrap app-anim">
 
     <div class="rep-header">
@@ -37,9 +38,9 @@
         <ul class="rep-lista" id="rep-lista" aria-label="Documentos"></ul>
         <div class="rep-visor">
             <div class="rep-acciones">
-                <button type="button" class="rep-btn rep-btn-ghost" id="rep-excel">
+                <button type="button" class="rep-btn rep-btn-ghost" id="rep-exportar" title="Descarga el documento en Excel, Word o PDF">
                     <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    Excel
+                    Exportar
                 </button>
                 <button type="button" class="rep-btn rep-btn-primary" id="rep-imprimir">
                     <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>

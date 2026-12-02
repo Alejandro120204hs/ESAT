@@ -9,6 +9,7 @@ use App\Models\Academico\Programa;
 use App\Models\Finanzas\Matricula;
 use App\Models\Institucional\Sede;
 use App\Models\Sistema\Auditoria;
+use App\Services\Academico\CalificacionService;
 use App\Services\General\EstructuraService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +80,11 @@ class ProgramaController extends Controller
         }
 
         DB::transaction(function () use ($programa, $datos, $request) {
+            // Otra duración cambia el fin de sus grupos y con él el reparto de los módulos: lo ya pasado se guarda antes (DC1)
+            if ($programa->duracion_meses !== (int) $datos['duracion_meses']) {
+                $programa->cursos()->where('estado', '!=', 'finalizado')->get()
+                    ->each(fn (Curso $c) => app(CalificacionService::class)->congelarModulos($c));
+            }
             $programa->update($datos);
             $this->guardarMalla($programa, $request->validated('modulos'));
             // La fecha de fin de cada grupo es su inicio + la duración del programa; los finalizados conservan la suya

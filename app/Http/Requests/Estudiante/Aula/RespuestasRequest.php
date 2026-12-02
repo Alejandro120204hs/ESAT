@@ -16,7 +16,7 @@ class RespuestasRequest extends FormRequest
     {
         $ev = $this->route('evaluacion');
 
-        return $ev && app(AulaService::class)->matriculaActivaEn($this->user(), $ev->curso) !== null;
+        return $ev && app(AulaService::class)->matriculaActivaEn($this->user(), $ev->curso, moduloId: $ev->programa_modulo_id) !== null;
     }
 
     public function rules(): array

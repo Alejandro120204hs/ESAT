@@ -176,13 +176,7 @@
         if (currentPage < pages) goToPage(currentPage + 1);
     });
 
-    /* ── Exportar la lista filtrada a un archivo que abre Excel (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function exportar() {
         var VINC = { tiempo_completo: 'Tiempo completo', medio_tiempo: 'Medio tiempo', hora_catedra: 'Hora cátedra' };
         var EST  = { activo: 'Activo', en_proceso: 'En proceso', inactivo: 'Inactivo' };
@@ -193,19 +187,9 @@
                 return [d.nombres, d.apellidos, d.tipo_doc, d.documento, d.escuela, d.titulo, d.especialidad, VINC[d.vinculacion] || d.vinculacion,
                     EST[d.estado] || d.estado, (d.programas || []).join(', '), d.telefono_raw, d.email, d.depto, d.ciudad, d.direccion_raw, d.fecha_nac_iso];
             }));
-        var csv = '\ufeff' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var hoy = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = 'docentes-' + hoy.getFullYear() + '-' + dd(hoy.getMonth() + 1) + '-' + dd(hoy.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filteredRows.length;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
+        return { base: 'docentes-' + ADM_EXPORTAR.hoy(), titulo: 'Docentes', filas: filas };
     }
-    var btnExportar = document.getElementById('doc-exportar');
-    if (btnExportar) btnExportar.addEventListener('click', exportar);
+    ADM_EXPORTAR.conectar(document.getElementById('doc-exportar'), exportar, toast);
 
     if (search)  search.addEventListener('input',  applyFilters);
     if (selEsc)  selEsc.addEventListener('change', applyFilters);
@@ -222,6 +206,7 @@
         currentDoc = data.find(function (d) { return d.id === id; });
         if (!currentDoc) return;
         fillDrawer(currentDoc);
+        pintarDocumentos(currentDoc);
         setDrawerTab('general');
         drawer.classList.add('is-open');
         drawer.setAttribute('aria-hidden', 'false');
@@ -310,6 +295,59 @@
         var el = document.getElementById(id);
         if (el) el.innerHTML = markup;
     }
+
+    /* ── Documentos de la contratación (01-12-2026) ──
+       Pendiente, recibido (con la fecha del documento), vencido (antecedentes, al año) o "no aplica". Solo avisa. */
+    var DOC_ESTADO = {
+        recibido:  ['doc-dst-ok', 'Recibido'],
+        pendiente: ['doc-dst-warn', 'Pendiente'],
+        vencido:   ['doc-dst-bad', 'Vencido'],
+        no_aplica: ['doc-dst-muted', 'No aplica']
+    };
+    var MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    function fCorta(iso) { var p = iso.split('-'); return +p[2] + ' ' + MES_C[+p[1] - 1] + ' ' + p[0]; }
+    function hoyIso() { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+    function pintarDocumentos(d) {
+        var docs = d.documentos, grupo = null, out = '';
+        docs.lista.forEach(function (x, i) {
+            if (x.grupo !== grupo) { out += (grupo ? '</ul>' : '') + '<p class="doc-docs-grupo">' + esc(x.grupo) + '</p><ul class="doc-docs-lista">'; grupo = x.grupo; }
+            var st = DOC_ESTADO[x.estado];
+            var sub = x.fecha ? 'Del ' + fCorta(x.fecha) + (x.vence ? ' · ' + (x.estado === 'vencido' ? 'venció el ' : 'vence el ') + fCorta(x.vence) : '') : '';
+            var acc = '';
+            if (x.estado === 'pendiente' || x.estado === 'vencido') {
+                acc = '<input type="date" class="doc-docs-fecha" id="dw-doc-f-' + i + '" value="' + hoyIso() + '" max="' + hoyIso() + '" aria-label="' + esc('Fecha de ' + x.nombre) + '">' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-marcar="recibido" data-doc-i="' + i + '">Recibido</button>';
+            } else if (x.estado === 'recibido') {
+                acc = '<button type="button" class="doc-link" data-doc-marcar="pendiente" data-doc-i="' + i + '">Marcar pendiente</button>';
+            }
+            if (x.puedeNoAplicar) {
+                acc += x.estado === 'no_aplica'
+                    ? '<button type="button" class="doc-link" data-doc-marcar="pendiente" data-doc-i="' + i + '">Sí aplica</button>'
+                    : '<button type="button" class="doc-link" data-doc-marcar="no_aplica" data-doc-i="' + i + '">No aplica</button>';
+            }
+            out += '<li class="doc-docs-item"><div class="doc-docs-txt"><span class="doc-docs-nombre">' + esc(x.nombre) + '</span>' +
+                (sub ? '<span class="doc-docs-sub">' + esc(sub) + '</span>' : '') + '</div>' +
+                '<span class="doc-dst ' + st[0] + '">' + st[1] + '</span><div class="doc-docs-acc">' + acc + '</div></li>';
+        });
+        document.getElementById('dw-docs').innerHTML = out + '</ul>';
+        var num = document.getElementById('dw-docs-num');
+        num.textContent = docs.faltan;
+        num.hidden = !docs.faltan;
+        // La fila de la tabla
+        var tag = document.querySelector('.doc-row[data-id="' + d.id + '"] [data-docs-tag]');
+        if (tag) { tag.textContent = docs.faltan + (docs.faltan === 1 ? ' documento pendiente' : ' documentos pendientes'); tag.hidden = !docs.faltan; }
+    }
+    document.getElementById('dw-docs').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-doc-marcar]');
+        if (!b || !currentDoc) return;
+        var i = +b.dataset.docI, x = currentDoc.documentos.lista[i], estado = b.dataset.docMarcar;
+        var cuerpo = { documento: x.nombre, estado: estado };
+        if (estado === 'recibido') cuerpo.fecha = document.getElementById('dw-doc-f-' + i).value;
+        b.disabled = true;
+        enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/documentos', cuerpo)
+            .then(function (r) { currentDoc.documentos = r.documentos; pintarDocumentos(currentDoc); })
+            .catch(function (err) { b.disabled = false; toast(err.message); });
+    });
 
     // Tabs del drawer
     function setDrawerTab(tab) {

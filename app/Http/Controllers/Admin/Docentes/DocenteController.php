@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin\Docentes;
 use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Docentes\DocenteRequest;
+use App\Http\Requests\Admin\Docentes\DocumentoRequest;
+use App\Models\Academico\DocenteDocumento;
 use App\Models\Academico\DocentePerfil;
 use App\Models\Academico\Escuela;
 use App\Models\Sistema\Auditoria;
@@ -23,7 +25,7 @@ class DocenteController extends Controller
         $docentes = User::where('role', RolUsuario::Docente)
             ->where('sede_id', $this->sedeId())
             ->whereHas('docentePerfil')
-            ->with(['docentePerfil.escuela', 'cursosComoDocente' => fn ($q) => $q->where('estado', '!=', 'finalizado')->with(['programa', 'sesiones'])])
+            ->with(['docentePerfil.escuela', 'documentosDocente', 'cursosComoDocente' => fn ($q) => $q->where('estado', '!=', 'finalizado')->with(['programa', 'sesiones'])])
             ->orderBy('apellidos')
             ->orderBy('nombres')
             ->get();
@@ -71,6 +73,22 @@ class DocenteController extends Controller
         Auditoria::registrar('editar', $docente, "Editó los datos del docente {$docente->name}.");
 
         return response()->json(['ok' => true, 'mensaje' => "Se guardaron los cambios de {$docente->name}."]);
+    }
+
+    /** Marca un documento de la contratación: recibido (con su fecha), pendiente o "no aplica" (01-12-2026). */
+    public function documento(DocumentoRequest $request, User $docente): JsonResponse
+    {
+        $this->asegurarDocenteDeSede($docente);
+        $nombre = $request->input('documento');
+        $estado = $request->input('estado');
+        $estado === 'pendiente'
+            ? DocenteDocumento::where('docente_id', $docente->id)->where('documento', $nombre)->delete()
+            : DocenteDocumento::updateOrCreate(['docente_id' => $docente->id, 'documento' => $nombre],
+                ['entregado_en' => $estado === 'recibido' ? $request->input('fecha') : null, 'no_aplica' => $estado === 'no_aplica']);
+        $texto = ['recibido' => 'Recibió', 'pendiente' => 'Marcó como pendiente', 'no_aplica' => 'Marcó que no aplica'][$estado];
+        Auditoria::registrar('editar', $docente, "{$texto} «{$nombre}» de {$docente->name}".($estado === 'recibido' ? ' (del '.$request->input('fecha').')' : '').'.');
+
+        return response()->json(['ok' => true, 'documentos' => DocenteDocumento::de($docente->documentosDocente()->get(), today())]);
     }
 
     /** Activo ⇄ inactivo (un docente en proceso pasa a activo). */
@@ -174,6 +192,8 @@ class DocenteController extends Controller
             'especialidad'   => $d->titulo_academico,
             'vinculacion'    => $perfil->vinculacion,
             'estado'         => $perfil->estado,
+            // Documentos de la contratación (01-12-2026): lista, cuántos faltan y cuántos antecedentes vencieron
+            'documentos'     => DocenteDocumento::de($d->documentosDocente, today()),
             // Grupos vigentes (no finalizados) que tiene asignados en Grupos
             'programas'      => $d->cursosComoDocente->pluck('programa.nombre')->filter()->unique()->values(),
             'cursos'         => $d->cursosComoDocente->map(fn ($c) => [

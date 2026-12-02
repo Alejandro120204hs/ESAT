@@ -431,13 +431,7 @@
     }
     function setTxt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v; }
 
-    /* ── Exportar la lista filtrada a un archivo que abre Excel (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function exportar() {
         var filas;
         if (vista === 'pendientes') {
@@ -456,16 +450,14 @@
                         m.plan_pago ? m.cuotas_pagadas : '', m.plan_pago ? m.cuotas_total : '', m.descuento_pct || 0, m.pagado, m.saldo, m.saldo_vencido, m.por_pagar, m.telefono, m.email];
                 }));
         }
-        var csv = '\ufeff' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombre = 'matriculas-' + { vigentes: 'vigentes', pendientes: 'por-matricular', finalizadas: 'finalizadas' }[vista] + '-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + listaActual.length + (listaActual.length === 1 ? ' fila.' : ' filas.'));
+        return {
+            base: 'matriculas-' + { vigentes: 'vigentes', pendientes: 'por-matricular', finalizadas: 'finalizadas' }[vista] + '-' + HOY,
+            titulo: { vigentes: 'Matrículas vigentes', pendientes: 'Estudiantes por matricular', finalizadas: 'Matrículas finalizadas' }[vista],
+            filas: filas,
+            dinero: vista === 'pendientes' ? [] : [15, 16, 17, 18]
+        };
     }
-    document.querySelectorAll('[data-exportar]').forEach(function (b) { b.addEventListener('click', exportar); });
+    document.querySelectorAll('[data-exportar]').forEach(function (b) { ADM_EXPORTAR.conectar(b, exportar, toast); });
 
     function irAPagina(p) {
         pagina = p;

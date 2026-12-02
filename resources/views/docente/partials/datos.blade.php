@@ -6,6 +6,7 @@
         'rutas' => [
             'asistencia' => url('docente/asistencia/__GRUPO__'),
             'notas'      => url('docente/notas/__GRUPO__/__MODULO__'),
+            'peso'       => url('docente/notas/__GRUPO__/__MODULO__/peso'),
             'sinClase'   => url('docente/asistencia/__GRUPO__/sin-clase'),
             'conClase'   => url('docente/asistencia/__GRUPO__/con-clase'),
         ],

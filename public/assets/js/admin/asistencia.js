@@ -585,13 +585,7 @@
         });
     }
 
-    /* ── Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     var SITUACION = { bien: 'Asiste bien', vigilar: 'Por vigilar', fallas: 'Bajo el 80 %', sin_datos: 'Sin registros' };
     var EXPORT = {
         grupos: function () {
@@ -617,21 +611,12 @@
                 }));
         }
     };
+    var TITULO_EXPORT = { grupos: 'Asistencia por grupo', estudiantes: 'Asistencia por estudiante', docentes: 'Asistencia: registro de los docentes' };
     document.querySelectorAll('[data-exportar]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var vista = btn.dataset.exportar;
-            var filas = EXPORT[vista]();
-            var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-            var hoy = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-            var nombre = 'asistencia-' + vista + '-' + hoy.getFullYear() + '-' + dd(hoy.getMonth() + 1) + '-' + dd(hoy.getDate()) + '.csv';
-            var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-            var a = document.createElement('a');
-            a.href = url; a.download = nombre;
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-            var n = filas.length - 1;
-            toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-        });
+        var vista = btn.dataset.exportar;
+        ADM_EXPORTAR.conectar(btn, function () {
+            return { base: 'asistencia-' + vista + '-' + ADM_EXPORTAR.hoy(), titulo: TITULO_EXPORT[vista], filas: EXPORT[vista]() };
+        }, toast);
     });
 
     /* Inicializar */

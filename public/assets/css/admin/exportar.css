@@ -1,0 +1,32 @@
+/* Exportar (Administrativo): menú Excel / Word / PDF bajo el botón "Exportar" de cada pantalla (exportar.js). */
+
+[aria-haspopup="menu"] > svg.exp-chevron { width: 13px; height: 13px; margin-left: -2px; transition: transform 0.18s var(--ease-out); }
+[aria-haspopup="menu"][aria-expanded="true"] > svg.exp-chevron { transform: rotate(180deg); }
+.exp-cargando { cursor: progress; opacity: 0.7; }
+
+.exp-menu {
+    position: fixed; z-index: 1200; min-width: 236px; padding: 6px;
+    background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-md);
+    display: flex; flex-direction: column; gap: 2px;
+    animation: exp-entrar 0.16s var(--ease-out);
+}
+.exp-menu[hidden] { display: none; }
+@keyframes exp-entrar { from { opacity: 0; transform: translateY(-4px); } }
+
+.exp-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+    background: none; border: 0; border-radius: 8px; cursor: pointer; text-align: left;
+    font: inherit; color: var(--text);
+}
+.exp-item:hover, .exp-item:focus-visible { background: var(--bg); outline: none; }
+.exp-item:focus-visible { box-shadow: inset 0 0 0 2px var(--orange); }
+.exp-item svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--navy-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.exp-item-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.exp-item-txt strong { font-size: 0.86rem; font-weight: 600; color: var(--navy-3); }
+.exp-item-txt small { font-size: 0.74rem; color: var(--muted); }
+.exp-item-ext { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+    .exp-menu { animation: none; }
+    [aria-haspopup="menu"] > svg.exp-chevron { transition: none; }
+}

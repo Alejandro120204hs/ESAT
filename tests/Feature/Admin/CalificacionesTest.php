@@ -86,7 +86,8 @@ class CalificacionesTest extends TestCase
         $e = $r['estudiantes']->firstWhere('id', $m->id);
         $g = $r['grupos']->firstWhere('id', $this->grupo->id);
 
-        $this->assertSame([['n' => 4.0, 'h' => null], null, null], $e['notas']);
+        $this->assertSame([['n' => 4.0, 'h' => null], null, null], array_map(fn ($x) => $x ? ['n' => $x['n'], 'h' => $x['h']] : null, $e['notas']));
+        $this->assertNull($e['notas'][0]['r']);   // sin repetición
         $this->assertSame(['aprobado', 'sin_nota', 'en_curso'], $e['estados']);
         $this->assertSame(4.0, $e['prom']);
         $this->assertSame('al_dia', $e['situacion']);

@@ -34,7 +34,7 @@
             </button>
             <button type="button" class="grp-vista-btn" role="tab" id="grp-tab-finalizados"
                     aria-selected="false" aria-controls="grp-panel" data-vista="finalizados" tabindex="-1">
-                Finalizados <span class="grp-vista-num" id="grp-num-finalizados">0</span>
+                Anteriores <span class="grp-vista-num" id="grp-num-finalizados">0</span>
             </button>
         </div>
 
@@ -88,7 +88,7 @@
 
         <div class="grp-solo" id="grp-dw-solo" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <p><strong>Grupo finalizado: solo consulta.</strong> <span id="grp-dw-solo-txt"></span></p>
+            <p><strong id="grp-dw-solo-ttl">Grupo finalizado: solo consulta.</strong> <span id="grp-dw-solo-txt"></span></p>
         </div>
 
         <div class="grp-dtabs" role="tablist" aria-label="Ficha del grupo">
@@ -124,6 +124,10 @@
             <button type="button" class="grp-btn grp-btn-ghost" id="grp-dw-imprimir">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 Imprimir lista
+            </button>
+            <button type="button" class="grp-btn grp-btn-ghost" id="grp-dw-boletines">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                Boletines del grupo
             </button>
         </div>
     </div>

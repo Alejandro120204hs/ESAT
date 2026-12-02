@@ -2,7 +2,7 @@
      para su grupo (AulaService). Reglas acordadas con el usuario: cada evaluación se responde una sola vez hasta su
      cierre, la nota sale al enviar (5,0 × aciertos ÷ preguntas, mínimo 1,0) y las correctas se muestran después del
      cierre; cada actividad recibe y cambia su archivo hasta la fecha límite (PDF, Word, JPG o PNG, hasta 10 MB) o hasta
-     que la califiquen; sus notas son aparte de la nota del módulo, que pone el docente. Enlaces: ?id=evaluacion-ID o
+     que la califiquen; sus notas cuentan en la nota del módulo solo si el docente le da un peso al Aula (02-12-2026). Enlaces: ?id=evaluacion-ID o
      ?id=actividad-ID abre una, ?modulo=ID filtra por módulo. Cajón lateral, pestañas y chips copiados de Docente › Mis
      grupos (DESIGN-PANELES.md). --}}
 @extends('estudiante.layout')
@@ -19,7 +19,7 @@
 
     <header class="aul-header">
         <h2 class="aul-title">Aula virtual</h2>
-        <p class="aul-sub">Las evaluaciones, actividades y material de clase que te deja tu docente. Cada una tiene su nota; la nota del módulo la sigue poniendo tu docente.</p>
+        <p class="aul-sub">Las evaluaciones, actividades y material de clase que te deja tu docente. Cada una tiene su nota y, si tu docente lo elige, cuentan una parte de la nota del módulo (lo ves en Mi carrera).</p>
     </header>
 
     <div class="aul-toolbar app-anim app-anim-d1">

@@ -15,7 +15,7 @@ class EntregaRequest extends FormRequest
     {
         $a = $this->route('actividad');
 
-        return $a && app(AulaService::class)->matriculaActivaEn($this->user(), $a->curso) !== null;
+        return $a && app(AulaService::class)->matriculaActivaEn($this->user(), $a->curso, moduloId: $a->programa_modulo_id) !== null;
     }
 
     public function rules(): array

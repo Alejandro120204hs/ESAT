@@ -134,7 +134,8 @@
         var out = [];
         if (destino === 'sede' || destino === 'estudiantes') D.personas.estudiantes.forEach(function (p) { out.push('e' + p.id); });
         if (destino === 'sede' || destino === 'docentes') D.personas.docentes.forEach(function (p) { out.push('d' + p.id); });
-        if (destino === 'grupo') D.personas.estudiantes.forEach(function (p) { if (p.grupo_id === grupoId) out.push('e' + p.id); });
+        // De su grupo, o quien repite allí un módulo (p.grupos, 02-12-2026)
+        if (destino === 'grupo') D.personas.estudiantes.forEach(function (p) { if (p.grupo_id === grupoId || (p.grupos || []).indexOf(grupoId) >= 0) out.push('e' + p.id); });
         return out;
     }
     function persona(k) { return P[k.charAt(0)][+k.slice(1)]; }
@@ -770,14 +771,8 @@
         if (modal.classList.contains('is-open')) cerrarModal(); else cerrarCajon();
     }, true);
 
-    /* ═══════════ Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ═══════════ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    document.getElementById('com-exportar').addEventListener('click', function () {
+    /* ═══════════ Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ═══════════ */
+    ADM_EXPORTAR.conectar(document.getElementById('com-exportar'), function () {
         var filas = [['Título', 'Categoría', 'Estado', 'Para', 'Autor', 'Publicado / se publica', 'Visible hasta', 'Fijado', 'Le llega a', 'Lo leyeron', '% leído', 'Adjunto', 'Mensaje']]
             .concat(items.map(function (c) {
                 var l = lectura(c), e = estado(c);
@@ -786,16 +781,8 @@
                     c.fijado ? 'Sí' : 'No', l.total, e === 'publicado' || e === 'archivado' ? l.leidos : '', e === 'publicado' || e === 'archivado' ? l.pct : '',
                     c.adjunto ? c.adjunto.nombre : '', c.mensaje];
             }));
-        var csv = '﻿' + filas.map(function (r) { return r.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombre = 'comunicados-' + vista + 's-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filas.length - 1;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-    });
+        return { base: 'comunicados-' + vista + 's-' + HOY, titulo: 'Comunicados', filas: filas };
+    }, toast);
 
     /* Inicializar */
     pintarKpis();

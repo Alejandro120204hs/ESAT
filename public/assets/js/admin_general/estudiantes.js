@@ -163,21 +163,6 @@
     var MES_C = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
     function fechaMini(f) { var d = new Date(f.length === 10 ? f + 'T12:00:00' : f); return d.getDate() + ' ' + MES_C[d.getMonth()] + ' ' + d.getFullYear(); }
     /* Exportar a Excel: CSV con ; y BOM para las tildes; neutraliza celdas que empiezan con = + - @ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
 
     /* ── Datos ──────────────────────────────────── */
     var ESTADO = { activo: ['Activo', 'active'], aplazado: ['Aplazado', 'warn'], retirado: ['Retirado', 'muted'], graduado: ['Graduado', 'active'], sin_matricula: ['Sin matrícula', 'muted'] };
@@ -269,7 +254,7 @@
         if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); abrirDrawer(+e.target.dataset.id); }
     });
 
-    $('est-exportar').addEventListener('click', function () {
+    GEN_EXPORTAR.conectar($('est-exportar'), function () {
         var filas = [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Sede', 'Carrera', 'Grupo', 'Estado de la matrícula', 'Fecha de matrícula', 'Pagos',
             'Saldo vencido', 'Por pagar este mes', 'Celular', 'Correo', 'Contacto de emergencia', 'Celular del contacto']].concat(filtrados.map(function (e) {
             var s = sedePorId(e.sede_id);
@@ -277,8 +262,8 @@
                 VIGENTES.indexOf(e.estado) >= 0 || e.pago === 'vencido' ? (PAGO[e.pago] || PAGO.al_dia)[0] : '', e.saldo_vencido || 0, e.por_pagar_mes || 0, e.telefono, e.email,
                 e.contacto ? e.contacto.nombre + ' (' + e.contacto.parentesco + ')' : '', e.contacto ? e.contacto.celular : ''];
         }));
-        descargarCsv('estudiantes-esat', filas);
-    });
+        return { base: 'estudiantes-esat-' + GEN_EXPORTAR.hoy(), titulo: 'Estudiantes', filas: filas, dinero: [10, 11] };
+    }, toast);
 
     /* ── Drawer ─────────────────────────────────── */
     var drawer = $('est-drawer'), actual = null, volverDrawer = null;

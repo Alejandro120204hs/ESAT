@@ -158,21 +158,6 @@
         root.isOpen = function () { return !panel.hidden; };
     }
 
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
     function fmtTel(t) { var d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6) : esc(t); }
     function edad(f) {
         if (!f) return null;
@@ -243,10 +228,10 @@
         var tr = e.target.closest('tr[data-id]'); if (tr) abrirDrawer(+tr.dataset.id);
     });
     $('dcn-body').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); abrirDrawer(+e.target.dataset.id); } });
-    $('dcn-exportar').addEventListener('click', function () {
-        descargarCsv('docentes-esat', [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Sedes', 'Escuela', 'Título profesional', 'Especialidad', 'Vinculación', 'Estado', 'Grupos vigentes', 'Celular', 'Correo', 'Departamento', 'Ciudad', 'Dirección']]
-            .concat(filtrados.map(function (d) { var es = escuela(d.escuela_id); return [d.nombres, d.apellidos, d.tipo_documento, d.numero_documento, d.sedes.map(function (id) { return sede(id).nombre; }).join(', '), es ? es.nombre : '', d.profesion, d.especialidad, VINC[d.vinculacion], ESTADO[d.estado][0], gruposDe(d, true).length, d.telefono, d.email, d.departamento, d.ciudad, d.direccion]; })));
-    });
+    GEN_EXPORTAR.conectar($('dcn-exportar'), function () {
+        return { base: 'docentes-esat-' + GEN_EXPORTAR.hoy(), titulo: 'Docentes', filas: [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Sedes', 'Escuela', 'Título profesional', 'Especialidad', 'Vinculación', 'Estado', 'Grupos vigentes', 'Celular', 'Correo', 'Departamento', 'Ciudad', 'Dirección']]
+            .concat(filtrados.map(function (d) { var es = escuela(d.escuela_id); return [d.nombres, d.apellidos, d.tipo_documento, d.numero_documento, d.sedes.map(function (id) { return sede(id).nombre; }).join(', '), es ? es.nombre : '', d.profesion, d.especialidad, VINC[d.vinculacion], ESTADO[d.estado][0], gruposDe(d, true).length, d.telefono, d.email, d.departamento, d.ciudad, d.direccion]; })) };
+    }, toast);
 
     /* ── Drawer ─────────────────────────────────── */
     var drawer = $('dcn-drawer'), actual = null, volverDrawer = null;

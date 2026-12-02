@@ -217,14 +217,21 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   historial no cambia), si no `finPara()`. Editar un
   programa no puede invalidar sus grupos vigentes (cupo, jornadas, horas).
   Docente vía `curso_docente`
-  (uno por grupo); horario semanal en `curso_sesiones`. Las reglas de horario
+  (uno por grupo; se cambia **solo** con `Curso::asignarDocente`, que deja cada paso en `curso_docente_periodos` con
+  desde/hasta: quien lo dictó lo sigue viendo como solo consulta en su panel, 01-12-2026); horario semanal en `curso_sesiones`. Las reglas de horario
   (tope de horas del programa, cruces de docente) viven en
   `App\Services\Academico\HorarioService` para que Grupos y Horarios usen las mismas.
 - Backend real hecho: Superadmin (Sedes, Administradores), Admin
   (Programas y Escuelas, Docentes, Grupos, Horarios, Estudiantes, Matrículas, Asistencia, Calificaciones, Pagos, Contabilidad, Comunicados, Foro, Reportes, Inicio),
   Docente (Inicio, Mis grupos, Asistencia, Notas, Aula virtual) y Estudiante (todas sus pantallas).
-  Las pestañas Documentos de Programas y Docentes (que eran maqueta) se quitaron el 26-11-2026: se construyen cuando ESAT
-  diga qué documentos pide de cada carrera y de cada docente.
+  La pestaña Documentos de Programas (que era maqueta) se quitó el 26-11-2026: se construye cuando ESAT diga qué pide de
+  cada carrera. **Documentos del docente** (decidido con el usuario el 01-12-2026; tabla `docente_documentos`, modelo
+  `Academico/DocenteDocumento`, la lista de 18 en `DocenteDocumento::LISTA`, la que suelen pedir las instituciones; ESAT
+  puede ajustarla): pestaña "Documentos" de la ficha en Admin › Docentes (Administrativo), cada uno pendiente, recibido con
+  la fecha del documento, o "no aplica" (solo especialización y tarjeta profesional); los 5 antecedentes vencen al año
+  (`DocenteDocumento::de`). `PATCH admin/docentes/{docente}/documentos` (`DocumentoRequest`, auditoría). Faltar uno **solo
+  avisa** (etiqueta en la tabla, número en la pestaña, pendiente en el Inicio de la administración): no bloquea asignarle
+  grupos. Pruebas en `tests/Feature/Admin/DocumentosDocenteTest.php`.
 - **Estudiantes ≠ Matrículas.** Estudiantes (`Admin/Estudiantes/EstudianteController` +
   `EstudianteService`) solo registra/edita a la **persona**: cuenta (rol estudiante,
   **correo obligatorio** = usuario, clave = documento), **contacto de emergencia** (decidido con el usuario el
@@ -329,9 +336,31 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   `Academico/Calificacion`, tabla `calificaciones`): nota **por módulo** de la malla (`programa_modulos`) y **por
   matrícula** (sigue a la matrícula si cambia de grupo), escala 1.0–5.0, aprueba 3.0 (`Calificacion::APRUEBA`); la
   pone el **docente** (`registrado_por`), el Admin **solo consulta**. Una sola **habilitación** por módulo perdido
-  (`Calificacion::estado()`: aprobado · habilito · por_habilitar · reprobado). Si pierde la habilitación repite el
-  módulo (con qué grupo / quién lo asigna / si cuesta: sin decidir). Las fechas de cada módulo se **calculan**
-  (`fechasModulos`: las clases del grupo se reparten en orden según las horas). Un módulo terminado sin nota es
+  (`Calificacion::estado()`: aprobado · habilito · por_habilitar · reprobado · repite · repitio). **Repetir un módulo
+  perdido** (decidido con el usuario el 01-12-2026; tabla `repeticiones`, modelo `Academico/Repeticion`): quien pierde
+  también la habilitación lo repite **en otro grupo** de la misma carrera y sede que todavía no empiece ese módulo y en el
+  que nunca estuvo (`CalificacionService::gruposParaRepetir`), **sin costo**. Lo asigna la administración de la sede en
+  **Calificaciones** (ficha del estudiante, "Asignar repetición"; `POST admin/calificaciones/{calificacion}/repeticiones`,
+  `RepeticionRequest`, `asignarRepeticion` con la matrícula bloqueada, auditoría de la matrícula); "Quitar" solo la última,
+  sin nota y antes de que el módulo empiece allá. El docente de ese grupo lo tiene en sus listas **solo en las fechas de
+  ese módulo** (`PanelDocenteService::repitentes`, matrícula "repite"): le toma asistencia y le pone **una sola nota, sin
+  habilitación** (`NotasRequest` / `guardarNotas` la guardan en la repetición). Si la pierde se le asigna otra (cada fila
+  es un intento; cuenta la última: `Calificacion::repeticion`, cargada siempre con `$with`). La nota del grupo donde lo
+  perdió ya no se cambia. `notaFinal()` = repetición ?? habilitación ?? nota; `aprobada()` incluye `repitio`. Lo ven
+  Calificaciones (estado, certificado "(R)"), el panel del estudiante (sus clases allá cuentan) y Reportes (ER / AR).
+  **En el Aula del otro grupo** (revisión del panel Estudiante, 02-12-2026): ve, responde y entrega lo de **ese módulo**
+  (`AulaService::paraMatricula` + `repeticionesDe`; la regla única es `matriculaActivaEn($estudiante, $curso, moduloId: …)`,
+  que usan responder, comenzar, entregar, otro intento, corrección y sus Form Requests; `estudioEn` deja descargar guía y
+  material de allá); el docente de allá lo ve en su Aula solo en ese módulo (`estudiantes[].modulos`, `estDe()` en
+  `docente/aula.js`) y lo que no haga allá cuenta 1,0 solo en ese módulo (`detalleAula`). Recibe los comunicados de ese
+  grupo (`recibidosPorEstudiante`) y cuenta en "quién lo leyó" (`Repeticion::vigentesEn`: `estudiantesPorGrupo` del docente,
+  `personas()[].grupos` de la administración y del Admin) y su Inicio muestra esas clases en el horario (`matricula.repite`, bloque `ini-c-repite`).
+  Pruebas en `tests/Feature/Admin/RepeticionTest.php`. Las fechas de cada módulo se **calculan**
+  (`fechasModulos`: las clases del grupo se reparten en orden según las horas), pero **lo ya pasado no se mueve** (DC1,
+  01-12-2026): antes de un cambio que mueve las clases, `congelarModulos` guarda en `curso_modulo_cortes` el último día de
+  cada módulo terminado y que el que va en curso no termina antes de hoy; después solo se reparte lo que falta. Al
+  agregar algo que cambie las clases de un grupo, llamar `congelarModulos` antes (o `olvidarModulos` si el grupo vuelve a
+  empezar). Pruebas en `tests/Feature/Docente/FechasModulosTest.php`. Un módulo terminado sin nota es
   pendiente del docente, salvo que terminara antes de la matrícula del estudiante (`no_cursado`). **Graduar exige
   todos los módulos aprobados** (`pendientesParaGraduar`, en `EstadoRequest` y aviso en Matrículas). Certificado de
   notas imprimible dentro de la misma página. Pruebas en `tests/Feature/Admin/CalificacionesTest.php`.
@@ -388,9 +417,11 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
 - **Reportes** (`Admin/Reportes/ReporteController` + `Reportes/ReporteService`, vista `admin/reportes/index.blade.php` +
   `reportes.css/js`; solo consulta, sin tablas propias). Son los **documentos formales que la sede entrega** y no repiten
   nada del Inicio ni de otras pantallas. **Por mes** (decidido con el usuario): arriba se elige el mes y cada documento sale
-  como estaba **al cierre de ese mes** (el mes en curso, hasta hoy); no se guarda nada ni hay historial. 9 documentos: para la
+  como estaba **al cierre de ese mes** (el mes en curso, hasta hoy); no se guarda nada ni hay historial. 10 documentos: para la
   Secretaría de Educación (matriculados, certificados, retiros y aplazamientos del mes; el formato oficial no se inventa:
-  Excel con todas las columnas), para el aula (lista de clase, planilla de notas, asistencia del mes) y para la
+  Excel con todas las columnas), para el aula (lista de clase, planilla de notas, asistencia del mes y **notas del Aula
+  virtual** —02-12-2026: cada evaluación y actividad publicada hasta el corte con la nota de hoy de cada estudiante, su
+  promedio y cuánto vale en el módulo; datos `aula` = `AulaService::detalleAula` y `pesos`—) y para la
   administración (cartera por edades, estudiantes en riesgo, caracterización). `ReporteService::datosSede` pasa los datos
   con sus fechas: matrículas (`estado_fecha`, motivo), grupos (clases de `fechasDictadas`, horario, docente y fechas de cada
   módulo de `fechasModulos`, también los finalizados), notas con `fecha_nota`/`fecha_habilitacion`, **asistencia por
@@ -412,11 +443,20 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   asistencia y módulos sin nota de los resúmenes de Asistencia/Calificaciones, habilitaciones, comunicado programado).
   Accesos rápidos a Estudiantes, Pagos, Programas y Reportes. Las barras entran con `transform` (no animan alto/ancho).
   Pruebas en `tests/Feature/Admin/InicioTest.php`.
-- **Exportar a Excel**: Matrículas, Docentes, Estudiantes, Asistencia, Calificaciones y Pagos
-  tienen un botón "Exportar" que
-  descarga **lo que se ve con los filtros** como CSV (`;`, BOM UTF-8 para las tildes) armado en el
-  navegador (`exportar()` + `celdaCsv()` en el JS de cada página; neutraliza celdas que empiezan con
-  `= + - @` para que Excel no las tome como fórmulas). Al agregarlo a otra pantalla, copiar ese patrón.
+- **Exportar a Excel, Word o PDF** (pedido por el usuario el 01-12-2026): el botón "Exportar" de Docentes, Estudiantes,
+  Matrículas, Asistencia, Calificaciones, Pagos, Contabilidad (egresos), Comunicados, Foro y Reportes (Administrativo) y de
+  Académico, Auditoría, Docentes, Estudiantes, Finanzas y Reportes (Admin) abre un menú y descarga **lo que se ve con los
+  filtros** como `.xlsx`, `.docx` o `.pdf`, armado en el navegador. El módulo es `exportar.js` + `exportar.css` de cada
+  rol (`ADM_EXPORTAR` / `GEN_EXPORTAR`) y el parcial `{rol}/partials/exportar.blade.php` (se incluye en la vista; pasa
+  institución de Admin › Configuración, sede y quién lo genera). Cada pantalla solo arma los datos:
+  `X_EXPORTAR.conectar(boton, armar, toast)`, con `armar(formato)` → `{ base, titulo, sub?, filtros?, resumen?, filas |
+  tablas: [{ titulo?, filas, pie?, dinero?, vacio? }], dinero?, notas?, firmas? }` (la primera fila son los encabezados;
+  `dinero` = índices de columnas en pesos: número con formato en Excel, "$ 1.234" en Word y PDF; sin `filtros` los lee de
+  los controles visibles). Word y PDF llevan el encabezado de ESAT y la sede; el PDF pasa a oficio horizontal con más de
+  12 columnas y no parte palabras. Librerías por CDN con versión exacta e integridad, pedidas solo al exportar: ExcelJS
+  4.4.0, jsPDF 2.5.1 + AutoTable 3.8.4 y docx 9.5.1 (sin internet, avisa que no pudo). En `.xlsx` un texto nunca es
+  fórmula. Reportes conserva "Imprimir"; en Excel van las columnas de `t.excel`. Al agregarlo a otra pantalla, usar ese
+  módulo (no volver al CSV).
   - La app corre en hora de Colombia (`config/app.php` → `America/Bogota`).
 - **Trayectoria**: un estudiante puede tener varias matrículas en el tiempo (se gradúa o se retira y
   vuelve con una matrícula nueva; la vieja queda como historial). `EstudianteService::trayectoria()`
@@ -488,7 +528,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   de si hubo clase un día es `Curso::claseEn($d)`**: día del horario (`sesionEn`), sin "No hubo clase" y, si es festivo,
   solo con asistencia tomada (algunos grupos sí estudian en festivos). La usan `fechasDictadas`, `fechasModulos`, el panel
   del estudiante y la clase de hoy del Admin; el docente recibe `festivos` y `sinClase` y `datos.js` les da los estados
-  `festivo` y `sin_clase` (no son pendientes). Al agregar un cálculo de clases, usar `claseEn` (no `sesionEn`). Pruebas en
+  `festivo` y `sin_clase` (no son pendientes). Al agregar un cálculo de clases, usar `claseEn` (no `sesionEn`). Marcar o
+  deshacer "No hubo clase" y la primera asistencia en un festivo congelan antes los módulos ya pasados (DC1). Pruebas en
   `tests/Feature/Docente/FestivosTest.php`.
 - **Cuotas y fecha de inicio**: al pasar a otro grupo o correr el inicio del suyo, las cuotas que debe vuelven a contar desde
   `primeraCuota` del grupo (`PagoService::reprogramarCuotas`; las pagadas conservan su fecha; no después de un aplazamiento).
@@ -554,7 +595,7 @@ Sitio público (una página por programa y escuela, rutas de siempre, cierre del
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 417 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 441 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -781,14 +822,26 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
   - **Mis grupos** (`grupos/index`, `grp-`): tarjetas por grupo (Activo · Por iniciar · Finalizado) y ficha con
     Estudiantes, Malla y Horario. **Imprimir lista** (27-11-2026): lista de clase con 6 casillas para firmar
     (`docente/documento.js` + `documento.css`, copiados del Estudiante: hoja con el encabezado legal de Admin › Configuración;
-    también en grupos finalizados).
+    también en grupos finalizados). **Boletín de notas** (pedido por el usuario el 02-12-2026): "Boletín" en cada estudiante
+    de la ficha y **"Boletines del grupo"** (los mismos de la lista de clase, uno por página: `DOC_DOC.imprimir({ hojas })`);
+    la hoja del boletín del estudiante con lo que ve el docente (módulos de su grupo con nota, habilitación y estado,
+    promedio, asistencia en ese grupo y su firma). Informativo: no reemplaza el certificado de la secretaría.
   - **Asistencia** (`asistencia/index`, `tas-`): calendario de clases del grupo y planilla
     P/T/A/E (excusa con motivo obligatorio), con "Todos presentes".
   - **Notas** (`notas/index`, `not-`): por módulo, de 1.0 a 5.0 con un decimal (acepta coma),
     habilitación solo si la nota es menor a 3.0 y el módulo ya terminó, y "Planilla completa"
-    (estudiantes × módulos) con **Imprimir planilla**. Bajo cada estudiante, "En el Aula": el promedio de lo calificado en el
-    Aula virtual de ese módulo (`AulaService::notasPorModulo`, `datos.aula`), solo como referencia (decidido con el usuario el
-    27-11-2026: la nota del módulo la sigue poniendo el docente).
+    (estudiantes × módulos) con **Imprimir planilla**. Bajo cada estudiante, "En el Aula": el promedio del Aula virtual de
+    ese módulo (`AulaService::notasPorModulo`, `datos.aula`; la mejor nota de cada evaluación, la calificación de cada
+    actividad, y lo que no hizo y ya cerró cuenta 1,0). **El Aula cuenta en la nota** (decidido con el usuario el
+    01-12-2026; tabla `curso_modulo_pesos`, `CursoModuloPeso`): en cada módulo el docente elige "El Aula vale" 0, 10, 20, 30,
+    40 o 50 % (`PATCH docente/notas/{curso}/{modulo}/peso`, `PesoAulaRequest`, `cambiarPeso`). Con más de 0 % lo que escribe
+    es su parte (`calificaciones.nota_docente`) y la nota del módulo (`nota`) = Aula × % + la suya × el resto
+    (`CursoModuloPeso::nota`, la misma cuenta en `datos.js`; sin nada en el Aula cuenta solo la suya); `nota_aula` y
+    `peso_aula` guardan con qué se calculó. Se recalcula al guardar notas, al cambiar el % y cada vez que cambia algo del
+    Aula (`AulaService::recalcularModulo`: responder, calificar, otro intento, corrección, cambiar la correcta). La
+    habilitación es para quien pierde con la nota calculada y la reemplaza sin mezclarse; la repetición no se mezcla. Si el
+    Aula cambió por el paso del tiempo (algo cerró sin hacerse), Notas lo marca como cambio por guardar. Pruebas en
+    `tests/Feature/Docente/PesoAulaTest.php`.
   - **Aula virtual** (`aula/index`, `dau-`, `Docente/Aula/AulaController` + `Academico/AulaService`, 24-11-2026): por
     grupo (chips, `?grupo=ID`) crea evaluaciones de selección múltiple (1–30 preguntas, 2–6 opciones, una sola correcta,
     cierre futuro) y actividades con fecha límite, cada una de un módulo de la malla; ve quién respondió (con sus aciertos)
@@ -818,7 +871,19 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
     **ya comenzada o respondida se corrige** (textos, cierre —se puede conservar uno vencido— y la respuesta correcta, que
     recalcula `es_correcta` de quienes ya respondieron) pero no se agregan ni quitan preguntas u opciones, no cambia el
     tiempo y no se elimina. Una que **ya cerró no cambia su cierre** (`Evaluacion::NO_REABRIR`, en la Form Request y en el
-    servicio, ES2): para dar más tiempo se publica otra. Pruebas en `tests/Feature/Docente/EvaluacionesTest.php`.
+    servicio, ES2): para dar más tiempo se publica otra. Una evaluación comenzada o respondida, y una actividad con
+    entregas, **no cambian de módulo** (sus notas ya cuentan en "En el Aula" de ese módulo; `AulaService::MODULO_FIJO`,
+    01-12-2026). Pruebas en `tests/Feature/Docente/EvaluacionesTest.php`.
+    **Otra oportunidad para un estudiante** (decidido con el usuario el 01-12-2026; tabla `oportunidades`, modelo
+    `Academico/Oportunidad`): en los resultados de una evaluación, **"Dar otro intento"** a quien ya la respondió, se le
+    acabó el tiempo o no la respondió antes del cierre (`AulaService::darOtroIntento`): lo que tenía (aciertos y nota) se
+    guarda en la oportunidad, se borran sus respuestas y su comienzo, y responde otra vez hasta su nueva fecha; **cuenta la
+    mejor nota de sus intentos** (`notaCuenta`, también en "En el Aula"). En una entrega ya calificada, **"Pedir
+    corrección"** (`pedirCorreccion`): la calificación y el comentario se guardan, la entrega queda sin calificar y sube otro
+    archivo hasta su nueva fecha; la nueva calificación reemplaza a la anterior (mientras tanto cuenta la anterior). Motivo y
+    fecha (futura, hasta 60 días) obligatorios (`OportunidadRequest`); a cada estudiante le rige su propio cierre
+    (`AulaService::cierreDe`: el de la oportunidad si es después) para comenzar, responder, entregar y ver las correctas.
+    Una evaluación con intentos guardados cuenta como usada. Pruebas en `tests/Feature/Docente/OportunidadTest.php`.
   - **Comunicados** (`comunicados/index`, `com-`, `Docente/Comunicados/ComunicadoController` +
     `Comunicacion/ComunicadoDocenteService`, decidido con el usuario el 24-11-2026): pestaña Recibidos (lo que la
     secretaría o el Admin manda a toda la sede o a los docentes; lista + lector del Estudiante, abrir lo marca leído) y Mis
@@ -835,6 +900,13 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
 - Reglas acordadas con el usuario: el docente registra y **corrige** asistencia y notas
   mientras el grupo no esté finalizado; un grupo finalizado es solo consulta; no se registran
   clases futuras ni notas de módulos por iniciar.
+- **Grupos que ya no tiene** (decidido con el usuario el 01-12-2026): si la secretaría le pasa un grupo a otro docente, el
+  anterior lo sigue viendo como **solo consulta** (`soloConsulta` + `aCargo: {desde, hasta, ultimo}`) en Mis grupos (pestaña
+  "Anteriores", que también tiene los finalizados), Asistencia, Notas y Aula, con lo de las fechas en que lo tuvo: sus
+  clases (`datos.js` solo arma esas), su asistencia, los estudiantes que estaban, los módulos que pasaron y lo que se publicó
+  en el Aula (y sus archivos). `PanelDocenteService::aCargoAntes` / `cursosAnteriores`; para escribir sigue valiendo solo
+  `curso()` (el grupo que tiene hoy). Si el grupo no había empezado, el anterior no conserva nada. Pruebas en
+  `tests/Feature/Docente/DocenteAnteriorTest.php`.
 - Enlaces directos: `asistencia?grupo=ID&fecha=AAAA-MM-DD`, `notas?grupo=ID&modulo=ID`,
   `grupos?grupo=ID` (abre la ficha). Inicio y Mis grupos los usan.
 - **Datos** (`Academico/PanelDocenteService`): `datos()` arma lo que leen las 4 pantallas con las reglas de
@@ -897,9 +969,12 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
     `PanelEstudianteService::avance`: clases dictadas de su grupo ÷ clases del grupo, congelado el día en que se aplazó,
     retiró o graduó; promedio, módulos aprobados, asistencia), pendientes con enlace (por responder y entregar, por habilitar, pagos, comunicados sin leer) y el horario
     semanal del Docente con un solo grupo (tono neutro `ini-c-grupo`).
-  - **Mi programa** (`programa/index`, `mpr-`): pestañas Notas (malla con nota, estado y lo que tiene en el Aula) y
-    Asistencia (calendario del mes con P/T/A/E, lista de faltas, tardes y excusas); **boletín imprimible** (informativo:
-    no reemplaza el certificado de la secretaría). `?vista=asistencia`.
+  - **Mi programa** (`programa/index`, `mpr-`): pestañas Notas (malla con nota, estado y, en cada módulo, **su Aula
+    virtual trabajo por trabajo** —02-12-2026: cada evaluación y actividad con su nota, abierta o por calificar, el promedio,
+    cuánto vale en la nota y la cuenta "docente + Aula = nota"; `modulos[].aula`, `nd`, `na` de `PanelEstudianteService`) y
+    Asistencia (calendario del mes con P/T/A/E, lista de faltas, tardes y excusas); **boletín imprimible** con columnas
+    Docente / Aula / Nota y la tabla de trabajos del Aula (el mismo desglose que el boletín del docente; informativo: no
+    reemplaza el certificado de la secretaría). `?vista=asistencia`.
   - **Aula virtual** (`aula/index`, `aul-`, `Academico/AulaService`): Por hacer / Resultados, chips por módulo, cajón para
     responder una evaluación de selección múltiple o entregar una actividad. Reglas acordadas: **una evaluación se responde
     una sola vez** hasta su cierre, la nota sale al enviar (`Evaluacion::nota`: 5,0 × aciertos ÷ preguntas, un decimal,
@@ -945,6 +1020,6 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
 - Superadmin: conectar Inicio, Estudiantes, Auditoría y Configuración a la BD
   (al hacerlo, cambiar los `{!! !!}` de las maquetas por salida escapada).
   Agregar Form Request y auditoría a Sedes.
-- Aula virtual: si pierde la evaluación o la actividad no hay segundo intento (no se pidió); las notas del Aula no entran
-  a ningún reporte de la Secretaría.
+- Aula virtual: las notas del Aula no entran a ningún reporte de la Secretaría (el otro intento por estudiante ya existe,
+  01-12-2026; el peso del Aula en la nota también).
 - Errores y riesgos abiertos, por prioridad: ver `HALLAZGOS.md`.

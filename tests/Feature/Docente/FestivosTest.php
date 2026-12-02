@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Docente;
 
+use App\Models\Academico\Asistencia;
+use App\Models\Academico\ClaseSuspendida;
 use App\Models\Academico\Curso;
 use App\Models\Academico\EstudianteDocumento;
 use App\Models\Finanzas\Matricula;
@@ -12,6 +14,7 @@ use App\Services\Academico\PanelDocenteService;
 use App\Support\Festivos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 use Tests\Feature\Admin\DatosAcademicos;
 use Tests\TestCase;
 
@@ -102,6 +105,37 @@ class FestivosTest extends TestCase
         $this->postJson("$url/sin-clase", ['fecha' => '2026-10-19', 'motivo' => 'Paro'])->assertJsonValidationErrors(['fecha' => 'sí hubo clase']);
         $this->postJson("$url/sin-clase", ['fecha' => '2026-10-26', 'motivo' => 'Salida de la sede'])->assertOk();
         $this->actingAs($this->docente('activo'))->postJson("$url/sin-clase", ['fecha' => '2026-10-28', 'motivo' => 'Paro'])->assertForbidden();
+    }
+
+    /** Dos pestañas a la vez (M13): el servicio vuelve a revisar con el grupo bloqueado lo que la Form Request ya validó. */
+    public function test_asistencia_y_no_hubo_clase_no_quedan_el_mismo_dia_aunque_lleguen_a_la_vez(): void
+    {
+        $panel = app(PanelDocenteService::class);
+        ClaseSuspendida::create(['curso_id' => $this->grupo->id, 'fecha' => '2026-10-19', 'motivo' => 'Paro', 'registrado_por' => $this->docente->id]);
+        try {
+            $panel->guardarAsistencia($this->docente, $this->cargado(), '2026-10-19', [$this->laura->estudiante_id => ['estado' => 'presente', 'motivo' => null]]);
+            $this->fail('Guardó asistencia en un día "No hubo clase".');
+        } catch (ValidationException) {
+        }
+        $this->assertSame(0, Asistencia::where('curso_id', $this->grupo->id)->count());
+
+        $panel->guardarAsistencia($this->docente, $this->cargado(), '2026-10-21', [$this->laura->estudiante_id => ['estado' => 'presente', 'motivo' => null]]);
+        $this->expectException(ValidationException::class);
+        $panel->marcarSinClase($this->docente, $this->cargado(), '2026-10-21', 'Paro');
+    }
+
+    public function test_un_grupo_finalizado_mientras_tanto_no_recibe_asistencia_ni_notas(): void
+    {
+        $curso = $this->cargado();
+        Curso::whereKey($this->grupo->id)->update(['estado' => 'finalizado']);
+        $panel = app(PanelDocenteService::class);
+        try {
+            $panel->guardarAsistencia($this->docente, $curso, '2026-10-21', [$this->laura->estudiante_id => ['estado' => 'presente', 'motivo' => null]]);
+            $this->fail('Guardó asistencia en un grupo finalizado.');
+        } catch (ValidationException) {
+        }
+        $this->expectException(ValidationException::class);
+        $panel->guardarNotas($this->docente, $curso, $curso->programa->modulos->first(), [$this->laura->estudiante_id => ['n' => 4.0, 'h' => null]]);
     }
 
     private function cargado(): Curso

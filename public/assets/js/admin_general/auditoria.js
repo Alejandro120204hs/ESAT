@@ -124,21 +124,6 @@
         root.isOpen = function () { return !panel.hidden; };
     }
 
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
 
     /* ── Datos ──────────────────────────────────── */
     var DIA = 86400000;
@@ -233,12 +218,12 @@
         if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); abrir(+e.target.dataset.id); }
     });
 
-    $('aud-exportar').addEventListener('click', function () {
-        descargarCsv('auditoria-esat', [['Fecha', 'Hora', 'Quién', 'Rol', 'Sede', 'Acción', 'Sobre', 'Detalle']].concat(filtrados.map(function (a) {
+    GEN_EXPORTAR.conectar($('aud-exportar'), function () {
+        return { base: 'auditoria-esat-' + GEN_EXPORTAR.hoy(), titulo: 'Auditoría', filas: [['Fecha', 'Hora', 'Quién', 'Rol', 'Sede', 'Acción', 'Sobre', 'Detalle']].concat(filtrados.map(function (a) {
             var d = new Date(a.fecha), s = sedePorId(a.sede_id);
             return [fechaMini(a.fecha), d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }), a.quien, rol(a), s ? s.nombre : 'Todo ESAT', TIPO[a.tipo] || a.tipo, a.entidad, a.texto];
-        })));
-    });
+        })) };
+    }, toast);
 
     filtrar();
 }());

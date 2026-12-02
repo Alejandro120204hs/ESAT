@@ -124,21 +124,6 @@
         root.isOpen = function () { return !panel.hidden; };
     }
 
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
     var MES_C = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
     function fechaMini(f) { var d = new Date(f.length === 10 ? f + 'T12:00:00' : f); return d.getDate() + ' ' + MES_C[d.getMonth()] + ' ' + d.getFullYear(); }
 
@@ -286,10 +271,11 @@
         $('aca-body').innerHTML = filas.slice(desde, desde + POR_PAGINA).map(t.fila).join('');
         paginar($('aca-paginacion'), filas.length, pagina, function (p) { pagina = p; pintarTabla(); });
     }
-    $('aca-exportar').addEventListener('click', function () {
+    var TITULO_EXPORT = { grupos: 'Grupos', asistencia: 'Asistencia por grupo', notas: 'Notas por grupo' };
+    GEN_EXPORTAR.conectar($('aca-exportar'), function () {
         var t = TABLAS[ptab];
-        descargarCsv(ptab + (sel ? '-' + normal(sede(sel).nombre).replace(/\s+/g, '-') : ''), [t.csvCols].concat(filas.map(t.csv)));
-    });
+        return { base: ptab + (sel ? '-' + normal(sede(sel).nombre).replace(/\s+/g, '-') : '') + '-' + GEN_EXPORTAR.hoy(), titulo: TITULO_EXPORT[ptab], filas: [t.csvCols].concat(filas.map(t.csv)) };
+    }, toast);
 
     /* ── Detalle ────────────────────────────────── */
     var modal = $('aca-modal'), volver = null, sedeDetalle = null;

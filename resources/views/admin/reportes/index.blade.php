@@ -4,7 +4,7 @@
      cierre de ese mes (el mes en curso, hasta hoy). No se guarda nada: cualquier mes se vuelve a ver cuando se quiera.
      Documentos: para la Secretaría de Educación (matriculados, certificados, retiros y aplazamientos), para el aula
      (lista de clase, planilla de notas, asistencia del mes) y para la administración (cartera por edades, estudiantes en
-     riesgo, caracterización). Cada uno: vista previa con gráfica, Imprimir / PDF y Excel. No repite nada del Inicio. --}}
+     riesgo, caracterización). Cada uno: vista previa con gráfica, Imprimir y Exportar (Excel, Word o PDF). No repite nada del Inicio. --}}
 @extends('admin.layout')
 
 @section('title', 'Reportes')
@@ -16,13 +16,14 @@
 @endpush
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="rep-wrap adm-anim">
 
     {{-- Encabezado --}}
     <div class="rep-header">
         <div>
             <h2 class="rep-title">Reportes</h2>
-            <p class="rep-sub">Los documentos formales que la sede entrega: a la Secretaría de Educación, a los docentes y para uso interno de la sede. Elige el mes y cada documento sale como estaba al cierre de ese mes; imprímelo o descárgalo en Excel.</p>
+            <p class="rep-sub">Los documentos formales que la sede entrega: a la Secretaría de Educación, a los docentes y para uso interno de la sede. Elige el mes y cada documento sale como estaba al cierre de ese mes; imprímelo o descárgalo en Excel, Word o PDF.</p>
         </div>
     </div>
 
@@ -51,13 +52,13 @@
                     Todos los documentos
                 </button>
                 <span class="rep-filters-sep"></span>
-                <button type="button" class="rep-btn rep-btn-ghost rep-btn-sm" id="rep-excel">
+                <button type="button" class="rep-btn rep-btn-ghost rep-btn-sm" id="rep-exportar" title="Descarga el documento en Excel, Word o PDF">
                     <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    Excel
+                    Exportar
                 </button>
                 <button type="button" class="rep-btn rep-btn-ghost rep-btn-sm" id="rep-imprimir">
                     <svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                    Imprimir / PDF
+                    Imprimir
                 </button>
             </div>
 

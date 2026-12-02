@@ -120,19 +120,6 @@
     }
 
     function plata(n) { return '$ ' + num(n); }
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = base + '.csv';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + base + '.csv.');
-    }
     var MES_C = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
     function fechaMini(f) { var d = new Date(f.length === 10 ? f + 'T12:00:00' : f); return d.getDate() + ' ' + MES_C[d.getMonth()] + ' ' + d.getFullYear(); }
 
@@ -293,11 +280,22 @@
             '<div class="rep-firmas"><div class="rep-firma">Elaboró<span>' + esc(D.yo) + ' · Admin de ESAT</span></div><div class="rep-firma">Revisó<span>&nbsp;</span></div></div>';
     }
     $('rep-imprimir').addEventListener('click', function () { window.print(); });
-    $('rep-excel').addEventListener('click', function () {
-        var t = actual.r.tablas[0], base = actual.d.titulo.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-') +
+    /* Exportar (menú de exportar.js): el resumen, cada tabla, las notas y las firmas, como en la hoja */
+    GEN_EXPORTAR.conectar($('rep-exportar'), function (formato) {
+        var r = actual.r, base = actual.d.titulo.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-') +
             '-' + (sel ? normal(sedePorId(sel).nombre).replace(/\s+/g, '-') + '-' : '') + (actual.r.aHoy ? 'hoy' : inicioMes(mes).toISOString().slice(0, 7));
-        descargarCsv(base, [t.cols].concat(t.filas).concat(t.total ? [t.total] : []));
-    });
+        var alcance = sel ? 'Sede ' + sedePorId(sel).nombre : 'Todas las sedes';
+        return {
+            base: base, titulo: actual.d.titulo, filtros: [],
+            sub: (r.aHoy ? 'A hoy, ' + fechaLarga(HOY.toISOString()) : nombreMes(mes) + (mes === 5 ? ' · hasta hoy' : '')) + ' · ' + alcance,
+            resumen: r.resumen.map(function (x) { return [x[1], x[0]]; }),
+            tablas: r.tablas.map(function (t) {
+                return { titulo: 'Detalle', filas: [t.cols].concat(t.filas), pie: t.total || null, dinero: t.dinero || [], vacio: 'No hubo movimientos en el periodo.' };
+            }),
+            notas: r.notas ? [r.notas] : [],
+            firmas: formato === 'excel' ? [] : [['Elaboró', D.yo + ' · Admin de ESAT'], ['Revisó', '']]
+        };
+    }, toast);
 
     pintar();
 }());

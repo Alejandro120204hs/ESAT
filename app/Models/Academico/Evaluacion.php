@@ -87,12 +87,22 @@ class Evaluacion extends Model
      */
     public const GRACIA_SEGUNDOS = 20;
 
-    /** Hasta cuándo puede responder quien la comenzó en $inicio: su tiempo o el cierre, lo que llegue primero. */
-    public function terminaPara(DateTimeInterface $inicio): Carbon
+    /**
+     * Hasta cuándo puede responder quien la comenzó en $inicio: su tiempo o el cierre, lo que llegue primero. $cierre = su
+     * cierre propio si el docente le dio otro intento (01-12-2026); si no, el de la evaluación.
+     */
+    public function terminaPara(DateTimeInterface $inicio, ?DateTimeInterface $cierre = null): Carbon
     {
         $fin = Carbon::instance($inicio)->addMinutes((int) $this->duracion_minutos);
+        $cierre = $cierre ? Carbon::instance($cierre) : $this->fecha_limite->copy();
 
-        return $fin->lt($this->fecha_limite) ? $fin : $this->fecha_limite->copy();
+        return $fin->lt($cierre) ? $fin : $cierre->copy();
+    }
+
+    /** Las otras oportunidades que dio el docente (otro intento a un estudiante), de la primera a la última. */
+    public function oportunidades(): HasMany
+    {
+        return $this->hasMany(Oportunidad::class)->orderBy('id');
     }
 
     public function intentos(): HasMany

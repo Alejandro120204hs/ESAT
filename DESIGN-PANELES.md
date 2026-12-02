@@ -92,6 +92,10 @@ y el que primero se rehízo con estas reglas (9-11-2026). La Secretaría y el Ad
 - **Avisos** en línea: fondo tenue del color de su significado (naranja pendiente, rojo riesgo, neutro informativo).
 - **Toasts** con `role="status"` y errores con `role="alert"`.
 - **Combobox de Colombia**: copiar el de un panel Admin con `alScroll` (CLAUDE.md).
+- **Exportar** (Administrativo y Admin, `exportar.css/js` de cada rol): el botón con borde "Exportar" lleva una flecha y
+  abre un menú blanco bajo él (o encima si abajo no cabe) con Excel, Word y PDF, cada uno con ícono de trazo, una línea de
+  para qué sirve y su extensión; flechas, Inicio/Fin y Escape (devuelve el foco al botón). Sin color: no es una acción
+  principal.
 - Del panel Estudiante (también los usa el Docente en Comunicados y Foro):
   - **Lista + lector** (Estudiante › Comunicados): lista a la izquierda, lectura a la derecha; a ≤ 900 px, uno a la vez
     con "Volver". Lo que falta leer lleva un punto naranja; quien lo envía es neutro.

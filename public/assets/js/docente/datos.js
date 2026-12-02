@@ -12,6 +12,7 @@
    Lo que expone:
      DOC_DATOS.hoy            'AAAA-MM-DD'
      DOC_DATOS.grupos[]       { id, codigo, nombre, programa, escuela, jornada, estado, soloConsulta,
+                                aCargo{desde, hasta, ultimo}|null (grupo que ya no tiene: solo las clases de esas fechas),
                                 inicio, fin, cupo, horario[{dia, diaIso, ini, fin}],
                                 modulos[{id, nombre, horas, ini, fin, estado}], moduloActual,
                                 clases[{fecha, dia, ini, fin, estado}], sinRegistrar['AAAA-MM-DD'],
@@ -25,7 +26,10 @@
        clase.estado:          registrada · sin_registrar · hoy (todavía no termina) · futura · festivo (sin asistencia
                               tomada: no cuenta) · sin_clase (el docente marcó "No hubo clase"); clase.festivo = su nombre,
                               clase.motivo = por qué no hubo clase (27-11-2026, Curso::claseEn)
-       nota.estado:           aprobado · habilito · por_habilitar · reprobado · sin_nota · no_cursado · por_iniciar
+       nota.estado:           aprobado · habilito · por_habilitar · reprobado · repite · repitio · sin_nota · no_cursado ·
+                              por_iniciar; nota.final y nota.marca ('H' habilitó, 'R' repitió). Repetición (01-12-2026): quien
+                              repite aquí un módulo trae matricula.estado "repite" y repite{módulo: {id, nota, vigente}}; su
+                              nota de ese módulo (esRep) no lleva habilitación. rep = la repetición de un módulo que perdió aquí.
      DOC_DATOS.planilla(grupo, fecha)  estudiantes que deben aparecer en la lista de esa clase
      DOC_DATOS.registros(grupoId, fecha)  { estudianteId: {estado, motivo} } o null
      DOC_DATOS.estadoNota(n, h) · notaFinal(n, h) · porcentaje(asistio, falto) · situacion(pct)
@@ -63,6 +67,7 @@
         var hist = g.historial || g.horario, out = [];
         for (var d = parse(g.inicio); ymd(d) < g.fin; d = masDias(d, 1)) {
             var f = ymd(d), iso = diaIso(d);
+            if (g.aCargo && (f < g.aCargo.desde || f >= g.aCargo.hasta)) continue;
             var s = hist.find(function (x) { return x.diaIso === iso && (!x.desde || x.desde <= f) && (!x.hasta || x.hasta >= f); });
             if (s) out.push({ fecha: f, dia: s.dia, ini: s.ini, fin: s.fin });
         }
@@ -97,8 +102,11 @@
     }
     // Le toca al docente de este grupo ponerle la nota: activo, o se cambió de grupo después de terminar el módulo aquí
     function pendienteAqui(e, m) {
-        return e.matricula.estado === 'activo' || (e.matricula.estado === 'trasladado' && e.hasta && m.fin < e.hasta);
+        return e.matricula.estado === 'activo' || (e.matricula.estado === 'trasladado' && e.hasta && m.fin < e.hasta) || repiteVigente(e, m);
     }
+    // Repite aquí este módulo y su repetición todavía se califica (la que cuenta, con la matrícula activa)
+    function repiteVigente(e, m) { return e.matricula.estado === 'repite' && !!e.repite && !!e.repite[m.id] && e.repite[m.id].vigente; }
+    function estadoRepeticion(r) { return r.nota == null ? 'repite' : (r.nota >= APRUEBA ? 'repitio' : 'reprobado'); }
     // ¿Ese día contaba en el grupo? ventanas = sus pasos por el grupo (Matricula::ventanasEn): un cambio de grupo o un
     // aplazamiento dejan huecos, y nadie va en la lista de una clase de antes de llegar
     function enVentana(e, fecha) {
@@ -142,11 +150,16 @@
                     var estado;
                     // Con nota (también la que le pusieron en otro grupo: la nota sigue a la matrícula); sin nota, el módulo
                     // que no pasó mientras estaba en este grupo no lo cursó aquí (historial de grupos, NotasRequest)
-                    if (tiene) estado = estadoNota(x.n, x.h);
+                    var rep = tiene && x.rep ? x.rep : null, esRep = !!(x && x.esRep);
+                    if (tiene) estado = esRep ? (x.n >= APRUEBA ? 'aprobado' : 'reprobado') : (rep ? estadoRepeticion(rep) : estadoNota(x.n, x.h));
                     else if (!cursoAqui(e, m)) estado = 'no_cursado';
                     else estado = m.estado === 'por_iniciar' ? 'por_iniciar' : 'sin_nota';
-                    e.notas[m.id] = { n: tiene ? x.n : null, h: tiene ? x.h : null, estado: estado };
-                    if (tiene) finales.push(notaFinal(x.n, x.h));
+                    var fin = !tiene ? null : (rep && rep.nota != null ? rep.nota : notaFinal(x.n, x.h));
+                    e.notas[m.id] = { n: tiene ? x.n : null, h: tiene ? x.h : null, estado: estado, rep: rep, esRep: esRep, final: fin,
+                        // Con el Aula en la nota (01-12-2026): nd = la parte del docente, na = el promedio del Aula con que se calculó
+                        nd: tiene && x.nd != null ? x.nd : null, na: tiene && x.na != null ? x.na : null,
+                        marca: rep && rep.nota != null ? 'R' : (tiene && x.h != null ? 'H' : '') };
+                    if (tiene) finales.push(fin);
                     // La habilitación es después de que el módulo termina: uno en curso todavía no cuenta
                     if (estado === 'por_habilitar' && m.estado === 'terminado' && e.matricula.estado === 'activo') g.porHabilitar++;
                 });
@@ -198,6 +211,16 @@
             throw new Error('No hay conexión con el servidor. Revisa tu internet e intenta de nuevo.');
         });
     }
+    /* El Aula virtual en la nota del módulo (01-12-2026): promedio de lo que cuenta (lo no hecho y cerrado vale 1,0) y la
+       nota del módulo = Aula × peso + docente × el resto (CursoModuloPeso::nota) */
+    function promedioAula(gid, estId, modId) {
+        var A = S.aula || {}, l = ((A[gid] || {})[estId] || {})[modId] || [];
+        return l.length ? Math.round(l.reduce(function (s, x) { return s + x.nota; }, 0) / l.length * 10) / 10 : null;
+    }
+    function notaModulo(docente, aula, peso) {
+        if (docente === null || docente === undefined) return null;
+        return aula === null || !peso ? docente : Math.round((aula * peso + docente * (100 - peso)) / 10) / 10;
+    }
     function ruta(plantilla, valores) {
         return plantilla.replace(/__(\w+)__/g, function (_, k) { return encodeURIComponent(valores[k]); });
     }
@@ -211,7 +234,7 @@
         planilla: planilla,
         registros: registrosDe,
         estadoNota: estadoNota,
-        notaFinal: notaFinal,
+        notaFinal: notaFinal, repiteVigente: repiteVigente, promedioAula: promedioAula, notaModulo: notaModulo,
         porcentaje: porcentaje,
         situacion: situacion
     };
@@ -254,12 +277,21 @@
         guardarNotas: function (grupoId, moduloId, notas) {
             return enviar(ruta(S.rutas.notas, { GRUPO: grupoId, MODULO: moduloId }), { notas: notas }).then(function (r) {
                 base.notas[grupoId] = base.notas[grupoId] || {};
-                var delModulo = base.notas[grupoId][moduloId] = base.notas[grupoId][moduloId] || {};
-                Object.keys(notas).forEach(function (id) {
-                    var n = notas[id].n, h = notas[id].h;
-                    if (n === null || n === undefined || n === '') delete delModulo[id];
-                    else delModulo[id] = { n: n, h: h === '' || h === undefined ? null : h };
-                });
+                // Las notas del módulo como quedaron guardadas (con el Aula, la del módulo la calcula el servidor)
+                base.notas[grupoId][moduloId] = (r && r.notas) || {};
+                calcular();
+                return r;
+            });
+        },
+
+        /* Cuánto vale el Aula en la nota del módulo: 0, 10, 20, 30, 40 o 50 (01-12-2026) */
+        cambiarPeso: function (grupoId, moduloId, peso) {
+            return enviar(ruta(S.rutas.peso, { GRUPO: grupoId, MODULO: moduloId }), { peso: peso, _method: 'PATCH' }).then(function (r) {
+                var g = grupos.filter(function (x) { return x.id === grupoId; })[0];
+                var m = g && g.modulos.filter(function (x) { return x.id === moduloId; })[0];
+                if (m) m.pesoAula = peso;
+                base.notas[grupoId] = base.notas[grupoId] || {};
+                base.notas[grupoId][moduloId] = (r && r.notas) || {};
                 calcular();
                 return r;
             });

@@ -111,7 +111,7 @@
         var tareas = [], hab = [], pagos = [], leer = [];
         // Solo lo que puede hacer: matrícula activa en su grupo actual y sin el tiempo vencido (ES9)
         D.evaluaciones.forEach(function (e) { if (e.participa && !e.respuesta && !e.cerrada && !(e.intento && e.intento.expirada)) tareas.push(e); });
-        D.actividades.forEach(function (a) { if (a.participa && !a.entrega && !a.cerrada) tareas.push(a); });
+        D.actividades.forEach(function (a) { if (a.participa && (!a.entrega || a.correccion) && !a.cerrada) tareas.push(a); });
         tareas.sort(function (a, b) { return a.cierra < b.cierra ? -1 : 1; });
         // La habilitación es después de que el módulo termina (como para su docente)
         D.modulos.forEach(function (m) { if (m.estadoNota === 'por_habilitar' && m.estado === 'terminado') hab.push(m); });
@@ -306,8 +306,17 @@
         return iso === 7 ? masDias(h, 1) : masDias(h, 1 - iso);
     }
     function pintarHorario() {
+        var lunes0 = lunesDeLaSemana(), sabado0 = ymd(masDias(lunes0, 5));
         var ses = M.horario.map(function (h) { return { h: h, d: h.diaIso - 1, ini: minutos(h.ini), fin: minutos(h.fin) }; })
             .filter(function (s) { return s.d >= 0 && s.d <= 5; });
+        // El módulo que repite en otro grupo, en las semanas en que dura allá (02-12-2026)
+        (M.repite || []).forEach(function (r) {
+            if (r.ini > sabado0 || r.fin < ymd(lunes0)) return;
+            r.horario.forEach(function (h) {
+                var d = h.diaIso - 1, f = ymd(masDias(lunes0, d));
+                if (d >= 0 && d <= 5 && f >= r.ini && f <= r.fin) ses.push({ h: h, d: d, ini: minutos(h.ini), fin: minutos(h.fin), rep: r });
+            });
+        });
         var grid = $('ini-sem'), lista = $('ini-sem-lista');
         // Un grupo sin horario todavía (se publica aparte en Horarios): sin esta guarda el rango de horas no termina (ES3)
         var vacio = !ses.length;
@@ -360,14 +369,14 @@
             });
             porDia[i].forEach(function (s) {
                 var top = yDe(s.ini), altoB = (s.fin - s.ini) / 60 * HORA_PX;
-                var mod = moduloEnFecha(iso);
-                var etiqueta = SEMANA[s.d] + ' ' + masDias(lunes, i).getDate() + ', de ' + s.h.ini + ' a ' + s.h.fin + ': ' + (mod ? mod.nombre : M.programa);
-                html += '<div class="ini-sem-bloque ini-c-grupo' + (altoB < 90 ? ' is-corto' : '') + (i === hoyIdx ? ' is-hoy' : '') + '"' +
+                var mod = s.rep ? { nombre: s.rep.modulo } : moduloEnFecha(iso);
+                var etiqueta = SEMANA[s.d] + ' ' + masDias(lunes, i).getDate() + ', de ' + s.h.ini + ' a ' + s.h.fin + ': ' + (mod ? mod.nombre : M.programa) + (s.rep ? ' (lo repites en el ' + s.rep.grupo + ')' : '');
+                html += '<div class="ini-sem-bloque ' + (s.rep ? 'ini-c-repite' : 'ini-c-grupo') + (altoB < 90 ? ' is-corto' : '') + (i === hoyIdx ? ' is-hoy' : '') + '"' +
                     ' title="' + esc(etiqueta) + '" role="img" aria-label="' + esc(etiqueta) + '"' +
                     ' style="top:' + (top + 3) + 'px;height:' + (altoB - 6) + 'px;left:5px;width:calc(100% - 10px)">' +
                         '<span class="ini-sem-bloque-hora">' + esc(s.h.ini + ' – ' + s.h.fin) + '<span class="ini-sem-bloque-dur">' + esc(fmtDuracion(s.fin - s.ini)) + '</span></span>' +
                         '<span class="ini-sem-bloque-prog">' + esc(mod ? mod.nombre : M.programa) + '</span>' +
-                        '<span class="ini-sem-bloque-grupo">' + esc(G.nombre + ' · ' + G.codigo) + '</span>' +
+                        '<span class="ini-sem-bloque-grupo">' + esc(s.rep ? 'Repites · ' + s.rep.grupo + ' · ' + s.rep.codigo : G.nombre + ' · ' + G.codigo) + '</span>' +
                     '</div>';
             });
             if (i === hoyIdx) html += '<span class="ini-sem-ahora" data-ahora hidden></span>';

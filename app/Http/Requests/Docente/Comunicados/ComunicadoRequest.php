@@ -74,15 +74,18 @@ class ComunicadoRequest extends ComunicadoSecretariaRequest
                 }
             }
 
-            // Los grupos que agrega: suyos y sin finalizar (los que ya tenía el borrador pueden quedarse)
-            foreach (array_diff($this->grupos(), $actuales) as $id) {
+            // Todos sus grupos deben seguir a su cargo (también los del borrador: pudieron asignar el grupo a otro docente);
+            // los que agrega, además, sin finalizar (los finalizados que ya tenía el borrador pueden quedarse)
+            foreach ($this->grupos() as $id) {
                 $g = $suyos->firstWhere('id', $id);
                 if (! $g) {
-                    $v->errors()->add('grupos', 'Elige solo grupos que tengas a cargo.');
+                    $v->errors()->add('grupos', in_array($id, $actuales)
+                        ? 'Uno de los grupos de este borrador ya no está a tu cargo: quítalo para continuar.'
+                        : 'Elige solo grupos que tengas a cargo.');
 
                     return;
                 }
-                if ($g->estado === 'finalizado') {
+                if (! in_array($id, $actuales) && $g->estado === 'finalizado') {
                     $v->errors()->add('grupos', "El {$g->nombre} ya finalizó: no recibe comunicados nuevos.");
 
                     return;

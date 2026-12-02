@@ -5,6 +5,7 @@ namespace App\Services\Academico;
 use App\Models\Academico\Asistencia;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\CursoSesion;
 use App\Models\Academico\Programa;
 use App\Models\Comunicacion\Comunicado;
@@ -16,6 +17,7 @@ use App\Services\Comunicacion\ComunicadoService;
 use App\Services\Comunicacion\ForoService;
 use App\Services\Finanzas\PagoService;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 
 /**
  * Panel Estudiante: todo lo que leen sus pantallas, en la forma que documenta public/assets/js/estudiante/datos.js
@@ -58,7 +60,7 @@ class PanelEstudianteService
         $estudiante->load([
             'matriculas.programa.escuela', 'matriculas.programa.modulos', 'matriculas.curso.programa.modulos',
             'matriculas.curso.sesiones', 'matriculas.curso.historialSesiones', 'matriculas.curso.docentes',
-            'matriculas.pagos', 'matriculas.recaudos.cobros', 'matriculas.calificaciones', 'matriculas.grupos',
+            'matriculas.pagos', 'matriculas.recaudos.cobros', 'matriculas.calificaciones.repeticiones', 'matriculas.grupos',
         ]);
 
         return $this->estudiantes->matriculaVigente($estudiante);
@@ -109,7 +111,7 @@ class PanelEstudianteService
             'moduloActual' => collect($modulos)->firstWhere('estado', 'en_curso'),
             'avance'       => $m && $curso ? $this->avance($m, $curso, $ahora) : 0,
             'promedio'     => $conNota->isNotEmpty() ? round($conNota->avg('nota'), 1) : null,
-            'aprobados'    => collect($modulos)->whereIn('estadoNota', ['aprobado', 'habilito'])->count(),
+            'aprobados'    => collect($modulos)->whereIn('estadoNota', ['aprobado', 'habilito', 'repitio'])->count(),
             'clases'       => $clases,
             'asistencia'   => $a,
             'evaluaciones' => $aula['evaluaciones'],
@@ -154,6 +156,11 @@ class PanelEstudianteService
             'horario'       => $curso ? $curso->sesiones->map(fn (CursoSesion $s) => [
                 'dia' => $s->dia, 'diaIso' => self::DIA_ISO[$s->dia] ?? 0, 'ini' => $s->inicio(), 'fin' => $s->fin(),
             ])->sortBy('diaIso')->values()->all() : [],
+            // Dónde repite un módulo (02-12-2026): el horario de ese grupo mientras dura el módulo allá
+            'repite'        => collect($this->aula->repeticionesDe($m))->where('vigente', true)->filter(fn ($r) => $r['ini'])
+                ->map(fn ($r) => ['grupo' => $r['curso']->nombre, 'codigo' => $r['curso']->codigo, 'modulo' => $r['modulo'], 'ini' => $r['ini'], 'fin' => $r['fin'],
+                    'horario' => $r['curso']->sesiones->map(fn (CursoSesion $s) => ['dia' => $s->dia, 'diaIso' => self::DIA_ISO[$s->dia] ?? 0, 'ini' => $s->inicio(), 'fin' => $s->fin()])->values()->all()])
+                ->values()->all(),
         ];
     }
 
@@ -192,8 +199,18 @@ class PanelEstudianteService
         // Sin ninguna ventana en el grupo (por ejemplo, se aplazó antes de que empezara) no cursó nada en él; sin grupo, los
         // módulos no tienen fechas y no se comparan
         $ventanas = $curso ? $m->ventanasEn($curso) : [];
+        // Su Aula virtual en cada módulo, trabajo por trabajo, y cuánto vale en la nota (02-12-2026: el estudiante sabe cómo va)
+        $aula = $curso ? $this->aula->detalleAula(collect([$curso]), $ahora)[$curso->id] : ['trabajos' => [], 'notas' => []];
+        $misNotas = $aula['notas'][$m->estudiante_id] ?? [];
+        $pesos = $curso ? CursoModuloPeso::where('curso_id', $curso->id)->pluck('peso_aula', 'programa_modulo_id')->all() : [];
+        // El módulo que repite en otro grupo: su Aula es la de allá (02-12-2026)
+        $aulaRepite = [];
+        foreach ($this->aula->repeticionesDe($m, $ahora) as $r) {
+            $d = $this->aula->detalleAula(collect([$r['curso']]), $ahora)[$r['curso']->id];
+            $aulaRepite[$r['moduloId']] = [$d, $d['notas'][$m->estudiante_id] ?? [], CursoModuloPeso::de($r['curso']->id, $r['moduloId'])];
+        }
 
-        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $ventanas) {
+        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $ventanas, $aula, $misNotas, $pesos, $aulaRepite) {
             $f = $fechas->get($mod->id);
             /** @var Calificacion|null $c */
             $c = $notas->get($mod->id);
@@ -202,6 +219,13 @@ class PanelEstudianteService
             $h = $c?->habilitacion !== null ? round((float) $c->habilitacion, 1) : null;
             $cruza = ! $f || Matricula::cruzaVentanas($ventanas, $f['ini'], $f['fin']);
             $estadoNota = $n !== null ? $c->estado() : (! $cruza ? 'no_cursado' : ($estado === 'terminado' ? 'sin_nota' : $estado));
+            // Lo repite (o lo repitió) en otro grupo (01-12-2026): dónde, cuándo y su nota
+            $rep = $c?->repeticionDatos();
+            if ($rep) {
+                $g = Curso::with(['programa.modulos', 'historialSesiones'])->find($rep['grupo_id']);
+                $fr = $g ? collect($this->calificaciones->fechasModulos($g))->firstWhere('id', $mod->id) : null;
+                $rep += ['ini' => $fr['ini'] ?? null, 'fin' => $fr['fin'] ?? null];
+            }
 
             return [
                 'id'         => $mod->id,
@@ -215,10 +239,36 @@ class PanelEstudianteService
                 'h'          => $h,
                 'fechaNota'  => $c?->fecha_nota?->toDateString(),
                 'fechaHab'   => $c?->fecha_habilitacion?->toDateString(),
-                'nota'       => $n !== null ? ($h ?? $n) : null,
+                'nota'       => $n !== null ? ($rep['nota'] ?? $h ?? $n) : null,
                 'estadoNota' => $estadoNota,
+                'rep'        => $rep,
+                // nd = la nota del docente y na = el promedio del Aula con que se calculó la del módulo (si el Aula pesa)
+                'nd'         => $c?->nota_docente,
+                'na'         => $c?->nota_aula,
+                'aula'       => isset($aulaRepite[$mod->id])
+                    ? $this->aulaDelModulo($aulaRepite[$mod->id][0], $aulaRepite[$mod->id][1], $mod->id, 0) + ['grupo' => $rep['grupo'] ?? null]
+                    : $this->aulaDelModulo($aula, $misNotas, $mod->id, (int) ($pesos[$mod->id] ?? 0)),
             ];
         })->all();
+    }
+
+    /**
+     * Su Aula virtual en un módulo: {peso, promedio, trabajos: [{tipo, titulo, cierra, nota, sinHacer}]}; nota null = todavía no
+     * cuenta (abierto o entregado sin calificar). Lo que no hizo y ya cerró vale 1,0.
+     */
+    private function aulaDelModulo(array $aula, array $misNotas, int $moduloId, int $peso): array
+    {
+        $trabajos = [];
+        foreach ($aula['trabajos'] as $clave => $t) {
+            if ($t['moduloId'] === $moduloId) {
+                $n = $misNotas[$clave] ?? null;
+                $trabajos[] = ['tipo' => $t['tipo'], 'titulo' => $t['titulo'], 'cierra' => $t['cierra'], 'nota' => $n['nota'] ?? null, 'sinHacer' => $n['sinHacer'] ?? false];
+            }
+        }
+        $conNota = array_filter($trabajos, fn ($t) => $t['nota'] !== null);
+
+        return ['peso' => $peso, 'trabajos' => $trabajos,
+            'promedio' => $conNota ? round(array_sum(array_column($conNota, 'nota')) / count($conNota), 1) : null];
     }
 
     /**
@@ -230,7 +280,14 @@ class PanelEstudianteService
     private function clases(User $e, Matricula $m, Curso $curso, array $modulos, CarbonInterface $ahora): array
     {
         $hoy = $ahora->copy()->startOfDay();
-        $ids = $m->periodos()->pluck('curso_id')->push($curso->id)->unique()->values();
+        // Los grupos donde repite un módulo cuentan solo en las fechas de ese módulo (01-12-2026)
+        $repiteEn = [];
+        foreach ($m->calificaciones as $k) {
+            foreach ($k->repeticiones as $r) {
+                $repiteEn[$r->curso_id][] = $k->programa_modulo_id;
+            }
+        }
+        $ids = $m->periodos()->pluck('curso_id')->push($curso->id)->merge(array_keys($repiteEn))->unique()->values();
         $cursos = $ids->count() === 1 ? collect([$curso])
             : Curso::with(['sesiones', 'historialSesiones', 'programa.modulos'])->whereIn('id', $ids)->get();
         $registros = Asistencia::whereIn('curso_id', $ids)->where('estudiante_id', $e->id)
@@ -239,10 +296,16 @@ class PanelEstudianteService
         $out = [];
         foreach ($cursos as $c) {
             $ventanas = $m->ventanasEn($c);
+            $mods = $c->id === $curso->id ? $modulos : collect($this->calificaciones->fechasModulos($c, $ahora))->all();
+            foreach ($repiteEn[$c->id] ?? [] as $moduloId) {
+                $x = collect($mods)->firstWhere('id', $moduloId);
+                if ($x && $x['ini']) {
+                    $ventanas[] = ['desde' => $x['ini'], 'hasta' => Carbon::parse($x['fin'])->addDay()->toDateString()];
+                }
+            }
             if (! $ventanas) {
                 continue;
             }
-            $mods = $c->id === $curso->id ? $modulos : collect($this->calificaciones->fechasModulos($c, $ahora))->all();
             $fin = $c->fin();
             for ($d = $c->fecha_inicio->copy()->startOfDay(); $d->lt($fin); $d->addDay()) {
                 $f = $d->toDateString();

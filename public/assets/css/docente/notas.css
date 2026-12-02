@@ -237,6 +237,8 @@
 .not-c-habilito      { background: #E3F2E1; color: #2D6A27; box-shadow: inset 0 0 0 1.5px #7DB875; }
 .not-c-por_habilitar { background: #FDEFC4; color: #8A4A06; }
 .not-c-reprobado     { background: #D93636; color: #fff; }
+.not-c-repite        { background: #FDEFC4; color: #8A4A06; box-shadow: inset 0 0 0 1.5px #D97B2E; }
+.not-c-repitio       { background: #E3F2E1; color: #2D6A27; box-shadow: inset 0 0 0 1.5px #2D7A3A; }
 .not-c-sin_nota      { background: repeating-linear-gradient(135deg, rgba(217,123,46,0.55) 0 2px, rgba(217,123,46,0.08) 2px 5px); min-width: 30px; }
 .not-c-en_curso, .not-c-por_iniciar, .not-c-no_cursado { background: none; color: #B8C0CC; min-width: 0; }
 .not-celda sup { font-size: 0.56rem; font-weight: 800; }
@@ -405,3 +407,8 @@
 /* Imprimir planilla (27-11-2026) */
 .not-completa-barra { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .not-completa-barra .not-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Cuánto vale el Aula virtual en la nota del módulo (01-12-2026) */
+.not-peso { display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 600; color: var(--navy-3); flex-shrink: 0; }
+.not-peso select { font: inherit; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--white); color: var(--navy-3); cursor: pointer; }
+.not-peso select:disabled { cursor: default; opacity: 0.7; }
