@@ -55,6 +55,7 @@ class HistorialGruposTest extends TestCase
     public function test_cambiar_el_horario_conserva_las_clases_ya_dictadas(): void
     {
         $g = $this->grupoEnClases();
+        $this->sinMalla($g->programa);
         $e = User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id]);
         foreach (['2026-09-07', '2026-09-09', '2026-11-09'] as $f) {
             Asistencia::create(['curso_id' => $g->id, 'estudiante_id' => $e->id, 'fecha' => $f, 'estado' => 'presente', 'registrado_por' => $this->docente->id]);
@@ -124,6 +125,23 @@ class HistorialGruposTest extends TestCase
      * pasado. Antes se podía mover al 1-jul un grupo del 2-nov con estudiantes ya matriculados: quedaban en un grupo que
      * "empezó" antes que su matrícula y el derecho seguía venciendo el 2-nov.
      */
+    /** Auditoría 02-12-2026: un grupo en planificación que no se va a abrir se cierra sin abrir, si no tiene estudiantes vigentes. */
+    public function test_un_grupo_en_planificacion_se_cierra_sin_abrir(): void
+    {
+        $p = $this->programa(['Mañana'], 1600, 12);
+        $vacio = $this->grupo($p, 'Mañana', null, 'planificacion', '2026-11-03');
+        $conGente = $this->grupo($p, 'Mañana', null, 'planificacion', '2026-12-07');
+        app(MatriculaService::class)->matricular(User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id]), $conGente, null);
+
+        $this->actingAs($this->admin)->patchJson("/admin/cursos/{$vacio->id}/estado", ['cerrar' => true])->assertOk()
+            ->assertJson(['estado' => 'finalizado']);
+        $this->assertSame('finalizado', $vacio->fresh()->estado);
+        $this->patchJson("/admin/cursos/{$conGente->id}/estado", ['cerrar' => true])->assertStatus(422);
+        $this->assertSame('planificacion', $conGente->fresh()->estado);
+        // Sin "cerrar", el botón de siempre lo activa (con su regla de docente)
+        $this->patchJson("/admin/cursos/{$conGente->id}/estado")->assertStatus(422);
+    }
+
     public function test_un_grupo_no_se_crea_ni_se_corre_a_una_fecha_pasada(): void
     {
         $p = $this->programa(['Mañana'], 1600, 12);

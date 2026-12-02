@@ -86,7 +86,7 @@
 .for-rol i { width: 7px; height: 7px; border-radius: 50%; background: #94A3B8; flex-shrink: 0; }
 .for-rol i.r-e { background: var(--navy-2); }
 .for-rol i.r-d { background: var(--orange); }
-.for-rol i.r-x { background: #475569; }
+.for-rol i.r-x, .for-rol i.r-g { background: #475569; }
 .for-av {
     width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     font-family: "Archivo", system-ui, sans-serif; font-weight: 800; font-size: 0.75rem; color: var(--white); background: #64748B;
@@ -94,7 +94,7 @@
 .for-tema .for-av { width: 40px; height: 40px; }
 .for-av.r-e { background: var(--navy-2); }
 .for-av.r-d { background: var(--orange); }
-.for-av.r-x { background: #475569; }
+.for-av.r-x, .for-av.r-g { background: #475569; }
 
 .for-vacio { padding: 40px 20px; text-align: center; background: var(--white); border: 1.5px dashed #CBD5E1; border-radius: var(--radius-lg); }
 .for-vacio[hidden] { display: none; }

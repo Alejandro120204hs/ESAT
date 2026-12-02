@@ -694,7 +694,8 @@
         }
 
         if (tab === 'pagos') {
-            if (!m.plan_pago) {
+            // Solo mientras está vigente: una retirada, graduada o anulada ya no elige plan (auditoría 02-12-2026)
+            if (!m.plan_pago && (m.estado === 'activo' || m.estado === 'aplazado')) {
                 html += '<div class="mat-callout mat-callout-aviso"><strong>' + esc(primerNombre(m)) + ' todavía no elige su plan de pago</strong>' +
                     '<p>Lo elige desde su panel: mensual o ' + planNombre('periodo', m.tipo_periodo).toLowerCase() + '. Mientras tanto solo tiene el derecho de matrícula (pago único); cuando elija, aquí aparecerán sus cuotas con su fecha de vencimiento.</p>' +
                     (m.estado === 'activo' && m.grupo_id ? '<button type="button" class="mat-link-btn mat-link-neutro" data-elegir-plan>Elegir el plan por ' + esc(primerNombre(m)) + '</button>' : '') +
@@ -1255,7 +1256,7 @@
     pintarChips(document.getElementById('nm-metodos'), 'nm-met', METODOS, 'Efectivo');
 
     // Programas con al menos un grupo por empezar en la sede (nadie empieza la carrera en un grupo en curso)
-    var progConGrupos = programas.filter(function (p) { return grupos.some(function (g) { return g.programa_id === p.id && paraEmpezar(g); }); });
+    var progConGrupos = programas.filter(function (p) { return p.malla && grupos.some(function (g) { return g.programa_id === p.id && paraEmpezar(g); }); });
     cbProg.setOptions(progConGrupos.map(function (p) { return { value: String(p.id), label: corto(p.nombre) }; }));
 
     function opcionesEstudiante() {

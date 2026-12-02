@@ -611,3 +611,24 @@
     .est-carne:hover { transform: none; }
     .est-carne.is-nuevo { animation: none; box-shadow: 0 0 0 3px rgba(217,123,46,.55); }
 }
+
+/* Documentos de la ficha (02-12-2026): el estudiante los sube escaneados y aquí se aprueban o rechazan con motivo */
+.est-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.est-doc { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.est-doc.is-en_revision { border-color: rgba(217, 123, 46, 0.45); background: #FFFAF4; }
+.est-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.est-doc-nombre { font-weight: 700; font-size: 0.88rem; color: var(--navy-3); }
+.est-doc-det { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+.est-doc.is-rechazado .est-doc-det { color: #991B1B; }
+.est-doc-ver { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 0.8rem; font-weight: 600; color: var(--navy-2); text-decoration: none; overflow-wrap: anywhere; }
+.est-doc-ver:hover { color: var(--orange-2); text-decoration: underline; }
+.est-doc-ver svg { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.est-doc-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.est-doc-rechazo { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.est-doc-rechazo[hidden] { display: none; }
+.est-link-btn {
+    background: none; border: none; padding: 4px 0; cursor: pointer;
+    font-family: inherit; font-size: 0.8rem; font-weight: 700; color: var(--navy-2); text-decoration: underline; text-underline-offset: 3px;
+}
+.est-link-btn:hover { color: var(--orange-2); }
+.est-link-btn:disabled { opacity: 0.5; cursor: default; }

@@ -152,6 +152,8 @@
                     // que no pasó mientras estaba en este grupo no lo cursó aquí (historial de grupos, NotasRequest)
                     var rep = tiene && x.rep ? x.rep : null, esRep = !!(x && x.esRep);
                     if (tiene) estado = esRep ? (x.n >= APRUEBA ? 'aprobado' : 'reprobado') : (rep ? estadoRepeticion(rep) : estadoNota(x.n, x.h));
+                    // Mientras el módulo no termina la nota es parcial: todavía cambia (Calificacion::estadoEn, 02-12-2026)
+                    if (tiene && !rep && m.estado !== 'terminado' && g.estado !== 'finalizado' && (x.h === null || x.h === undefined)) estado = 'parcial';
                     else if (!cursoAqui(e, m)) estado = 'no_cursado';
                     else estado = m.estado === 'por_iniciar' ? 'por_iniciar' : 'sin_nota';
                     var fin = !tiene ? null : (rep && rep.nota != null ? rep.nota : notaFinal(x.n, x.h));

@@ -10,13 +10,13 @@
     var ESTADO_LBL = {
         aprobado: 'Aprobado', habilito: 'Aprobado en habilitación', por_habilitar: 'Perdido · puede habilitar',
         reprobado: 'Perdido · debe repetirlo', repite: 'Lo está repitiendo', repitio: 'Aprobado al repetirlo',
-        sin_nota: 'Sin nota del docente', en_curso: 'En curso', por_iniciar: 'Por cursar',
+        sin_nota: 'Sin nota del docente', en_curso: 'En curso', parcial: 'Nota parcial (el módulo no ha terminado)', por_iniciar: 'Por cursar',
         no_cursado: 'No lo cursó en este grupo'
     };
     var ESTADO_TAG = {
         aprobado: 'app-status-active', habilito: 'app-status-active', por_habilitar: 'app-status-warn',
         reprobado: 'app-status-danger', repite: 'app-status-warn', repitio: 'app-status-active',
-        sin_nota: 'app-status-warn', en_curso: 'app-status-muted', por_iniciar: 'app-status-muted',
+        sin_nota: 'app-status-warn', en_curso: 'app-status-muted', parcial: 'app-status-muted', por_iniciar: 'app-status-muted',
         no_cursado: 'app-status-muted'
     };
     var SITUACION = {
@@ -594,7 +594,7 @@
     var RESULTADO = {
         aprobado: 'Aprobado', habilito: 'Aprobado (H)', por_habilitar: 'No aprobado', reprobado: 'No aprobado',
         repite: 'En repetición', repitio: 'Aprobado (R)',
-        sin_nota: 'Pendiente', en_curso: 'En curso', por_iniciar: 'Por cursar', no_cursado: 'Pendiente'
+        sin_nota: 'Pendiente', en_curso: 'En curso', parcial: 'En curso', por_iniciar: 'Por cursar', no_cursado: 'Pendiente'
     };
     function fechaLarga(iso) { var p = iso.split('-'); return +p[2] + ' de ' + MESES[+p[1] - 1] + ' de ' + p[0]; }
 

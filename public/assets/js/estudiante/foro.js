@@ -11,7 +11,7 @@
 
     var MESES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     var NB = ' ';   // espacio que no parte la línea
-    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo' };
+    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo', g: 'Admin' };
     var EXT = ['pdf', 'jpg', 'jpeg', 'png'];
     var ICON = {
         pin:     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 6h8"/></svg>',

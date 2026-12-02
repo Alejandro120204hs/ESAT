@@ -1,0 +1,81 @@
+/* =========================================================
+   ESAT — Panel Docente: Mis documentos (02-12-2026)
+   Color con significado: verde = aprobado, naranja = falta (lo que el docente tiene que hacer), rojo = rechazado o vencido,
+   gris/azul = en revisión (espera a la administración).
+   ========================================================= */
+
+.dmd-wrap { display: flex; flex-direction: column; gap: 20px; }
+.dmd-header { display: flex; flex-direction: column; gap: 4px; }
+.dmd-title { font-family: "Archivo", system-ui, sans-serif; font-size: 1.85rem; font-weight: 900; color: var(--navy-3); line-height: 1.15; }
+.dmd-sub { font-size: 0.95rem; color: var(--muted); font-weight: 500; line-height: 1.5; max-width: 72ch; }
+
+.dmd-aviso { padding: 12px 16px; border-radius: 12px; background: #E6F4E4; color: #2D6A27; font-size: 0.9rem; font-weight: 600; line-height: 1.5; }
+.dmd-aviso.is-mal { background: #FEF2F2; color: #991B1B; }
+.dmd-aviso[hidden] { display: none; }
+
+.dmd-resumen { font-size: 0.95rem; color: var(--navy-2); line-height: 1.5; }
+.dmd-resumen strong { color: var(--navy-3); }
+.dmd-resumen strong.is-bien { color: #2D6A27; }
+
+.dmd-vacio { padding: 40px 20px; text-align: center; background: var(--white); border: 1.5px dashed #CBD5E1; border-radius: var(--radius-lg); }
+.dmd-vacio-ttl { font-family: "Archivo", system-ui, sans-serif; font-weight: 800; color: var(--navy-3); }
+.dmd-vacio-sub { font-size: 0.88rem; color: var(--muted); margin-top: 4px; }
+
+.dmd-lista { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.dmd-item {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: start;
+    padding: 18px 20px; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg);
+}
+.dmd-item.is-rechazado { border-color: rgba(180, 35, 24, 0.35); }
+.dmd-item-txt { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dmd-nombre { font-family: "Archivo", system-ui, sans-serif; font-weight: 800; font-size: 1rem; color: var(--navy-3); }
+.dmd-det { font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
+.dmd-det-mal { color: #991B1B; }
+.dmd-archivo {
+    display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%;
+    font-size: 0.82rem; font-weight: 600; color: var(--navy-2); text-decoration: none; overflow-wrap: anywhere;
+}
+.dmd-archivo:hover { color: var(--orange-2); text-decoration: underline; }
+.dmd-archivo svg { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.dmd-tag { font-size: 0.76rem; font-weight: 700; padding: 4px 11px; border-radius: 999px; white-space: nowrap; }
+.dmd-tag.is-aprobado { background: #E6F4E4; color: #2D6A27; }
+.dmd-tag.is-en_revision { background: #EEF2F7; color: var(--navy-2); }
+.dmd-tag.is-rechazado { background: #FDE8E8; color: #B42318; }
+.dmd-tag.is-pendiente { background: #FDF0E2; color: #9A4E12; }
+
+.dmd-acciones { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.dmd-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.dmd-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 9px 16px; min-height: 38px; border-radius: var(--radius-md); border: 1.5px solid transparent;
+    font-family: "Archivo", system-ui, sans-serif; font-weight: 700; font-size: 0.85rem; cursor: pointer; white-space: nowrap;
+    transition: background 0.18s, border-color 0.18s, color 0.18s;
+}
+.dmd-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.dmd-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.dmd-btn-primary { background: var(--orange); color: var(--white); }
+.dmd-btn-primary:hover { background: var(--orange-2); }
+.dmd-btn-ghost { background: var(--white); color: var(--navy-3); border-color: var(--line); }
+.dmd-btn-ghost:hover { border-color: var(--orange); color: var(--orange-2); }
+.dmd-btn.is-subiendo { opacity: 0.6; pointer-events: none; }
+
+@media (max-width: 560px) {
+    .dmd-item { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+    .dmd-tag { justify-self: start; grid-row: 1; }
+    .dmd-acciones .dmd-btn { width: 100%; }
+}
+
+/* Propio del docente: los grupos de la lista, el vencido y el no aplica, y la fecha de los antecedentes */
+.dmd-grupo { display: flex; flex-direction: column; gap: 10px; }
+.dmd-grupo-ttl { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.dmd-item.is-vencido { border-color: rgba(180, 35, 24, 0.35); }
+.dmd-tag.is-recibido { background: #E6F4E4; color: #2D6A27; }
+.dmd-tag.is-vencido { background: #FDE8E8; color: #B42318; }
+.dmd-tag.is-no_aplica { background: #EEF2F7; color: var(--muted); }
+.dmd-fecha { display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 600; color: var(--navy-3); }
+.dmd-fecha input { font: inherit; font-weight: 500; padding: 7px 10px; border: 1.5px solid var(--line); border-radius: var(--radius-md); color: var(--navy-3); background: var(--white); }
+.dmd-fecha input:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+@media (max-width: 560px) {
+    .dmd-fecha { width: 100%; justify-content: space-between; }
+}

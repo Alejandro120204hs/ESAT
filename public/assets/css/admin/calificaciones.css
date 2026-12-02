@@ -352,6 +352,7 @@
     font-family: "Archivo", system-ui; font-size: 0.76rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
 }
 .cal-c-aprobado      { background: #E3F2E1; color: #2D6A27; }
+.cal-c-parcial       { background: #EEF2F7; color: var(--navy-2, #2B4A70); }
 .cal-c-habilito      { background: #E3F2E1; color: #2D6A27; box-shadow: inset 0 0 0 1.5px #7DB875; }
 .cal-c-por_habilitar { background: #FDEFC4; color: #8A4A06; }
 .cal-c-reprobado     { background: #D93636; color: #fff; }

@@ -56,6 +56,11 @@ class GrupoRequest extends FormRequest
                 $v->errors()->add('programa_id', 'Solo se pueden abrir grupos en carreras activas.');
                 return;
             }
+            // Sin malla nadie podría tener notas ni graduarse (auditoría 02-12-2026: había carreras viejas sin módulos)
+            if (! $curso && ! $programa->modulos()->exists()) {
+                $v->errors()->add('programa_id', 'Esta carrera no tiene malla: el Admin debe agregarle sus módulos en Escuelas y carreras antes de abrir grupos.');
+                return;
+            }
             if (! in_array($this->input('jornada'), $programa->jornadas ?? [], true)) {
                 $v->errors()->add('jornada', 'La carrera solo se ofrece en jornada '.mb_strtolower(implode(', ', $programa->jornadas ?? [])).'.');
             }

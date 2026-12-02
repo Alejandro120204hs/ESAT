@@ -256,6 +256,10 @@
             toggleBtn.className = 'cur-btn cur-btn-secondary';
         }
         toggleBtn.disabled = false;
+        // Uno en planificación que no se va a abrir se cierra sin abrir (sin estudiantes vigentes; el servidor lo revisa)
+        var cerrarBtn = document.getElementById('cur-drawer-cerrar-btn');
+        cerrarBtn.hidden = c.estado !== 'planificacion';
+        cerrarBtn.disabled = false;
         // Un grupo finalizado no se edita: primero se reabre
         document.getElementById('cur-drawer-edit-btn').hidden = c.estado === 'finalizado';
     }
@@ -298,6 +302,15 @@
         enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado')
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { toggleEstadoBtn.disabled = false; toast(err.message); });
+    });
+
+    var cerrarSinAbrirBtn = document.getElementById('cur-drawer-cerrar-btn');
+    cerrarSinAbrirBtn.addEventListener('click', function () {
+        if (!currentCur) return;
+        cerrarSinAbrirBtn.disabled = true;
+        enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado', { cerrar: true })
+            .then(function (r) { recargarConAviso(r.mensaje); })
+            .catch(function (err) { cerrarSinAbrirBtn.disabled = false; toast(err.message); });
     });
 
     /* ── Modal wizard ─────────────────────────── */
@@ -626,7 +639,7 @@
         var escuela = escPrgData.find(function (x) { return String(x.id) === e.target.value; });
         cbPrograma.reset();
         cbPrograma.setOptions(escuela ? escuela.programas
-            .filter(function (p) { return p.estado === 'activo' || editandoId; })
+            .filter(function (p) { return (p.estado === 'activo' && p.malla) || editandoId; })
             .map(function (p) { return { value: String(p.id), label: p.nombre }; }) : []);
         cbJornada.reset(); cbJornada.setOptions([]);
         pintarDelPrograma();

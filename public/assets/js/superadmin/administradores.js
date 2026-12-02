@@ -2,7 +2,7 @@
 // cuenta del Admin (una sola). Las secretarías las crea el Admin desde su panel.
 document.addEventListener('DOMContentLoaded', function () {
     var csrf   = (document.querySelector('meta[name="csrf-token"]') || {}).getAttribute('content');
-    var cuenta = document.querySelector('.app-adm-cuenta');
+    var cuenta = null;   // la tarjeta del Admin sobre la que se está trabajando (puede haber varias)
     var AVISO  = 'esat.superadmin.aviso';
 
     // ---- Aviso de lo que se guardó antes de recargar ----
@@ -339,10 +339,10 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(function () { campo('nombres').focus(); }, 30);
     }
 
-    var crearBtn = document.querySelector('[data-open-wizard]');
-    if (crearBtn) crearBtn.addEventListener('click', function () { abrirAsistente(false); });
-    var editarBtn = document.querySelector('[data-edit-wizard]');
-    if (editarBtn) editarBtn.addEventListener('click', function () { abrirAsistente(true); });
+    document.querySelectorAll('[data-open-wizard]').forEach(function (b) { b.addEventListener('click', function () { cuenta = null; abrirAsistente(false); }); });
+    document.querySelectorAll('[data-edit-wizard]').forEach(function (b) {
+        b.addEventListener('click', function () { cuenta = b.closest('.app-adm-cuenta'); abrirAsistente(true); });
+    });
 
     nextBtn.addEventListener('click', function () { if (validarPasoActual() && pasoActual < totalPasos) mostrarPaso(pasoActual + 1); });
     backBtn.addEventListener('click', function () { if (pasoActual > 1) mostrarPaso(pasoActual - 1); });
@@ -394,6 +394,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-confirmar]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             accion = btn.dataset.confirmar;
+            cuenta = btn.closest('.app-adm-cuenta');
             var nombre = cuenta.dataset.nombres + ' ' + cuenta.dataset.apellidos;
             var activo = cuenta.dataset.activo === '1';
             if (accion === 'clave') {

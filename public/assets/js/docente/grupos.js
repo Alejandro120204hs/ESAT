@@ -398,7 +398,7 @@
 
     /* ── Boletín de notas (01-12-2026): de un estudiante o de todo el grupo, uno por página ──
        La hoja del boletín del estudiante: datos, cada módulo con su nota, habilitación y estado, promedio y asistencia. */
-    var ESTADO_BOL = { aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado',
+    var ESTADO_BOL = { parcial: 'Nota parcial', aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado',
         repite: 'En repetición', repitio: 'Aprobado al repetirlo', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
     var MAT_BOL = { aplazado: 'Aplazada', retirado: 'Retirada', graduado: 'Graduada', trasladado: 'Cambió de grupo' };
     function notaBol(v) { return v == null ? '—' : Number(v).toFixed(1).replace('.', ','); }

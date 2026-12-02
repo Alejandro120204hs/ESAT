@@ -399,7 +399,7 @@ class CalificacionService
         foreach ($modulos as $mod) {
             $c = $porModulo->get($mod['id']);
             if ($c) {
-                $estado = $c->estado();
+                $estado = $c->estadoEn($terminado || $mod['estado'] === 'terminado'); // grupo finalizado: todo terminó
                 $c->setRelation('matricula', $m);
                 $notas[] = ['n' => $c->nota, 'h' => $c->habilitacion, 'cid' => $c->id, 'r' => $c->repeticionDatos(),
                     // Perdido y sin repetición: dónde puede repetirlo (solo si sigue activo)

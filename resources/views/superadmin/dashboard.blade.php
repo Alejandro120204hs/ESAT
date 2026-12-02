@@ -1,179 +1,154 @@
 @extends('superadmin.layout')
 
-@section('title', 'Panel Superadmin')
-@section('page-title', 'Panel Superadmin')
+{{-- Superadmin › Estado del sistema (02-12-2026, decidido con el usuario): el tablero técnico de quien creó el sistema.
+     Todo sale de EstadoSistemaService (nada de ejemplo). No maneja ESAT: eso es del Admin. --}}
+
+@section('title', 'Estado del sistema')
+@section('page-title', 'Estado del sistema')
 @section('active', 'inicio')
-@section('content-class', 'app-dashboard-content')
+@section('content-class', 'app-sis-content')
 
 @push('styles')
     <link rel="stylesheet" href="{{ asset('assets/css/superadmin/dashboard.css') }}">
 @endpush
 
+@php
+    $d = $datos;
+    $tam = function (?int $b) {
+        if ($b === null) return 'No disponible';
+        foreach (['GB' => 1024 ** 3, 'MB' => 1024 ** 2, 'KB' => 1024] as $u => $n) {
+            if ($b >= $n) return number_format($b / $n, 1, ',', '.').' '.$u;
+        }
+        return $b.' bytes';
+    };
+    $etiqueta = ['bien' => 'Bien', 'aviso' => 'Revisar', 'mal' => 'Falta'];
+    $bloques = [$d['correo']['estado'], $d['tarea']['estado'], $d['errores']['estado'], $d['espacio']['estado'], $d['configuracion']['estado']];
+    $porRevisar = count(array_filter($bloques, fn ($e) => $e !== 'bien'));
+@endphp
+
 @section('content')
-    {{--
-        Vista previa con datos de ejemplo: aún no hay pagos/sedes/programas/
-        auditorías reales cargados. Sustituir por consultas reales (Pago,
-        Sede, Auditoria, User::where('role', ...)) cuando existan datos.
-        La paginación de alertas y el tope de 10 en actividad reciente son
-        solo de frontend por ahora — falta la parte de backend (traer por
-        páginas, recortar a los últimos 10 registros reales).
-    --}}
-    @php
-        $ingresosPorMes = [
-            ['mes' => 'Abr', 'mesCompleto' => 'Abril', 'anio' => 2026, 'valor' => 9.2],
-            ['mes' => 'May', 'mesCompleto' => 'Mayo', 'anio' => 2026, 'valor' => 10.1],
-            ['mes' => 'Jun', 'mesCompleto' => 'Junio', 'anio' => 2026, 'valor' => 11.4],
-            ['mes' => 'Jul', 'mesCompleto' => 'Julio', 'anio' => 2026, 'valor' => 10.8],
-            ['mes' => 'Ago', 'mesCompleto' => 'Agosto', 'anio' => 2026, 'valor' => 13.2],
-            ['mes' => 'Sep', 'mesCompleto' => 'Septiembre', 'anio' => 2026, 'valor' => 14.25],
-        ];
-        $maxIngreso = max(array_column($ingresosPorMes, 'valor'));
+    <div class="app-alert app-alert-success" data-aviso role="status" hidden></div>
+    <p class="app-page-intro">
+        Lo que necesita estar bien para que la plataforma funcione: correo, tarea diaria, errores, espacio y configuración.
+        @if ($porRevisar)
+            <strong class="sis-resumen is-aviso">{{ $porRevisar === 1 ? '1 cosa por revisar' : $porRevisar.' cosas por revisar' }}.</strong>
+        @else
+            <strong class="sis-resumen is-bien">Todo está bien.</strong>
+        @endif
+    </p>
 
-        $alertas = [
-            'La sede <strong>La Dorada</strong> no tiene administrativo asignado.',
-            '<strong>3 pagos</strong> llevan más de 30 días vencidos.',
-            'La carrera <strong>Sommelier</strong> no tiene periodos académicos configurados.',
-            'La cuota del sistema no se ha actualizado en <strong>6 meses</strong>.',
-            '<strong>2 administrativos</strong> no han iniciado sesión en 30 días.',
-            'La sede <strong>Sasaima</strong> superó su capacidad de estudiantes.',
-            'Hay <strong>5 matrículas</strong> pendientes de aprobación.',
-            'La carrera <strong>Barbería</strong> no tiene docente asignado.',
-            'La sede <strong>Bogotá</strong> no tiene carreras activas.',
-            '<strong>1 pago</strong> con método de pago inválido.',
-            'La escuela de <strong>Ciencias</strong> no tiene coordinador asignado.',
-            'Hay <strong>2 cuentas</strong> de administrativo inactivas hace más de 90 días.',
-        ];
+    @if ($d['mantenimiento'])
+        <div class="sis-mant-aviso" role="status">
+            <strong>La plataforma está en mantenimiento.</strong> Nadie más puede entrar hasta que lo apagues abajo.
+        </div>
+    @endif
 
-        $actividades = [
-            ['quien' => 'María Pérez', 'accion' => 'creó la sede Guaduas', 'cuando' => 'Hace 2 horas'],
-            ['quien' => 'Carlos Gómez', 'accion' => 'actualizó la carrera Barbería', 'cuando' => 'Hace 5 horas'],
-            ['quien' => 'Diego Hernandez', 'accion' => 'registró un nuevo administrativo', 'cuando' => 'Ayer'],
-            ['quien' => 'Diego Hernandez', 'accion' => 'modificó la cuota del sistema a $2.000', 'cuando' => 'Hace 2 días'],
-            ['quien' => 'María Pérez', 'accion' => 'eliminó una carrera inactiva', 'cuando' => 'Hace 3 días'],
-            ['quien' => 'Carlos Gómez', 'accion' => 'creó la carrera Sommelier', 'cuando' => 'Hace 4 días'],
-            ['quien' => 'Diego Hernandez', 'accion' => 'asignó un docente a la carrera Barbería', 'cuando' => 'Hace 5 días'],
-            ['quien' => 'María Pérez', 'accion' => 'actualizó los datos de la sede Bogotá', 'cuando' => 'Hace 6 días'],
-            ['quien' => 'Carlos Gómez', 'accion' => 'aprobó 3 matrículas nuevas', 'cuando' => 'Hace 1 semana'],
-            ['quien' => 'Diego Hernandez', 'accion' => 'creó la sede La Dorada', 'cuando' => 'Hace 2 semanas'],
-        ];
+    <div class="sis-grid">
+        {{-- Correo --}}
+        <section class="app-panel sis-card">
+            <header class="sis-card-head">
+                <h2>Correo</h2>
+                <span class="sis-tag is-{{ $d['correo']['estado'] }}">{{ $etiqueta[$d['correo']['estado']] }}</span>
+            </header>
+            <p class="sis-texto">{{ $d['correo']['texto'] }}</p>
+            <dl class="sis-datos">
+                <div><dt>Remitente</dt><dd>{{ $d['correo']['remitente'] ?: 'Sin definir' }}</dd></div>
+                <div><dt>Envío</dt><dd>{{ $d['correo']['mailer'] }}</dd></div>
+            </dl>
+            <div class="sis-acciones">
+                <button type="button" class="app-btn-secondary" data-accion="correo">Enviar correo de prueba</button>
+                <span class="sis-ayuda">Llega a {{ auth()->user()->email }}</span>
+            </div>
+        </section>
 
-        $alertasPorPagina = 4;
-    @endphp
+        {{-- Tarea diaria --}}
+        <section class="app-panel sis-card">
+            <header class="sis-card-head">
+                <h2>Tarea diaria</h2>
+                <span class="sis-tag is-{{ $d['tarea']['estado'] }}">{{ $etiqueta[$d['tarea']['estado']] }}</span>
+            </header>
+            <p class="sis-texto">{{ $d['tarea']['texto'] }}</p>
+            <dl class="sis-datos">
+                <div><dt>Qué hace</dt><dd>Marca como vencidas las cuotas que pasaron su fecha</dd></div>
+                <div><dt>Última vez</dt><dd>{{ $d['tarea']['ultima'] ? \Illuminate\Support\Carbon::parse($d['tarea']['ultima'])->format('d/m/Y g:i a') : 'Nunca' }}</dd></div>
+            </dl>
+        </section>
 
-    <section class="app-revenue-hero">
-        <div class="app-revenue-main">
-            <p class="app-revenue-label">Recaudado este mes</p>
-            <p class="app-revenue-value">$14.250.000</p>
-            <p class="app-revenue-delta">
-                <svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>
-                8% vs. mes anterior
+        {{-- Espacio --}}
+        <section class="app-panel sis-card">
+            <header class="sis-card-head">
+                <h2>Espacio</h2>
+                <span class="sis-tag is-{{ $d['espacio']['estado'] }}">{{ $etiqueta[$d['espacio']['estado']] }}</span>
+            </header>
+            <dl class="sis-datos sis-datos-3">
+                <div><dt>Base de datos</dt><dd>{{ $tam($d['espacio']['base']) }}</dd></div>
+                <div><dt>Archivos subidos</dt><dd>{{ $tam($d['espacio']['archivos']) }}</dd></div>
+                <div><dt>Libre en el disco</dt><dd>{{ $tam($d['espacio']['libre']) }}</dd></div>
+            </dl>
+            <p class="sis-ayuda">Los archivos son las tareas, guías, material y adjuntos de comunicados y del foro.</p>
+        </section>
+
+        {{-- Mantenimiento --}}
+        <section class="app-panel sis-card">
+            <header class="sis-card-head">
+                <h2>Modo mantenimiento</h2>
+                <span class="sis-tag {{ $d['mantenimiento'] ? 'is-aviso' : 'is-bien' }}">{{ $d['mantenimiento'] ? 'Prendido' : 'Apagado' }}</span>
+            </header>
+            <p class="sis-texto">
+                {{ $d['mantenimiento']
+                    ? 'Todos ven "Estamos haciendo mantenimiento" menos tú. Apágalo cuando termines la actualización.'
+                    : 'Préndelo antes de actualizar la plataforma: todos verán "Estamos haciendo mantenimiento" y solo tú podrás entrar.' }}
             </p>
-            <p class="app-revenue-total">$186.400.000 recaudados en total</p>
-        </div>
-
-        <div class="app-revenue-chart">
-            @foreach ($ingresosPorMes as $item)
-                <div class="app-revenue-bar-col">
-                    <div class="app-revenue-bar" style="height: {{ round(($item['valor'] / $maxIngreso) * 100) }}%">
-                        <span class="app-revenue-tooltip">
-                            {{ $item['mesCompleto'] }} {{ $item['anio'] }}
-                            <strong>${{ number_format($item['valor'] * 1000000, 0, ',', '.') }}</strong>
-                        </span>
-                    </div>
-                    <span class="app-revenue-bar-label">{{ $item['mes'] }}</span>
-                </div>
-            @endforeach
-        </div>
-    </section>
-
-    <div class="app-oversight-grid">
-        <div class="app-panel app-cartera-panel">
-            <h3>Estado de cartera</h3>
-
-            <div class="app-cartera-bar">
-                <span class="app-cartera-seg app-cartera-seg-pagado" style="width: 68%"></span>
-                <span class="app-cartera-seg app-cartera-seg-pendiente" style="width: 22%"></span>
-                <span class="app-cartera-seg app-cartera-seg-vencido" style="width: 10%"></span>
+            <div class="sis-acciones">
+                <button type="button" class="{{ $d['mantenimiento'] ? 'app-btn-primary' : 'app-btn-secondary' }}" data-accion="mantenimiento"
+                    data-activo="{{ $d['mantenimiento'] ? '0' : '1' }}">{{ $d['mantenimiento'] ? 'Apagar mantenimiento' : 'Prender mantenimiento' }}</button>
             </div>
+        </section>
 
-            <div class="app-cartera-legend">
-                <span><i class="app-dot app-dot-pagado"></i>Pagado · 68%</span>
-                <span><i class="app-dot app-dot-pendiente"></i>Pendiente · 22%</span>
-                <span><i class="app-dot app-dot-vencido"></i>Vencido · 10%</span>
-            </div>
-
-            <div class="app-cartera-breakdown">
-                <div class="app-cartera-breakdown-row">
-                    <span class="app-cartera-breakdown-label"><i class="app-dot app-dot-pagado"></i>Pagado</span>
-                    <span class="app-cartera-breakdown-amount">$12.580.000</span>
-                </div>
-                <div class="app-cartera-breakdown-row">
-                    <span class="app-cartera-breakdown-label"><i class="app-dot app-dot-pendiente"></i>Pendiente</span>
-                    <span class="app-cartera-breakdown-amount">$4.070.000</span>
-                </div>
-                <div class="app-cartera-breakdown-row">
-                    <span class="app-cartera-breakdown-label"><i class="app-dot app-dot-vencido"></i>Vencido</span>
-                    <span class="app-cartera-breakdown-amount">$1.850.000</span>
-                </div>
-            </div>
-        </div>
-
-        <div class="app-panel app-alerts-panel">
-            <div class="app-panel-heading">
-                <h3>Alertas</h3>
-                <span class="app-panel-count">{{ count($alertas) }}</span>
-            </div>
-
-            <ul class="app-alert-list">
-                @foreach ($alertas as $i => $alerta)
-                    <li class="app-alert-item" data-page="{{ intdiv($i, $alertasPorPagina) }}">
-                        <span class="app-alert-icon">
-                            <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 2.5 17a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
-                        </span>
-                        <p>{!! $alerta !!}</p>
+        {{-- Configuración de producción --}}
+        <section class="app-panel sis-card sis-card-ancha">
+            <header class="sis-card-head">
+                <h2>Configuración</h2>
+                <span class="sis-tag is-{{ $d['configuracion']['estado'] }}">{{ $etiqueta[$d['configuracion']['estado']] }}</span>
+            </header>
+            <ul class="sis-checks">
+                @foreach ($d['configuracion']['puntos'] as $p)
+                    <li class="{{ $p['bien'] ? 'is-bien' : 'is-aviso' }}">
+                        <span class="sis-check" aria-hidden="true">{{ $p['bien'] ? '✓' : '!' }}</span>
+                        <span class="sis-check-txt">{{ $p['texto'] }}</span>
+                        <span class="sis-check-val">{{ $p['valor'] }}</span>
                     </li>
                 @endforeach
             </ul>
+            <p class="sis-ayuda">En el computador de desarrollo es normal que varias salgan por revisar; en el servidor deben quedar todas bien (DESPLIEGUE.md).</p>
+        </section>
 
-            <div class="app-pagination">
-                <button type="button" class="app-pagination-btn" data-alerts-prev aria-label="Página anterior">
-                    <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
-                </button>
-                <span class="app-pagination-label" data-alerts-indicator></span>
-                <button type="button" class="app-pagination-btn" data-alerts-next aria-label="Página siguiente">
-                    <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <div class="app-panel app-activity-panel">
-        <div class="app-panel-heading">
-            <h3>Actividad reciente</h3>
-            <span class="app-panel-count">Últimas {{ count($actividades) }}</span>
-        </div>
-
-        <ul class="app-activity-list">
-            @foreach ($actividades as $actividad)
-                <li>
-                    <span class="app-activity-dot"></span>
-                    <div>
-                        <p><strong>{{ $actividad['quien'] }}</strong> {{ $actividad['accion'] }}</p>
-                        <span class="app-activity-time">{{ $actividad['cuando'] }}</span>
-                    </div>
-                </li>
-            @endforeach
-        </ul>
-    </div>
-
-    <div class="app-mini-stats">
-        <span><strong>4</strong> sedes</span>
-        <span><strong>7</strong> escuelas</span>
-        <span><strong>24</strong> carreras</span>
-        <span><strong>3</strong> administrativos</span>
+        {{-- Errores --}}
+        <section class="app-panel sis-card sis-card-ancha">
+            <header class="sis-card-head">
+                <h2>Errores recientes</h2>
+                <span class="sis-tag is-{{ $d['errores']['estado'] }}">{{ $d['errores']['semana'] === 0 ? 'Ninguno esta semana' : ($d['errores']['semana'] === 1 ? '1 esta semana' : $d['errores']['semana'].' esta semana') }}</span>
+            </header>
+            @if (count($d['errores']['ultimos']))
+                <ul class="sis-errores">
+                    @foreach ($d['errores']['ultimos'] as $e)
+                        <li>
+                            <span class="sis-err-fecha">{{ \Illuminate\Support\Carbon::parse($e['fecha'])->format('d/m/Y g:i a') }}</span>
+                            <span class="sis-err-msg">{{ $e['mensaje'] }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+                <p class="sis-ayuda">Los últimos {{ count($d['errores']['ultimos']) }} del registro del servidor (storage/logs). El detalle completo está allí.</p>
+            @else
+                <p class="sis-texto">No hay errores en el registro del servidor.</p>
+            @endif
+        </section>
     </div>
 @endsection
 
 @push('scripts')
+    <script>
+        window.SIS_RUTAS = { correo: @json(route('superadmin.sistema.correo')), mantenimiento: @json(route('superadmin.sistema.mantenimiento')) };
+    </script>
     <script src="{{ asset('assets/js/superadmin/dashboard.js') }}" defer></script>
 @endpush

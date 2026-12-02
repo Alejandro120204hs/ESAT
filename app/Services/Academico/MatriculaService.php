@@ -77,11 +77,20 @@ class MatriculaService
         DB::transaction(function () use ($matricula, $nuevo) {
             $this->asegurarCupo($nuevo);
             $this->asegurarAlcance($nuevo, $matricula, true);
-            // El historial queda: en el grupo viejo cuenta hasta hoy y en el nuevo desde hoy
+            // El historial queda: en el grupo viejo cuenta hasta hoy y en el nuevo desde hoy. Si hoy el grupo viejo ya tuvo
+            // clase (empezó antes del cambio), ese día también le cuenta allá: si no, perdía la clase a la que fue
+            // (auditoría 02-12-2026, decidido con el usuario)
+            // Y al revés: si la clase de hoy del grupo nuevo ya empezó cuando llega, allá cuenta desde mañana
             $this->asegurarHistorial($matricula);
-            $this->cerrarPaso($matricula, today());
+            $yaEmpezo = function (?Curso $c) {
+                $clase = $c?->loadMissing(['historialSesiones', 'programa'])->claseEn(today());
+
+                return $clase && $clase->inicio() <= now()->format('H:i');
+            };
+            $this->cerrarPaso($matricula, $yaEmpezo($matricula->curso) ? today()->addDay() : today());
             $this->moverDeGrupo($matricula, $nuevo);
-            $this->abrirPaso($matricula, $nuevo->id, today());
+            MatriculaGrupo::create(['matricula_id' => $matricula->id, 'curso_id' => $nuevo->id,
+                'desde' => ($yaEmpezo($nuevo) ? today()->addDay() : today())->toDateString()]);
             $m = $matricula->fresh(['curso.programa', 'programa']);
             $this->pagos->reprogramarDerecho($m);
             // Las cuotas que debe cuentan desde el inicio de clases del grupo nuevo

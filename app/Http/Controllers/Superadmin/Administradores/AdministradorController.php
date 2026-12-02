@@ -13,25 +13,22 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
 /**
- * Panel Superadmin › Admin de ESAT: el Superadmin crea y maneja la cuenta del Admin (rol admin_general, una sola, sin
- * sede). Las secretarías de cada sede las crea el Admin desde su panel (Estructura › Secretarías), no el Superadmin.
+ * Panel Superadmin › Admin de ESAT: el Superadmin crea y maneja las cuentas del Admin (rol admin_general, sin sede). Puede
+ * haber más de una (02-12-2026, lo pidió el usuario: si cambia la persona o ESAT quiere dos); siempre queda al menos una activa. Las secretarías de cada sede las crea el Admin desde su panel (Estructura › Secretarías), no el Superadmin.
  */
 class AdministradorController extends Controller
 {
     public function index(): View
     {
         return view('superadmin.administradores', [
-            'admin'  => User::where('role', RolUsuario::AdminGeneral)->orderBy('id')->first(),
+            'admins' => User::where('role', RolUsuario::AdminGeneral)->orderByDesc('activo')->orderBy('id')->get(),
             'tipos'  => AdminRequest::TIPOS_DOCUMENTO,
         ]);
     }
 
-    /** Solo hay un Admin de ESAT: si ya existe, se edita. La clave inicial es su número de documento. */
+    /** Crea una cuenta de Admin de ESAT (puede haber varias). La clave inicial es su número de documento. */
     public function store(AdminRequest $request): JsonResponse
     {
-        if (User::where('role', RolUsuario::AdminGeneral)->exists()) {
-            return response()->json(['ok' => false, 'message' => 'Ya existe la cuenta del Admin de ESAT: edítala en vez de crear otra.'], 422);
-        }
         $admin = User::create($request->datos() + [
             'role'     => RolUsuario::AdminGeneral,
             'sede_id'  => null,
@@ -60,6 +57,11 @@ class AdministradorController extends Controller
     public function toggleActivo(User $administrador): JsonResponse
     {
         $this->asegurarAdmin($administrador);
+        // ESAT nunca se queda sin quien la maneje: el último Admin activo no se desactiva (primero se crea o activa otro)
+        if ($administrador->activo && ! User::where('role', RolUsuario::AdminGeneral)->where('activo', true)->whereKeyNot($administrador->id)->exists()) {
+            return response()->json(['ok' => false, 'message' => "{$administrador->name} es el único Admin activo: crea o activa otro antes de desactivarlo, "
+                .'para que ESAT no se quede sin quien la maneje.'], 422);
+        }
         $administrador->update(['activo' => ! $administrador->activo]);
         Auditoria::registrar($administrador->activo ? 'activar' : 'desactivar', $administrador,
             ($administrador->activo ? 'Activó' : 'Desactivó')." la cuenta del Admin de ESAT de {$administrador->name}.");

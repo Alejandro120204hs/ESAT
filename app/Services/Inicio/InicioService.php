@@ -6,6 +6,7 @@ use App\Enums\RolUsuario;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
 use App\Models\Academico\DocenteDocumento;
+use App\Models\Academico\EstudianteDocumento;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Comunicacion\ForoReporte;
 use App\Models\Finanzas\Matricula;
@@ -269,6 +270,15 @@ class InicioService
             $tareas[] = ['titulo' => $docs->count().($docs->count() === 1 ? ' docente con documentos pendientes' : ' docentes con documentos pendientes'),
                 'meta' => $vencidos ? $vencidos.($vencidos === 1 ? ' antecedente vencido' : ' antecedentes vencidos') : 'Revísalos en su ficha',
                 'tag' => 'Docentes', 'color' => 'orange', 'url' => route('admin.docentes')];
+        }
+        // Documentos que estudiantes y docentes subieron escaneados y nadie ha revisado (02-12-2026)
+        $porRevisar = fn ($q) => $q->whereNotNull('archivo_path')->whereNull('revisado_en');
+        $revEst = $porRevisar(EstudianteDocumento::query())->whereHas('estudiante', fn ($q) => $q->where('sede_id', $sedeId))->count();
+        $revDoc = $porRevisar(DocenteDocumento::query())->whereHas('docente', fn ($q) => $q->where('sede_id', $sedeId))->count();
+        if ($revEst + $revDoc) {
+            $tareas[] = ['titulo' => ($revEst + $revDoc).(($revEst + $revDoc) === 1 ? ' documento por revisar' : ' documentos por revisar'),
+                'meta' => implode(' · ', array_filter([$revEst ? $revEst.' de estudiantes' : '', $revDoc ? $revDoc.' de docentes' : ''])).': apruébalos o recházalos',
+                'tag' => 'Documentos', 'color' => 'orange', 'url' => route($revEst ? 'admin.estudiantes' : 'admin.docentes')];
         }
         $prog = Comunicado::where('sede_id', $sedeId)->where('estado', 'programado')->where('publicado_en', '>', $hoy)->orderBy('publicado_en')->first();
         if ($prog) {

@@ -317,3 +317,7 @@
 
 /* Clase del módulo que repite en otro grupo (02-12-2026): naranja suave, distinta a su grupo */
 .ini-c-repite { --hc: var(--orange); --hbg: #FDF3E7; --hbd: #F2D2AE; --hink: #7A3E0C; }
+
+/* Sin matrícula: aviso de los documentos que le faltan para matricularse (02-12-2026) */
+.ini-empty-docs { color: var(--navy-2); font-weight: 600; margin-top: 12px; }
+.ini-empty .ini-btn { margin-top: 12px; }

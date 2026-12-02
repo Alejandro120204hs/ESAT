@@ -64,6 +64,17 @@ class ForoTest extends TestCase
             ->assertViewHas('personas', fn ($ps) => isset($ps['e'.$e->id], $ps['x'.$this->admin->id]) && $ps['x'.$this->admin->id][1] === 'Administrativo');
     }
 
+    /** Auditoría 02-12-2026: el Admin de ESAT tiene su propia etiqueta en el foro (antes salía como "Administrativo"). */
+    public function test_el_admin_de_esat_sale_como_admin_y_no_como_administrativo(): void
+    {
+        $general = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $ps = app(ForoService::class)->personas(collect([$general->id, $this->admin->id]));
+
+        $this->assertSame('Admin de ESAT', $ps['g'.$general->id][1]);
+        $this->assertSame('Administrativo', $ps['x'.$this->admin->id][1]);
+        $this->assertArrayNotHasKey('x'.$general->id, $ps);
+    }
+
     public function test_abrir_un_tema_con_adjunto_y_fijado(): void
     {
         $r = $this->actingAs($this->admin)->post('/admin/foro/temas', [

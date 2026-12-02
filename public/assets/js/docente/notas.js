@@ -29,6 +29,7 @@
         sin_nota:      ['app-status-warn', 'Sin nota'],
         no_cursado:    ['app-status-muted', 'No cursado'],
         por_iniciar:   ['app-status-muted', 'Por iniciar'],
+        parcial:       ['app-status-muted', 'Nota parcial'],
         invalida:      ['app-status-danger', 'Revisar nota']
     };
     var MATRICULA = { aplazado: 'Aplazado', retirado: 'Retirado', trasladado: 'Cambió de grupo', graduado: 'Graduado', repite: 'Repite un módulo' };
@@ -459,7 +460,7 @@
     function evaluar(f) {
         if (f.noCursado) return { valido: true, estado: 'no_cursado', n: null, h: null, final: null, aplicaH: false, rn: { ok: true }, rh: { ok: true } };
         if (f.fijo) return { valido: true, estado: f.x.estado, n: f.x.n, h: f.x.h, final: f.x.final, marca: f.x.marca, aplicaH: false, perdio: false, rn: { ok: true }, rh: { ok: true } };
-        var terminado = st.m.estado === 'terminado';
+        var terminado = st.m.estado === 'terminado' || st.g.estado === 'finalizado';
         var rn = leerNota(f.nIn.value);
         if (f.esRep) {
             // La repetición: una sola nota, sin habilitación (si la pierde, la administración le asigna otra)
@@ -477,7 +478,7 @@
         return {
             rn: rn, rh: rh, aplicaH: aplicaH, perdio: perdio, valido: valido,
             n: rn.ok ? rn.v : null, h: rh.ok ? rh.v : null, modulo: modulo, aula: aula,
-            estado: valido ? D.estadoNota(modulo, rh.v) : 'invalida',
+            estado: !valido ? 'invalida' : (modulo !== null && !terminado ? 'parcial' : D.estadoNota(modulo, rh.v)),
             final: valido && modulo !== null ? D.notaFinal(modulo, rh.v) : null
         };
     }

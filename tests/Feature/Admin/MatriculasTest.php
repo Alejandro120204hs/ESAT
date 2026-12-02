@@ -255,6 +255,7 @@ class MatriculasTest extends TestCase
     public function test_un_cambio_de_estado_no_puede_ser_anterior_al_ultimo(): void
     {
         $m = $this->matriculaConPlan('mensual');
+        $this->sinMalla($m->programa);   // el grupo no tiene horario: sin malla el reintegro no pregunta en qué módulo va
         Carbon::setTestNow('2026-12-01 09:00:00');
         $this->estado($m, ['estado' => 'aplazado', 'fecha' => '2026-11-20', 'motivo' => 'Viaje por trabajo'])->assertOk();
 

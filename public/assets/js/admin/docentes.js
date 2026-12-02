@@ -299,10 +299,12 @@
     /* ── Documentos de la contratación (01-12-2026) ──
        Pendiente, recibido (con la fecha del documento), vencido (antecedentes, al año) o "no aplica". Solo avisa. */
     var DOC_ESTADO = {
-        recibido:  ['doc-dst-ok', 'Recibido'],
-        pendiente: ['doc-dst-warn', 'Pendiente'],
-        vencido:   ['doc-dst-bad', 'Vencido'],
-        no_aplica: ['doc-dst-muted', 'No aplica']
+        recibido:    ['doc-dst-ok', 'Recibido'],
+        pendiente:   ['doc-dst-warn', 'Pendiente'],
+        vencido:     ['doc-dst-bad', 'Vencido'],
+        no_aplica:   ['doc-dst-neutro', 'No aplica'],
+        en_revision: ['doc-dst-warn', 'Por revisar'],
+        rechazado:   ['doc-dst-bad', 'Rechazado']
     };
     var MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     function fCorta(iso) { var p = iso.split('-'); return +p[2] + ' ' + MES_C[+p[1] - 1] + ' ' + p[0]; }
@@ -311,12 +313,23 @@
         var docs = d.documentos, grupo = null, out = '';
         docs.lista.forEach(function (x, i) {
             if (x.grupo !== grupo) { out += (grupo ? '</ul>' : '') + '<p class="doc-docs-grupo">' + esc(x.grupo) + '</p><ul class="doc-docs-lista">'; grupo = x.grupo; }
-            var st = DOC_ESTADO[x.estado];
+            var st = DOC_ESTADO[x.estado] || DOC_ESTADO.pendiente;
             var sub = x.fecha ? 'Del ' + fCorta(x.fecha) + (x.vence ? ' · ' + (x.estado === 'vencido' ? 'venció el ' : 'vence el ') + fCorta(x.vence) : '') : '';
+            // Subido escaneado por el docente desde su panel (02-12-2026): se aprueba o se rechaza con motivo
+            if (x.estado === 'en_revision') sub = 'Lo subió el ' + fCorta(x.archivo.subido.slice(0, 10)) + (x.archivo.fecha ? ' · documento del ' + fCorta(x.archivo.fecha) : '');
+            if (x.estado === 'rechazado') sub = 'Rechazado: ' + x.motivo;
             var acc = '';
-            if (x.estado === 'pendiente' || x.estado === 'vencido') {
+            if (x.archivo && x.id) {
+                acc += '<a class="doc-link" href="/admin/docentes/' + d.id + '/documentos/' + x.id + '/archivo" target="_blank" rel="noopener">Ver archivo</a>';
+            }
+            if (x.estado === 'en_revision') {
+                acc += '<button type="button" class="doc-btn doc-btn-primary doc-btn-sm" data-doc-revisar="1" data-doc-i="' + i + '">Aprobar</button>' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-rechazar="' + i + '">Rechazar</button>' +
+                    '<span class="doc-docs-rechazo" id="dw-doc-r-' + i + '" hidden><input type="text" class="doc-docs-motivo" id="dw-doc-m-' + i + '" maxlength="255" placeholder="¿Por qué lo rechazas?" aria-label="' + esc('Motivo del rechazo de ' + x.nombre) + '">' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-revisar="0" data-doc-i="' + i + '">Rechazar documento</button></span>';
+            } else if (x.estado === 'pendiente' || x.estado === 'vencido' || x.estado === 'rechazado') {
                 acc = '<input type="date" class="doc-docs-fecha" id="dw-doc-f-' + i + '" value="' + hoyIso() + '" max="' + hoyIso() + '" aria-label="' + esc('Fecha de ' + x.nombre) + '">' +
-                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-marcar="recibido" data-doc-i="' + i + '">Recibido</button>';
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-marcar="recibido" data-doc-i="' + i + '">Recibido en papel</button>';
             } else if (x.estado === 'recibido') {
                 acc = '<button type="button" class="doc-link" data-doc-marcar="pendiente" data-doc-i="' + i + '">Marcar pendiente</button>';
             }
@@ -331,13 +344,30 @@
         });
         document.getElementById('dw-docs').innerHTML = out + '</ul>';
         var num = document.getElementById('dw-docs-num');
-        num.textContent = docs.faltan;
-        num.hidden = !docs.faltan;
+        num.textContent = docs.faltan + (docs.porRevisar || 0);
+        num.hidden = !(docs.faltan + (docs.porRevisar || 0));
         // La fila de la tabla
         var tag = document.querySelector('.doc-row[data-id="' + d.id + '"] [data-docs-tag]');
         if (tag) { tag.textContent = docs.faltan + (docs.faltan === 1 ? ' documento pendiente' : ' documentos pendientes'); tag.hidden = !docs.faltan; }
     }
     document.getElementById('dw-docs').addEventListener('click', function (e) {
+        // Rechazar: primero se pide el motivo (le llega al docente para que suba otro)
+        var rch = e.target.closest('[data-doc-rechazar]');
+        if (rch) { var caja = document.getElementById('dw-doc-r-' + rch.dataset.docRechazar); caja.hidden = false; caja.querySelector('input').focus(); return; }
+        var rev = e.target.closest('[data-doc-revisar]');
+        if (rev && currentDoc) {
+            var ri = +rev.dataset.docI, rx = currentDoc.documentos.lista[ri], aprobar = rev.dataset.docRevisar === '1';
+            var cuerpoR = { aprobar: aprobar };
+            if (!aprobar) {
+                cuerpoR.motivo = document.getElementById('dw-doc-m-' + ri).value.trim();
+                if (cuerpoR.motivo.length < 5) { toast('Escribe por qué lo rechazas (al menos 5 letras).'); return; }
+            }
+            rev.disabled = true;
+            enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/documentos/' + rx.id + '/revision', cuerpoR)
+                .then(function (r) { currentDoc.documentos = r.documentos; pintarDocumentos(currentDoc); toast(r.mensaje); })
+                .catch(function (err) { rev.disabled = false; toast(err.message); });
+            return;
+        }
         var b = e.target.closest('[data-doc-marcar]');
         if (!b || !currentDoc) return;
         var i = +b.dataset.docI, x = currentDoc.documentos.lista[i], estado = b.dataset.docMarcar;

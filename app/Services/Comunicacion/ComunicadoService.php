@@ -65,6 +65,7 @@ class ComunicadoService
                     'celular'   => $this->digitos($e->telefono),
                     'menor'     => $e->fecha_nacimiento !== null && $e->fecha_nacimiento->age < 18,
                     'grupo_id'  => $m->curso_id,
+                    'desde'     => self::desde($m),
                     'grupos'    => array_values(array_unique(array_merge([$m->curso_id], $repite->get($m->id, [])))),
                     'detalle'   => $this->corto($m->programa->nombre).($m->curso ? ' · '.$m->curso->nombre : ''),
                     'contacto'  => $e->contactoEmergencia?->paraVista(),
@@ -230,10 +231,19 @@ class ComunicadoService
             ->where(fn ($q) => $q->whereIn('destino', ['sede', 'estudiantes'])
                 ->orWhere(fn ($q2) => $q2->where('destino', 'grupo')->whereIn('curso_id', $grupos)))
             ->where(fn ($q) => $q->whereNull('visible_hasta')->orWhereDate('visible_hasta', '>=', $hoy))
+            // Solo lo publicado desde su matrícula (auditoría 02-12-2026: a quien entraba le llegaban como pendientes
+            // comunicados de meses atrás, y bajaban el % de lectura de la sede)
+            ->where('publicado_en', '>=', self::desde($m))
             ->with(['autor', 'curso.programa', 'lectores' => fn ($q) => $q->where('users.id', $estudiante->id)])
             ->get()
             ->filter(fn (Comunicado $c) => $c->estadoActual($ahora) === 'publicado')
             ->values();
+    }
+
+    /** Desde cuándo le llegan los comunicados a un estudiante: el día de su matrícula vigente (AAAA-MM-DD). */
+    public static function desde(Matricula $m): string
+    {
+        return ($m->fecha_inicio ?? $m->created_at)->toDateString();
     }
 
     /** Abrir un comunicado que le llegó lo marca leído; la primera lectura no cambia (paneles Estudiante y Docente). */

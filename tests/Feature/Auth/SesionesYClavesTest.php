@@ -69,6 +69,25 @@ class SesionesYClavesTest extends TestCase
         $this->assertSame('inactividad', $u->fresh()->motivo_bloqueo);
     }
 
+    /** 02-12-2026: el correo de "¿Olvidaste tu contraseña?" salía en inglés (faltaba lang/es.json). */
+    public function test_el_correo_para_cambiar_la_clave_sale_en_espanol(): void
+    {
+        Notification::fake();
+        $u = User::factory()->create();
+
+        $this->post('/forgot-password', ['email' => $u->email])->assertSessionHas('status');
+
+        Notification::assertSentTo($u, ResetPassword::class, function (ResetPassword $n) use ($u) {
+            $correo = $n->toMail($u);
+            $texto = implode(' ', array_merge($correo->introLines, $correo->outroLines));
+
+            return $correo->subject === 'Crea una contraseña nueva para tu cuenta de ESAT'
+                && $correo->actionText === 'Crear contraseña nueva'
+                && str_contains($texto, 'pidió cambiar la contraseña') && str_contains($texto, 'minutos')
+                && ! str_contains($texto, 'password');
+        });
+    }
+
     public function test_una_cuenta_desactivada_no_recibe_el_enlace_para_cambiar_la_clave(): void
     {
         Notification::fake();

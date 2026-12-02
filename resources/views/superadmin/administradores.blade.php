@@ -1,6 +1,6 @@
 @extends('superadmin.layout')
 
-{{-- Superadmin › Admin de ESAT: la cuenta del Admin (rol admin_general, una sola, sin sede). El Admin crea las
+{{-- Superadmin › Admin de ESAT: las cuentas del Admin (rol admin_general, sin sede; puede haber varias). El Admin crea las
      secretarías de cada sede desde su panel. Todo sale de la BD (AdministradorController); nada de ejemplo. --}}
 
 @section('title', 'Admin de ESAT')
@@ -15,10 +15,15 @@
 @section('content')
     {{-- Lo que se guardó antes de recargar (administradores.js lo deja en sessionStorage) --}}
     <div class="app-alert app-alert-success" data-aviso role="status" hidden></div>
-    <p class="app-page-intro">La cuenta del Admin, que maneja toda ESAT: sedes, administrativos, carreras, personas y finanzas. Los administrativos de cada sede los crea el Admin desde su panel.</p>
+    <div class="app-adm-cabecera">
+        <p class="app-page-intro">Quien maneja toda ESAT: sedes, administrativos, carreras, personas y finanzas. Los administrativos de cada sede los crea el Admin desde su panel. Si cambia la persona encargada, crea la cuenta nueva y luego desactiva la anterior.</p>
+        @if ($admins->isNotEmpty())
+            <button type="button" class="app-btn-secondary" data-open-wizard>Crear otro Admin</button>
+        @endif
+    </div>
 
-    <div class="app-panel app-list-panel">
-        @if ($admin)
+    @forelse ($admins as $admin)
+    <div class="app-panel app-list-panel app-adm-tarjeta">
             <div class="app-adm-cuenta"
                 data-id="{{ $admin->id }}"
                 data-activo="{{ $admin->activo ? '1' : '0' }}"
@@ -54,14 +59,16 @@
                     <button type="button" class="app-btn-secondary" data-confirmar="estado">{{ $admin->activo ? 'Desactivar cuenta' : 'Activar cuenta' }}</button>
                 </div>
             </div>
-        @else
+    </div>
+    @empty
+    <div class="app-panel app-list-panel">
             <div class="app-adm-vacio">
                 <h2>Todavía no hay cuenta de Admin</h2>
                 <p>Créala para que alguien maneje ESAT y cree los administrativos de cada sede.</p>
                 <button type="button" class="app-btn-primary" data-open-wizard>Crear la cuenta del Admin</button>
             </div>
-        @endif
     </div>
+    @endforelse
 
     {{-- ============ CONFIRMAR: RESTABLECER CLAVE / ACTIVAR O DESACTIVAR ============ --}}
     <div class="app-modal-backdrop" data-modal="modal-confirmar" hidden>
@@ -85,7 +92,7 @@
     <div class="app-modal-backdrop" data-modal="modal-administrador" hidden>
         <div class="app-modal app-modal-wizard" role="dialog" aria-modal="true" aria-labelledby="adm-wizard-titulo">
             <div class="app-modal-header">
-                <h3 id="adm-wizard-titulo" data-wizard-title data-create-title="Crear la cuenta del Admin" data-edit-title="Editar la cuenta del Admin">Crear la cuenta del Admin</h3>
+                <h3 id="adm-wizard-titulo" data-wizard-title data-create-title="Crear una cuenta de Admin" data-edit-title="Editar la cuenta del Admin">Crear la cuenta del Admin</h3>
                 <button type="button" class="app-modal-close" data-close-wizard aria-label="Cerrar">
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
                 </button>

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin\Docentes;
 
+use App\Services\Academico\DocumentosService;
+use App\Http\Requests\Admin\Docentes\RevisionRequest as RevisionDocumentoRequest;
 use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Docentes\DocenteRequest;
@@ -81,14 +83,39 @@ class DocenteController extends Controller
         $this->asegurarDocenteDeSede($docente);
         $nombre = $request->input('documento');
         $estado = $request->input('estado');
-        $estado === 'pendiente'
-            ? DocenteDocumento::where('docente_id', $docente->id)->where('documento', $nombre)->delete()
-            : DocenteDocumento::updateOrCreate(['docente_id' => $docente->id, 'documento' => $nombre],
+        $fila = DocenteDocumento::where('docente_id', $docente->id)->where('documento', $nombre)->first();
+        if ($estado === 'pendiente') {
+            // Si subió un archivo, la fila se conserva (con su archivo); si no, se borra como antes
+            $fila?->archivo_path ? $fila->update(['entregado_en' => null, 'no_aplica' => false]) : $fila?->delete();
+        } else {
+            $fila = DocenteDocumento::updateOrCreate(['docente_id' => $docente->id, 'documento' => $nombre],
                 ['entregado_en' => $estado === 'recibido' ? $request->input('fecha') : null, 'no_aplica' => $estado === 'no_aplica']);
+            // Recibido en papel (o "no aplica") mientras había un archivo esperando: ese archivo queda revisado (02-12-2026)
+            DocumentosService::cerrarRevision($fila, auth()->user());
+        }
         $texto = ['recibido' => 'Recibió', 'pendiente' => 'Marcó como pendiente', 'no_aplica' => 'Marcó que no aplica'][$estado];
         Auditoria::registrar('editar', $docente, "{$texto} «{$nombre}» de {$docente->name}".($estado === 'recibido' ? ' (del '.$request->input('fecha').')' : '').'.');
 
         return response()->json(['ok' => true, 'documentos' => DocenteDocumento::de($docente->documentosDocente()->get(), today())]);
+    }
+
+    /** Aprueba o rechaza (con motivo) el documento que el docente subió escaneado desde su panel (02-12-2026). */
+    public function revisarDocumento(RevisionDocumentoRequest $request, User $docente, DocenteDocumento $documento, DocumentosService $documentos): JsonResponse
+    {
+        $this->asegurarDocenteDeSede($docente);
+        abort_unless($documento->docente_id === $docente->id, 404);
+        $documentos->revisarDocente($docente, $documento, $request->boolean('aprobar'), $request->input('motivo'), auth()->user());
+
+        return response()->json(['ok' => true, 'documentos' => DocenteDocumento::de($docente->documentosDocente()->get(), today()),
+            'mensaje' => $request->boolean('aprobar') ? "Aprobaste «{$documento->documento}»." : "Rechazaste «{$documento->documento}»: le llega el motivo para que suba otro."]);
+    }
+
+    public function archivoDocumento(User $docente, DocenteDocumento $documento, DocumentosService $documentos)
+    {
+        $this->asegurarDocenteDeSede($docente);
+        abort_unless($documento->docente_id === $docente->id, 404);
+
+        return $documentos->descargar($documento);
     }
 
     /** Activo ⇄ inactivo (un docente en proceso pasa a activo). */

@@ -120,6 +120,8 @@ class PanelEstudianteService
             'aulaMotivo'   => $m && $m->estado !== 'activo' ? (self::AULA_SIN_MATRICULA_ACTIVA[$m->estado] ?? null) : null,
             'pagos'        => $m ? $this->pagosDe($m, $curso, $estudiante, $ahora) : null,
             'comunicados'  => $this->comunicados($estudiante, $m, $ahora),
+            // Sus documentos (Mis documentos, 02-12-2026): el Inicio avisa los que faltan o le rechazaron
+            'documentos'   => $estudiante->documentos()->orderBy('id')->get()->map->datos()->values()->all(),
             'foro'         => $conForo ? $this->foro->panel($estudiante, 'estudiante.foro.adjunto') : null,
             // Abrir temas, responder y reportar: solo con matrícula vigente (los Form Requests del foro lo exigen)
             'participaForo' => ForoService::participa($estudiante),
@@ -210,7 +212,10 @@ class PanelEstudianteService
             $aulaRepite[$r['moduloId']] = [$d, $d['notas'][$m->estudiante_id] ?? [], CursoModuloPeso::de($r['curso']->id, $r['moduloId'])];
         }
 
-        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $ventanas, $aula, $misNotas, $pesos, $aulaRepite) {
+        // Grupo finalizado (o matrícula que ya terminó): ninguna nota es parcial
+        $finalizado = $curso?->estado === 'finalizado' || in_array($m->estado, ['graduado', 'retirado'], true);
+
+        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $ventanas, $aula, $misNotas, $pesos, $aulaRepite, $finalizado) {
             $f = $fechas->get($mod->id);
             /** @var Calificacion|null $c */
             $c = $notas->get($mod->id);
@@ -218,7 +223,7 @@ class PanelEstudianteService
             $n = $c?->nota !== null ? round((float) $c->nota, 1) : null;
             $h = $c?->habilitacion !== null ? round((float) $c->habilitacion, 1) : null;
             $cruza = ! $f || Matricula::cruzaVentanas($ventanas, $f['ini'], $f['fin']);
-            $estadoNota = $n !== null ? $c->estado() : (! $cruza ? 'no_cursado' : ($estado === 'terminado' ? 'sin_nota' : $estado));
+            $estadoNota = $n !== null ? $c->estadoEn($estado === 'terminado' || $finalizado) : (! $cruza ? 'no_cursado' : ($estado === 'terminado' ? 'sin_nota' : $estado));
             // Lo repite (o lo repitió) en otro grupo (01-12-2026): dónde, cuándo y su nota
             $rep = $c?->repeticionDatos();
             if ($rep) {

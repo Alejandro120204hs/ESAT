@@ -139,7 +139,8 @@ class AuditoriaPanelTest extends TestCase
 
     public function test_un_programa_sin_malla_no_gradua(): void
     {
-        $programa = $this->programa(['Mañana'], 1600, 10);   // sin módulos
+        $programa = $this->programa(['Mañana'], 1600, 10);
+        $this->sinMalla($programa);   // una carrera vieja sin módulos
         $grupo = $this->grupo($programa, 'Mañana', null, 'activo', today()->toDateString());
         $this->actingAs($this->admin);
         // Se matricula cuando el grupo recibía estudiantes; después el grupo queda como uno ya terminado

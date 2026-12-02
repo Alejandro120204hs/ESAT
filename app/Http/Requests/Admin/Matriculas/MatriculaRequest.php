@@ -78,6 +78,11 @@ class MatriculaRequest extends FormRequest
                 $v->errors()->add('curso_id', "La carrera {$programa->nombre} no está activa en tu sede.");
                 return;
             }
+            // Sin malla no tendría notas ni podría graduarse (auditoría 02-12-2026)
+            if (! $programa->modulos()->exists()) {
+                $v->errors()->add('curso_id', "La carrera {$programa->nombre} no tiene malla: el Admin debe agregarle sus módulos antes de matricular.");
+                return;
+            }
             if ($g->cerrado()) {
                 $v->errors()->add('curso_id', $g->motivoCerrado());
             } elseif ($g->cuposLibres() <= 0) {

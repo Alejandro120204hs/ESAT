@@ -130,14 +130,17 @@
     var grupoPorId = {};
     D.grupos.forEach(function (g) { grupoPorId[g.id] = g; });
 
-    function claves(destino, grupoId) {
+    // desde = día en que salió el comunicado: solo cuentan los estudiantes matriculados ese día o antes (02-12-2026)
+    function claves(destino, grupoId, desde) {
         var out = [];
-        if (destino === 'sede' || destino === 'estudiantes') D.personas.estudiantes.forEach(function (p) { out.push('e' + p.id); });
+        var est = D.personas.estudiantes.filter(function (p) { return !desde || !p.desde || p.desde <= desde; });
+        if (destino === 'sede' || destino === 'estudiantes') est.forEach(function (p) { out.push('e' + p.id); });
         if (destino === 'sede' || destino === 'docentes') D.personas.docentes.forEach(function (p) { out.push('d' + p.id); });
         // De su grupo, o quien repite allí un módulo (p.grupos, 02-12-2026)
-        if (destino === 'grupo') D.personas.estudiantes.forEach(function (p) { if (p.grupo_id === grupoId || (p.grupos || []).indexOf(grupoId) >= 0) out.push('e' + p.id); });
+        if (destino === 'grupo') est.forEach(function (p) { if (p.grupo_id === grupoId || (p.grupos || []).indexOf(grupoId) >= 0) out.push('e' + p.id); });
         return out;
     }
+    function desdeDe(c) { return estado(c) === 'publicado' || c.estado === 'archivado' ? (c.publicado_en || '').slice(0, 10) : null; }
     function persona(k) { return P[k.charAt(0)][+k.slice(1)]; }
     /* Un programado cuya hora ya llegó se ve como publicado */
     function estado(c) { return c.estado === 'programado' && c.publicado_en <= AHORA ? 'publicado' : c.estado; }
@@ -148,7 +151,7 @@
         return g ? g.programa + ' · ' + g.nombre : 'Un grupo';
     }
     function lectura(c) {
-        var todos = claves(c.destino, c.grupo_id), leidos = todos.filter(function (k) { return c.lecturas[k]; });
+        var todos = claves(c.destino, c.grupo_id, desdeDe(c)), leidos = todos.filter(function (k) { return c.lecturas[k]; });
         return { total: todos.length, leidos: leidos.length, pct: todos.length ? Math.round(leidos.length * 100 / todos.length) : 0 };
     }
     function fechaDe(c) {
@@ -368,7 +371,7 @@
         return { url: 'https://wa.me/57' + tel + '?text=' + encodeURIComponent(txt), contacto: a };
     }
     function listaPersonas(c) {
-        var todos = claves(c.destino, c.grupo_id);
+        var todos = claves(c.destino, c.grupo_id, desdeDe(c));
         var faltan = todos.filter(function (k) { return !c.lecturas[k]; });
         var leyeron = todos.filter(function (k) { return c.lecturas[k]; }).sort(function (x, y) { return c.lecturas[y].localeCompare(c.lecturas[x]); });
         var lista = pestanaLectura === 'faltan' ? faltan : leyeron;

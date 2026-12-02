@@ -239,6 +239,7 @@ class DineroAdelantadoTest extends TestCase
     public function test_lo_cubierto_con_saldo_a_favor_no_sale_en_mora(): void
     {
         $m = $this->matricula();
+        $this->sinMalla($m->programa);   // el grupo no tiene horario: sin malla el reintegro no pregunta en qué módulo va
         $this->pagarHasta($m, '2027-02-10');                                    // hasta febrero
         Carbon::setTestNow('2026-11-20 10:00');
         $this->matriculas->cambiarEstado($m->fresh(), 'aplazado', today(), 'Viaje familiar');
