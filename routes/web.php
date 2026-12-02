@@ -35,7 +35,7 @@ use App\Http\Controllers\Admin\Programas\ProgramaController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Sitio\PaginaController;
 use App\Http\Controllers\Superadmin\Administradores\AdministradorController;
-use App\Http\Controllers\Superadmin\Sedes\SedeController;
+use App\Http\Controllers\Superadmin\Sistema\SistemaController;
 use App\Http\Controllers\Docente\Asistencia\AsistenciaController as DocenteAsistenciaController;
 use App\Http\Controllers\Docente\Grupos\GrupoController as DocenteGrupoController;
 use App\Http\Controllers\Docente\Inicio\InicioController as DocenteInicioController;
@@ -43,9 +43,11 @@ use App\Http\Controllers\Docente\Notas\NotaController as DocenteNotaController;
 use App\Http\Controllers\Docente\Aula\AulaController as DocenteAulaController;
 use App\Http\Controllers\Docente\Comunicados\ComunicadoController as DocenteComunicadoController;
 use App\Http\Controllers\Docente\Foro\ForoController as DocenteForoController;
+use App\Http\Controllers\Docente\Documentos\DocumentoController as DocenteDocumentoController;
 use App\Http\Controllers\Estudiante\Aula\AulaController as EstudianteAulaController;
 use App\Http\Controllers\Estudiante\Comunicados\ComunicadoController as EstudianteComunicadoController;
 use App\Http\Controllers\Estudiante\Foro\ForoController as EstudianteForoController;
+use App\Http\Controllers\Estudiante\Documentos\DocumentoController as EstudianteDocumentoController;
 use App\Http\Controllers\Estudiante\Inicio\InicioController as EstudianteInicioController;
 use App\Http\Controllers\Estudiante\Pagos\PagoController as EstudiantePagoController;
 use App\Http\Controllers\Estudiante\Programa\ProgramaController as EstudianteProgramaController;
@@ -76,32 +78,18 @@ Route::get('/dashboard', function () {
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 // ============ PANEL SUPERADMIN ============
+// El creador del sistema (02-12-2026, decidido con el usuario): el estado técnico del sistema y la cuenta del Admin de ESAT.
+// Sedes, estudiantes, auditoría y configuración son del Admin (panel general).
 Route::middleware(['auth', 'role:superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
-    Route::get('/', function () {
-        return view('superadmin.dashboard');
-    })->name('dashboard');
-
-    Route::get('/sedes', [SedeController::class, 'index'])->name('sedes');
-    Route::post('/sedes', [SedeController::class, 'store'])->name('sedes.store');
-    Route::put('/sedes/{sede}', [SedeController::class, 'update'])->name('sedes.update');
+    Route::get('/', [SistemaController::class, 'index'])->name('dashboard');
+    Route::post('/sistema/correo-prueba', [SistemaController::class, 'correoPrueba'])->middleware('throttle:5,1')->name('sistema.correo');
+    Route::post('/sistema/mantenimiento', [SistemaController::class, 'mantenimiento'])->name('sistema.mantenimiento');
 
     Route::get('/administradores', [AdministradorController::class, 'index'])->name('administradores');
     Route::post('/administradores', [AdministradorController::class, 'store'])->name('administradores.store');
     Route::put('/administradores/{administrador}', [AdministradorController::class, 'update'])->name('administradores.update');
     Route::patch('/administradores/{administrador}/toggle', [AdministradorController::class, 'toggleActivo'])->name('administradores.toggle');
     Route::patch('/administradores/{administrador}/clave', [AdministradorController::class, 'restablecerClave'])->name('administradores.clave');
-
-    Route::get('/estudiantes', function () {
-        return view('superadmin.estudiantes');
-    })->name('estudiantes');
-
-    Route::get('/auditoria', function () {
-        return view('superadmin.auditoria');
-    })->name('auditoria');
-
-    Route::get('/configuracion', function () {
-        return view('superadmin.configuracion');
-    })->name('configuracion');
 });
 
 // ============ PANEL ADMIN ============
@@ -119,6 +107,8 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::put('docentes/{docente}', [DocenteController::class, 'update'])->name('docentes.update');
     Route::patch('docentes/{docente}/estado', [DocenteController::class, 'cambiarEstado'])->name('docentes.estado');
     Route::patch('docentes/{docente}/documentos', [DocenteController::class, 'documento'])->name('docentes.documento');
+    Route::patch('docentes/{docente}/documentos/{documento}/revision', [DocenteController::class, 'revisarDocumento'])->name('docentes.documento.revision');
+    Route::get('docentes/{docente}/documentos/{documento}/archivo', [DocenteController::class, 'archivoDocumento'])->name('docentes.documento.archivo');
 
     // Panel "Grupos" (la tabla y la ruta se llaman cursos)
     Route::get('cursos', [GrupoController::class, 'index'])->name('cursos');
@@ -137,6 +127,8 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     // La cuenta (no la matrícula): un retirado o graduado puede dejar de entrar; con matrícula vigente sigue activa
     Route::patch('estudiantes/{estudiante}/estado', [EstudianteController::class, 'cambiarEstado'])->name('estudiantes.estado');
     Route::patch('estudiantes/{estudiante}/documentos/{documento}', [EstudianteController::class, 'documento'])->name('estudiantes.documento');
+    Route::patch('estudiantes/{estudiante}/documentos/{documento}/revision', [EstudianteController::class, 'revisarDocumento'])->name('estudiantes.documento.revision');
+    Route::get('estudiantes/{estudiante}/documentos/{documento}/archivo', [EstudianteController::class, 'archivoDocumento'])->name('estudiantes.documento.archivo');
 
     // Panel "Matrículas": programa + grupo, cambio de grupo, estado de la matrícula y pagos
     Route::get('matriculas', [MatriculaController::class, 'index'])->name('matriculas');
@@ -273,6 +265,10 @@ Route::middleware(['auth', 'role:admin_general', 'transaccion'])->prefix('genera
 // ProfileController (docente/perfil).
 Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->name('docente.')->group(function () {
     Route::get('/', [DocenteInicioController::class, 'index'])->name('dashboard');
+    // Mis documentos (02-12-2026): los de su contratación, escaneados; la administración de su sede los revisa
+    Route::get('documentos', [DocenteDocumentoController::class, 'index'])->name('documentos');
+    Route::post('documentos', [DocenteDocumentoController::class, 'subir'])->middleware('throttle:10,1')->name('documentos.subir');
+    Route::get('documentos/{documento}/archivo', [DocenteDocumentoController::class, 'archivo'])->whereNumber('documento')->name('documentos.archivo');
     Route::get('grupos', [DocenteGrupoController::class, 'index'])->name('grupos');
     Route::get('asistencia', [DocenteAsistenciaController::class, 'index'])->name('asistencia');
     Route::post('asistencia/{curso}', [DocenteAsistenciaController::class, 'store'])->whereNumber('curso')->name('asistencia.guardar');
@@ -325,6 +321,10 @@ Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->n
 // el foro de su sede (ForoService). Su perfil es ProfileController (estudiante/perfil).
 Route::middleware(['auth', 'role:estudiante', 'transaccion'])->prefix('estudiante')->name('estudiante.')->group(function () {
     Route::get('/', [EstudianteInicioController::class, 'index'])->name('dashboard');
+    // Mis documentos (02-12-2026): los que pide la matrícula, escaneados; la administración de su sede los revisa
+    Route::get('documentos', [EstudianteDocumentoController::class, 'index'])->name('documentos');
+    Route::post('documentos/{documento}', [EstudianteDocumentoController::class, 'subir'])->whereNumber('documento')->middleware('throttle:estudiante-publicar')->name('documentos.subir');
+    Route::get('documentos/{documento}/archivo', [EstudianteDocumentoController::class, 'archivo'])->whereNumber('documento')->name('documentos.archivo');
     Route::get('programa', [EstudianteProgramaController::class, 'index'])->name('programa');
 
     Route::get('aula', [EstudianteAulaController::class, 'index'])->name('aula');

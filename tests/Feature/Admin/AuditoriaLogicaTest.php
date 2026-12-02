@@ -63,6 +63,21 @@ class AuditoriaLogicaTest extends TestCase
             ->assertJsonValidationErrors(['curso_id' => 'ya terminó sus clases']);
     }
 
+    /** Auditoría 02-12-2026: había carreras viejas activas sin malla, con grupos y matrículas que nunca podrían graduarse. */
+    public function test_sin_malla_no_se_abren_grupos_ni_se_matricula(): void
+    {
+        $vieja = $this->programa(['Mañana'], 1600, 12);
+        $grupo = $this->grupo($vieja, 'Mañana', $this->docente, 'activo', '2026-11-03');   // grupo de antes de la regla
+        $this->sinMalla($vieja);
+
+        $this->actingAs($this->admin)->postJson('/admin/cursos', ['programa_id' => $vieja->id, 'jornada' => 'Mañana', 'fecha_inicio' => '2026-11-03', 'estado' => 'planificacion'])
+            ->assertJsonValidationErrors(['programa_id' => 'no tiene malla']);
+        $this->matricular($this->estudiante(), $grupo)->assertJsonValidationErrors(['curso_id' => 'no tiene malla']);
+        // Con malla, sí
+        $this->programa->unsetRelation('modulos');
+        $this->postJson('/admin/cursos', ['programa_id' => $this->programa->id, 'jornada' => 'Mañana', 'fecha_inicio' => '2026-11-03', 'estado' => 'planificacion'])->assertOk();
+    }
+
     /* ── 2. Las cuotas siguen al inicio de clases ── */
 
     public function test_correr_el_inicio_del_grupo_mueve_las_cuotas_que_debe(): void

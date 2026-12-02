@@ -24,7 +24,8 @@ use Illuminate\Validation\ValidationException;
  */
 class ForoService
 {
-    private const LETRA = ['estudiante' => 'e', 'docente' => 'd', 'admin' => 'x', 'admin_general' => 'x', 'superadmin' => 'x'];
+    // g = el Admin de ESAT (02-12-2026: antes compartía la x y el foro lo mostraba como "Administrativo")
+    private const LETRA = ['estudiante' => 'e', 'docente' => 'd', 'admin' => 'x', 'admin_general' => 'g', 'superadmin' => 'x'];
 
     public function datosSede(int $sedeId): array
     {

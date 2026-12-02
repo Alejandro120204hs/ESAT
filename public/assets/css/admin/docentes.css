@@ -437,3 +437,10 @@
 .doc-dst-muted { background: #EEF2F7; color: var(--navy-2); }
 .doc-link { background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 0.8rem; font-weight: 700; color: var(--navy-2); text-decoration: underline; cursor: pointer; }
 .doc-link:disabled { opacity: 0.5; cursor: progress; }
+
+/* Documentos subidos por el docente (02-12-2026): ver, aprobar o rechazar con motivo */
+.doc-dst-neutro { background: #EEF2F7; color: var(--navy-2); }
+.doc-docs-rechazo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.doc-docs-rechazo[hidden] { display: none; }
+.doc-docs-motivo { flex: 1 1 220px; font: inherit; font-size: 0.8rem; padding: 6px 9px; border: 1.5px solid var(--line); border-radius: 8px; color: var(--navy-3); }
+.doc-docs-motivo:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(217,123,46,.15); }

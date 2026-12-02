@@ -59,7 +59,8 @@ class HistorialGruposMatriculaTest extends TestCase
         foreach (['2026-10-05' => 'presente', '2026-10-07' => 'presente', '2026-10-12' => 'ausente', '2026-10-14' => 'presente'] as $f => $estado) {
             Asistencia::create(['curso_id' => $this->a->id, 'estudiante_id' => $this->laura->estudiante_id, 'fecha' => $f, 'estado' => $estado, 'registrado_por' => $this->docenteA->id]);
         }
-        Carbon::setTestNow('2026-10-19 12:00');
+        // Antes de la clase del lunes: ese día ya cuenta en B (el cambio después de clase, en su propia prueba)
+        Carbon::setTestNow('2026-10-19 06:00');
         app(MatriculaService::class)->cambiarGrupo($this->laura->fresh(), $this->b);
         Carbon::setTestNow('2026-10-22 12:00');
     }
@@ -76,6 +77,23 @@ class HistorialGruposMatriculaTest extends TestCase
             [$this->a->id, '2026-10-05', '2026-10-19'],
             [$this->b->id, '2026-10-19', null],
         ], $this->laura->grupos()->get()->map(fn ($g) => [$g->curso_id, $g->desde->toDateString(), $g->hasta?->toDateString()])->all());
+    }
+
+    /**
+     * Auditoría 02-12-2026 (decidido con el usuario): si el cambio se hace después de la clase de ese día, esa clase le sigue
+     * contando en el grupo viejo (fue a ella) y en el nuevo cuenta desde el día siguiente (su clase ya había pasado).
+     */
+    public function test_cambiar_de_grupo_despues_de_clase_no_le_quita_la_clase_de_ese_dia(): void
+    {
+        Carbon::setTestNow('2026-10-21 12:00');   // miércoles: los dos grupos tuvieron clase de 07:00 a 11:00
+        app(MatriculaService::class)->cambiarGrupo($this->pedro->fresh(), $this->a);
+
+        $this->assertSame([
+            [$this->b->id, '2026-10-05', '2026-10-22'],
+            [$this->a->id, '2026-10-22', null],
+        ], $this->pedro->grupos()->get()->map(fn ($g) => [$g->curso_id, $g->desde->toDateString(), $g->hasta?->toDateString()])->all());
+        $this->assertTrue(Matricula::enVentanas($this->pedro->fresh()->ventanasEn($this->b), '2026-10-21'));
+        $this->assertFalse(Matricula::enVentanas($this->pedro->fresh()->ventanasEn($this->a), '2026-10-21'));
     }
 
     public function test_el_docente_del_grupo_viejo_conserva_su_paso_y_el_nuevo_la_ve_desde_que_llego(): void

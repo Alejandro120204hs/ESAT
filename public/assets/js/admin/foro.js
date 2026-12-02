@@ -14,7 +14,7 @@
     var VISTA_KEY = 'esat.admin.foro.vista';
     var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     var CAT = { academico: 'Dudas académicas', practicas: 'Prácticas y salidas', tramites: 'Trámites y pagos', vida: 'Vida en la sede' };
-    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo' };
+    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo', g: 'Admin' };
     var MAX_TXT = 3000, MAX_ADJ = 5 * 1024 * 1024;
 
     /* ── Utilidades ───────────────────────────── */
@@ -340,7 +340,7 @@
         var cls = 'for-msg' + (i === 0 ? ' is-primero' : '') + (oculto ? ' is-oculto' : '') + (!oculto && ps.length ? ' is-reportado' : '') + (foco === m.id ? ' is-foco' : '');
         var html = '<li class="' + cls + '" id="for-msg-' + m.id + '"><span class="for-av r-' + p.rol + '" aria-hidden="true">' + esc(iniciales(p.nombre)) + '</span><div class="for-min0">' +
             '<div class="for-msg-cab"><div class="for-msg-quien"><span class="for-msg-nombre">' + esc(p.nombre) + '</span> ' + rolHtml(m.autor) +
-                (p.detalle && p.rol !== 'x' ? '<div class="for-msg-det">' + esc(p.detalle) + '</div>' : '') + '</div>' +
+                (p.detalle && p.rol !== 'x' && p.rol !== 'g' ? '<div class="for-msg-det">' + esc(p.detalle) + '</div>' : '') + '</div>' +
                 '<span class="for-msg-fecha">' + cuando(m.fecha) + '</span></div>' +
             '<p class="for-msg-texto">' + esc(m.texto) + '</p>' + (m.adjunto ? adjuntoHtml(m.adjunto) : '');
         if (oculto) {

@@ -63,6 +63,11 @@ grupo con historial de matrículas o contenido del Aula, ni un estudiante con in
 desactivan. `database/esat.sql` es un volcado de la BD local con
 datos personales, hashes y sesiones: **no subirlo a Git**.
 
+**Publicar en un hosting**: guía paso a paso en `DESPLIEGUE.md` (dominio a `public/`, `.env` de producción, correo SMTP, cron
+del planificador, ajustes de PHP, comprobaciones y respaldos); se empieza con la base vacía.
+Las 3 carreras de prueba sin malla ("Ingles B1", "Desarrollo web", "Tecnico en matematicas") se desactivaron el 02-12-2026
+(con su matrícula anulada y sus 2 grupos cerrados sin abrir).
+
 Los problemas abiertos de la revisión completa (21-10-2026) están en `HALLAZGOS.md`,
 con IDs (C1, A3, M2…) para referenciarlos en commits y PR.
 
@@ -85,7 +90,8 @@ siguen diciendo "programa" (término oficial de la formación técnica laboral):
 "Módulo" es solo de la malla (no usarlo para la escuela). La pantalla del catálogo se llama **"Escuelas y carreras"** (menú del Admin y de
 la secretaría): pestaña **Escuelas primero** (se crean antes que sus carreras) y luego Carreras; abre en Escuelas y, tras
 guardar, vuelve a la pestaña en la que estaba (`sessionStorage`). Lo registrado antes en la auditoría queda con "programa".
-**El rol `admin_general` es el Admin de toda ESAT** (en pantalla "Admin"; una sola cuenta, sin sede). El
+**El rol `admin_general` es el Admin de toda ESAT** (en pantalla "Admin"; sin sede; normalmente una cuenta, pero el Superadmin
+puede crear otra si cambia la persona, y siempre queda al menos una activa). El
 **Superadmin es el creador del sistema** (el desarrollador). Decidido con el usuario: el Admin ve todo ESAT
 consolidado con filtro por sede, **también actúa** en las sedes ("Entrar a la sede": las mismas pantallas de la
 secretaría con una franja de la sede elegida, sin duplicarlas; todo a su nombre en la auditoría), y **lo del
@@ -108,18 +114,11 @@ contraseña en los formularios de alta, se genera sola.
 
 ## Límite de responsabilidad: Superadmin vs. Admin
 
-- **Superadmin** = dueño del sistema. Solo le importa: estructura (sedes),
-  cuentas de administrador, plata (recaudo/cartera), supervisión
-  (estudiantes en modo consulta, auditoría). **No** gestiona escuelas,
-  programas, asignación de programas a sede, ni periodos académicos — eso
-  es trabajo del **Admin** de cada sede.
-- Escuelas y Programas del Admin se **reconstruyeron** en
-  `admin/programas/index.blade.php` (+ `programas.css/js`, `escuelas.css/js`), con
-  backend real. La asignación a sede es implícita al crear el programa
-  (`ProgramaController`). Asignaciones y Periodos académicos no existen en el Admin.
-  El bloque `{{-- RESERVADO PARA EL PANEL ADMIN --}}` de
-  `superadmin/sedes-programas.blade.php` (y su JS/CSS asociado) quedó como código
-  muerto: no moverlo ni descomentarlo.
+- **Superadmin** = el creador del sistema (el desarrollador; decidido con el usuario el 02-12-2026). No maneja ESAT: solo
+  crea y rescata la **cuenta del Admin** y revisa que el sistema esté sano (**Estado del sistema**). Todo lo de ESAT (sedes,
+  administrativos, catálogo, personas, finanzas, auditoría, configuración) es del **Admin** (panel general).
+- Escuelas y Programas: el catálogo lo maneja el Admin (`general/programas`); cada sede elige cuáles ofrece
+  (`admin/programas`). Asignaciones y Periodos académicos no existen.
 
 ## Flujo de trabajo esperado
 
@@ -165,8 +164,7 @@ del sitio público y no se usa en los paneles (los avisos `design-system-*` del 
 Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
 - `layout.css` / `layout.js`: solo lo compartido por todas las páginas del
   panel (sidebar, topbar, dropdown de usuario, animaciones base).
-- `dashboard.css/js`, `sedes-programas.css/js`, `administradores.css/js`,
-  `estudiantes.css/js`, `auditoria.css/js`: cada uno su propio archivo,
+- `dashboard.css/js`, `administradores.css/js`, `estudiantes.css/js`…: cada uno su propio archivo,
   cargado vía `@push('styles')`/`@push('scripts')` desde su vista. Esto
   significa que hay bastante CSS/JS duplicado entre archivos (tablas,
   modales, botones) — es intencional, no "arreglar" unificándolo.
@@ -175,7 +173,7 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
 ## Estructura del backend (MVC)
 
 - **Controladores por rol y por panel**: `app/Http/Controllers/{Rol}/{Panel}/`
-  (ej. `Superadmin/Sedes/SedeController`, `Admin/Programas/ProgramaController`).
+  (ej. `Superadmin/Sistema/SistemaController`, `Admin/Programas/ProgramaController`).
   Validación en Form Requests con la misma estructura:
   `app/Http/Requests/{Rol}/{Panel}/`, mensajes en español.
 - **Modelos por dominio** (no por rol, porque varios roles comparten las
@@ -221,7 +219,7 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   desde/hasta: quien lo dictó lo sigue viendo como solo consulta en su panel, 01-12-2026); horario semanal en `curso_sesiones`. Las reglas de horario
   (tope de horas del programa, cruces de docente) viven en
   `App\Services\Academico\HorarioService` para que Grupos y Horarios usen las mismas.
-- Backend real hecho: Superadmin (Sedes, Administradores), Admin
+- Backend real hecho: Superadmin (Estado del sistema, Admin de ESAT), Admin
   (Programas y Escuelas, Docentes, Grupos, Horarios, Estudiantes, Matrículas, Asistencia, Calificaciones, Pagos, Contabilidad, Comunicados, Foro, Reportes, Inicio),
   Docente (Inicio, Mis grupos, Asistencia, Notas, Aula virtual) y Estudiante (todas sus pantallas).
   La pestaña Documentos de Programas (que era maqueta) se quitó el 26-11-2026: se construye cuando ESAT diga qué pide de
@@ -232,6 +230,21 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   (`DocenteDocumento::de`). `PATCH admin/docentes/{docente}/documentos` (`DocumentoRequest`, auditoría). Faltar uno **solo
   avisa** (etiqueta en la tabla, número en la pestaña, pendiente en el Inicio de la administración): no bloquea asignarle
   grupos. Pruebas en `tests/Feature/Admin/DocumentosDocenteTest.php`.
+- **Documentos escaneados** (decidido con el usuario el 02-12-2026; migración `2026_12_03_000001`, columnas `archivo_*`,
+  `subido_en`, `revisado_en`, `revisado_por`, `motivo_rechazo` en `estudiante_documentos` y `docente_documentos`, más
+  `fecha_documento` en la del docente; `Academico/DocumentosService`): el **estudiante** (Estudiante › Mis documentos,
+  `estudiante/documentos`) y el **docente** (Docente › Mis documentos, `docente/documentos`; los antecedentes piden la fecha
+  del documento) los suben desde su panel, PDF, JPG o PNG de hasta 5 MB (disco privado `documentos/{estudiantes|docentes}/{id}`;
+  el viejo se borra al confirmar). Quedan **en revisión** hasta que la administración de la sede (el Admin, con "Entrar a la
+  sede") los **aprueba** o los **rechaza con motivo** (`PATCH admin/estudiantes/{e}/documentos/{d}/revision`,
+  `admin/docentes/{d}/documentos/{documento}/revision`, `RevisionRequest`; ver el archivo con `.../archivo`); quien lo subió
+  ve el motivo y manda otro. **Subir un archivo nuevo borra la revisión anterior** (`revisado_en = null`): en revisión =
+  archivo y sin `revisado_en` (`EstudianteDocumento::porRevisar`, `estado()`; `DocenteDocumento::de` suma `en_revision`,
+  `rechazado` y `porRevisar`). Se siguen recibiendo **en papel** (sin archivo); marcar recibido con un archivo esperando lo da
+  por revisado (`cerrarRevision`). `entregado_en` sigue siendo "aprobado/recibido": la matrícula exige los 3 aprobados. Uno
+  aprobado (o del docente recibido y vigente) no se cambia desde el panel. En la ficha de Estudiantes van en la pestaña
+  General; el Inicio de la administración avisa "N documentos por revisar"; el Inicio del estudiante los pide (y si no tiene
+  matrícula, le dice que le faltan para matricularse). Pruebas en `tests/Feature/Admin/DocumentosEscaneadosTest.php`.
 - **Estudiantes ≠ Matrículas.** Estudiantes (`Admin/Estudiantes/EstudianteController` +
   `EstudianteService`) solo registra/edita a la **persona**: cuenta (rol estudiante,
   **correo obligatorio** = usuario, clave = documento), **contacto de emergencia** (decidido con el usuario el
@@ -240,8 +253,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   paso 3 del asistente, `Admin/Estudiantes/ValidaContacto`, `EstudianteService::guardarContacto`; no tiene cuenta ni panel;
   **sin él no se matricula**, `MatriculaRequest`; los WhatsApp de cobros y comunicados de un **menor** van a su contacto),
   lista de documentos
-  (`estudiante_documentos`, del estudiante, `EstudianteDocumento::REQUERIDOS`) y restablecer
-  clave. **No matricula.** Matrículas = programa + grupo (`curso_estudiante`),
+  (`estudiante_documentos`, del estudiante, `EstudianteDocumento::REQUERIDOS`; ver **Documentos escaneados** abajo) y
+  restablecer clave. **No matricula.** Matrículas = programa + grupo (`curso_estudiante`),
   cambio de grupo, estado de la matrícula (activo/aplazado/retirado/graduado con fecha y
   motivo) y pagos. **Sin todos los documentos requeridos entregados no se matricula**
   (`EstudianteDocumento::pendientesDe`, en frontend y en `MatriculaRequest`). En la ficha del estudiante la matrícula es solo consulta.
@@ -298,7 +311,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     que se cambia) y el resto queda en `pagos.retenido` (ESAT se lo queda: no se devuelve ni se traslada). El cambio de
     programa no retiene nada.
   - **Graduar** exige grupo terminado, todos los módulos aprobados, plan elegido con todas sus cuotas pagadas y paz y salvo.
-    Un programa **sin malla** no gradúa a nadie (`EstadoRequest`; Matrículas lo avisa con `sin_malla`).
+    Un programa **sin malla** no gradúa a nadie (`EstadoRequest`; Matrículas lo avisa con `sin_malla`), y desde la auditoría
+  del 02-12-2026 tampoco abre grupos (`GrupoRequest`) ni matricula (`MatriculaRequest`): Grupos y Matrículas no lo ofrecen
+  (`malla` en sus datos). Había 3 carreras de octubre activas sin módulos. En pruebas, `programa()` de `DatosAcademicos`
+  trae un módulo de relleno que se quita solo al crear la malla propia; `sinMalla()` lo quita.
     Los pagos de una matrícula graduada no se anulan.
   - Un cambio de estado no puede tener fecha anterior a la matrícula ni al último cambio de estado.
   - El consecutivo de recibos vive en `configuraciones` (`ultimo_recibo_AAAA`) y nunca retrocede:
@@ -336,7 +352,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   `Academico/Calificacion`, tabla `calificaciones`): nota **por módulo** de la malla (`programa_modulos`) y **por
   matrícula** (sigue a la matrícula si cambia de grupo), escala 1.0–5.0, aprueba 3.0 (`Calificacion::APRUEBA`); la
   pone el **docente** (`registrado_por`), el Admin **solo consulta**. Una sola **habilitación** por módulo perdido
-  (`Calificacion::estado()`: aprobado · habilito · por_habilitar · reprobado · repite · repitio). **Repetir un módulo
+  (`Calificacion::estado()`: aprobado · habilito · por_habilitar · reprobado · repite · repitio). **Nota parcial** (decidido con
+  el usuario el 02-12-2026): mientras el módulo no termina (y el grupo no está finalizado) la nota se muestra como `parcial`,
+  ni aprobada ni perdida, porque todavía cambia con el Aula y con lo que corrija el docente (`Calificacion::estadoEn`; lo usan
+  Calificaciones, el panel del estudiante, `docente/datos.js` y `notas.js`, y Reportes con la sigla P). **Repetir un módulo
   perdido** (decidido con el usuario el 01-12-2026; tabla `repeticiones`, modelo `Academico/Repeticion`): quien pierde
   también la habilitación lo repite **en otro grupo** de la misma carrera y sede que todavía no empiece ese módulo y en el
   que nunca estuvo (`CalificacionService::gruposParaRepetir`), **sin costo**. Lo asigna la administración de la sede en
@@ -393,7 +412,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   solo marca los lotes del Admin) y el admin solo los ve y los **archiva** (con motivo); el borrador de un docente no le sale a
   nadie más (ni a la secretaría ni al Admin) y la secretaría no lo elimina. Estados borrador / programado / publicado / archivado; un programado
   sale solo cuando llega `publicado_en` (`estadoActual()`, sin tareas). Los destinatarios se calculan al leer (estudiantes
-  con matrícula vigente y cuenta activa, docentes activos, o los estudiantes del grupo; ya no hay destino "acudientes"). `ComunicadoRequest`:
+  con matrícula vigente y cuenta activa, docentes activos, o los estudiantes del grupo; ya no hay destino "acudientes"). **A un
+  estudiante solo le llega lo publicado desde el día de su matrícula** (auditoría 02-12-2026, `ComunicadoService::desde`): no lo
+  ve ni cuenta en "quién lo leyó" de un comunicado anterior (administración con `desde` de `personas()`, docente en
+  `estudiantesPorGrupo`, Admin en `ComunicacionService::destinatarios`). `ComunicadoRequest`:
   un borrador solo pide destinatarios y título; programar exige fecha y hora futuras; un publicado no cambia de
   destinatarios ni vuelve a borrador; los de docentes y los archivados no se editan. Adjunto PDF/JPG/PNG ≤ 5 MB en el disco
   privado (`storage/app/private/comunicados/{sede}`), se descarga por `admin.comunicados.adjunto` solo desde la misma sede;
@@ -410,7 +432,7 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   reportes** (uno por persona y mensaje; pendiente → atendido al ocultar / descartado): el admin abre temas (`TemaRequest`),
   responde (`RespuestaRequest`: no en temas cerrados ni ocultos), fija y cierra/reabre (`EstadoTemaRequest`), oculta con
   motivo (`OcultarMensajeRequest`), restaura y descarta reportes; todo en la auditoría. En `foro.js` cada persona va con una
-  clave `e|d|a|x` + id (`ForoService::personas`). En la BD (sede 7): 16 temas, 43 mensajes, 6 reportes y 4 adjuntos reales;
+  clave `e|d|x|g` + id (`ForoService::personas`; `g` = el Admin de ESAT, que sale como "Admin" y no como "Administrativo", 02-12-2026). En la BD (sede 7): 16 temas, 43 mensajes, 6 reportes y 4 adjuntos reales;
   cada persona es de la sede, activa, el estudiante con matrícula vigente y sin derecho vencido, y su `ultimo_acceso` es
   posterior a lo que escribió. Los paneles Estudiante y Docente leen, publican y reportan (`ForoService::panel`). Pruebas en
   `tests/Feature/Admin/ForoTest.php`.
@@ -471,6 +493,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     con una extensión de las aceptadas. Al agregar una subida, usarlo; si acepta otra extensión, agregarla a
     `Archivos::EXTENSIONES`;
   - "¿Olvidaste tu contraseña?" responde siempre lo mismo (tampoco "espera un momento") y tiene `throttle:6,1`;
+    su correo sale en español con las traducciones de `lang/es.json` (02-12-2026: antes salía en inglés y firmado "Laravel";
+    la firma es `APP_NAME`, que en producción es "ESAT");
   - `PATCH /profile` y `PUT /password` tienen `throttle:10,1`;
   - sin CSP todavía: los paneles pasan sus datos en `<script>` en línea y haría falta un nonce.
 - **Login** (`LoginRequest`): una cuenta con `activo=0` no puede ingresar, y cada ingreso
@@ -501,6 +525,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   que corre su inicio, no empieza antes de hoy (antes se podía mover al pasado un grupo con estudiantes y el derecho quedaba
   descuadrado). Un grupo **finalizado no se edita** (ni su docente: es historia); primero se reabre con el botón de su ficha.
   Un grupo **activo que ya empezó no vuelve a planificación** (decidido con el usuario el 27-11-2026); si todavía no empieza, sí.
+  Uno **en planificación que no se va a abrir** se cierra con "Cerrar sin abrir" en su ficha (`PATCH cursos/{curso}/estado` con
+  `cerrar`, queda finalizado; no con estudiantes vigentes; auditoría 02-12-2026: antes quedaba para siempre en planificación).
   Departamento y ciudad de estudiantes y docentes se revisan también en el servidor con `CiudadDeColombia` en las Form
   Requests de la secretaría (el panel general las hereda). Pruebas en `HistorialGruposTest`, `EstudiantesTest` y `AuditoriaLogicaTest`.
 - **Nacido en otro país** (decidido con el usuario el 27-11-2026, migración `2026_11_27_000001`): `users.pais_nacimiento` (null =
@@ -509,7 +535,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   secretaría y del Admin general preguntan "¿Dónde nació?" solo con esos documentos.
 - **Historial de grupos de la matrícula** (decidido con el usuario el 27-11-2026, tabla `matricula_grupos`, modelo
   `Academico/MatriculaGrupo`): cada paso por un grupo con `desde` (incluido) y `hasta` (sin incluir). Lo abren y cierran
-  `MatriculaService` al matricular, cambiar de grupo (el viejo hasta hoy, el nuevo desde hoy), aplazar, retirar, graduar,
+  `MatriculaService` al matricular, cambiar de grupo (el viejo hasta hoy, el nuevo desde hoy; si la clase de hoy de un grupo
+  ya empezó al hacer el cambio, ese día cuenta en el viejo y el nuevo cuenta desde mañana, 02-12-2026), aplazar, retirar, graduar,
   anular, reintegrar (en el mismo grupo o en otro: desde el reintegro) y cambiar de carrera; `asegurarHistorial` crea el
   paso de una matrícula anterior a la tabla (las de la BD se llenaron con SQL). **La regla única** de en qué fechas cuenta un
   estudiante en un grupo es `Matricula::ventanasEn($curso)` (+ `Matricula::enVentanas`): la usan la lista de cada clase y
@@ -569,8 +596,7 @@ y lo que las protege desde Grupos/Docentes/Programas) están en
 agregar una regla nueva, agregar su prueba. `UserFactory` usa nombres/apellidos
 (no hay columna `name`). Las demás reglas del Admin están en
 `tests/Feature/Admin/{Matriculas,Pagos,Contabilidad,Comunicados,Foro,Reportes,Inicio,Estudiantes,Asistencia,Calificaciones}Test.php`
-(datos de apoyo en `DatosAcademicos.php`). Superadmin: `tests/Feature/Superadmin/AdministradoresTest.php`
-(Sedes todavía sin pruebas). Sesión y cuentas desactivadas: `tests/Feature/Auth/CuentaHabilitadaTest.php`.
+(datos de apoyo en `DatosAcademicos.php`). Superadmin: `tests/Feature/Superadmin/{AdministradoresTest,SistemaTest}.php`. Sesión y cuentas desactivadas: `tests/Feature/Auth/CuentaHabilitadaTest.php`.
 Dos envíos a la vez, transacción por petición y choques de índice único: `tests/Feature/Admin/ConcurrenciaTest.php`.
 Dinero adelantado al aplazar, retirar o cambiar de programa (A4, A5, A6, A9): `tests/Feature/Admin/DineroAdelantadoTest.php`.
 Caja, recibos de anuladas, doble devolución, plan por periodo, total de cuotas, borrado restringido, consecutivo y
@@ -595,7 +621,7 @@ Sitio público (una página por programa y escuela, rutas de siempre, cierre del
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 441 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 460 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -641,9 +667,7 @@ de Colombia vendido en `public/assets/data/co-departamentos-ciudades.json`
 (32 departamentos, cientos de municipios reales). Las copias del Admin abren
 hacia arriba solo si abajo no cabe y arriba hay más espacio (`haciaArriba`).
 Con departamento/ciudad está en `admin/estudiantes.js`,
-`admin/docentes.js` y en los dos del Superadmin (`sedes-programas.js`,
-`administradores.js`). **Copiar desde uno del Admin**: los del Superadmin todavía
-no tienen `alScroll` (HALLAZGOS M3). Copiar el patrón (`initCombobox` +
+`admin/docentes.js` y en el del Superadmin (`administradores.js`). **Copiar desde uno del Admin**. Copiar el patrón (`initCombobox` +
 `poblarCiudades*` + `alScroll`), no reinventarlo.
 
 ## Patrón de fila clicable
@@ -654,49 +678,39 @@ el ícono. Cuidado: si una fila tiene además un control propio (como el
 interruptor activo/inactivo), ese control debe llamar
 `e.stopPropagation()` para no disparar también el click de la fila.
 
-## Estado actual del panel Superadmin
+## Panel Superadmin (el creador del sistema, 02-12-2026)
 
-Sedes y Admin de ESAT tienen backend real (`SedeController`,
-`AdministradorController`, `fetch` con CSRF). Sedes todavía sin Form Request ni
-auditoría (HALLAZGOS M9). Inicio, Estudiantes, Auditoría y Configuración siguen
-siendo maqueta con datos fijos en el Blade (rutas closure en `routes/web.php`),
-aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarlas.
+Decidido con el usuario: el Superadmin es quien creó el sistema y solo tiene lo técnico. Menú: **Estado del sistema** (su
+inicio), **Admin de ESAT** y Mi perfil. Las maquetas de antes (Inicio con datos fijos, Sedes, Estudiantes, Auditoría y
+Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/superadmin/sedes`, `/estudiantes`, `/auditoria` y
+`/configuracion` ya no existen; quedan en el historial de Git).
 
-
-- **Inicio** (`dashboard.blade.php`): recaudo del mes + gráfica con tooltip
-  al pasar el cursor, estado de cartera, alertas paginadas (4 por página),
-  actividad reciente, franja de sedes/escuelas/programas/administradores.
-- **Sedes** (`sedes-programas.blade.php`, ruta `/superadmin/sedes`): crear y
-  editar sedes, sin eliminar ni desactivar (nombre, departamento, ciudad, dirección) con buscador +
-  paginación + modal crear/editar. Las 4 sedes reales: Bogotá, Sasaima,
-  Guaduas, La Dorada.
+- **Estado del sistema** (`superadmin/dashboard.blade.php` + `dashboard.css/js`, `Superadmin/Sistema/SistemaController`,
+  `Sistema/EstadoSistemaService`): cada bloque con su estado (bien · revisar · falta, colores de `DESIGN-PANELES.md`):
+  - **Correo**: configurado o no (`MAIL_MAILER=log` = no llega a nadie) y "Enviar correo de prueba" a la cuenta del
+    Superadmin (`POST superadmin/sistema/correo-prueba`, `throttle:5,1`, auditoría);
+  - **Tarea diaria**: cuándo corrió `pagos:vencer` (lo guarda en `configuraciones.sistema_ultima_tarea_pagos`); falta si nunca,
+    revisar si hace más de 26 h;
+  - **Errores recientes**: los últimos 10 de nivel ERROR o peor de `storage/logs` (los 3 registros más nuevos, el final de
+    cada uno), y cuántos en la semana;
+  - **Espacio**: base de datos, archivos subidos (`storage/app/private`) y libre en el disco;
+  - **Configuración**: entorno, depuración apagada, HTTPS, archivos de 10 MB, PHP, Laravel y zona horaria (lo de
+    `DESPLIEGUE.md`);
+  - **Modo mantenimiento** (`POST superadmin/sistema/mantenimiento`, auditoría): `php artisan down` con un pase secreto que el
+    Superadmin toma en el mismo paso (cookie `laravel_maintenance`); sin `--render`, así la página 503 se arma con la sesión de
+    cada visitante (con `--render` les mostraba el botón a `/superadmin`). Apagarlo es `up`.
 - **Admin de ESAT** (`administradores.blade.php`, ruta `/superadmin/administradores`; decidido con el usuario el
-  24-11-2026): el Superadmin crea y maneja **la cuenta del Admin** (rol `admin_general`, **una sola**, sin sede); las
-  secretarías las crea el Admin desde su panel. Tarjeta del Admin (documento, correo, celular, último ingreso) con
-  Editar, Restablecer clave (también desbloquea) y Activar/Desactivar con confirmación; sin Admin, el botón para crearlo
-  (`store` responde 422 si ya hay uno). Asistente de 3 pasos (Datos personales → Identificación y contacto →
+  24-11-2026): el Superadmin crea y maneja **las cuentas del Admin** (rol `admin_general`, sin sede; **puede haber varias**
+  desde el 02-12-2026, lo pidió el usuario: si cambia la persona encargada se crea la nueva y se desactiva la vieja); las
+  secretarías las crea el Admin desde su panel. Una tarjeta por Admin (activos primero: documento, correo, celular, último
+  ingreso) con Editar, Restablecer clave (también desbloquea) y Activar/Desactivar con confirmación, y "Crear otro Admin".
+  **El último Admin activo no se desactiva** (`toggleActivo` responde 422): ESAT nunca se queda sin quien la maneje. Asistente de 3 pasos (Datos personales → Identificación y contacto →
   Confirmación), edad en vivo, mayor de edad, celular `^3\d{9}$`, pasaporte con letras. `Requests/Superadmin/
   Administradores/AdminRequest` + auditoría; las rutas solo tocan cuentas `admin_general` (`asegurarAdmin`, 404 para
-  cualquier otra). La alerta "La Dorada sin admin" del Inicio sigue siendo fija.
-- **Estudiantes** (`estudiantes.blade.php`): **solo consulta**, sin
-  crear/editar. Resumen (total/al día/pendiente/vencido) + tabla con
-  filtros (sede/programa/estado de pago) + detalle de historial de pagos
-  por estudiante. 24 estudiantes de ejemplo.
-- **Auditoría** (`auditoria.blade.php`): **solo consulta**. Log de
-  acciones de administradores (crear/editar/eliminar/activar/desactivar)
-  con filtros (administrador/tipo/periodo) + detalle por evento. 24
-  eventos de ejemplo.
-- **Configuración** (`configuracion.blade.php`): maqueta de frontend con 3
-  pestañas (Institución, Seguridad, Accesos bloqueados) y un toast al guardar.
-  Ojo: trae datos de contacto ficticios (marcados en el comentario) aunque los
-  reales existen, y no tiene el campo de **cuota del sistema**, que Programas del
-  Admin dice que se configura aquí (HALLAZGOS B16).
-- Layout compartido (`superadmin/layout.blade.php` +
-  `superadmin/partials/{sidebar,topbar}.blade.php`): sidebar con el logo
-  real de ESAT (ícono + wordmark, `logo-negativo.png`) fijo (no se mueve
-  al hacer scroll — solo `.app-content` scrollea), topbar con dropdown de
-  usuario (perfil real conectado a `route('profile.edit')` + cerrar
-  sesión).
+  cualquier otra).
+- Layout (`superadmin/layout.blade.php` + `partials/{sidebar,topbar}`): sidebar fijo con el logo real, topbar con el menú de
+  usuario (perfil y cerrar sesión).
+- Pruebas: `tests/Feature/Superadmin/{AdministradoresTest,SistemaTest}.php`.
 
 ## Panel Admin general (backend real)
 
@@ -761,8 +775,8 @@ aunque `auditorias`, `pagos` y `recaudos` ya tienen datos reales para conectarla
   **Pestañas en sedes distintas**: el layout de la secretaría (solo para el Admin) envuelve `fetch` y manda la sede con la
   que se abrió la pestaña en `X-Sede-Trabajo`; si en otra pestaña ya entró a otra sede, `EnsureSedeDeTrabajo` responde 409
   ("Recarga la página…") en vez de guardar en la sede equivocada.
-- El Superadmin ya no crea secretarías: crea la cuenta del Admin (Superadmin › Admin de ESAT). Todavía conserva Sedes y
-  sus maquetas (Inicio, Estudiantes, Auditoría, Configuración): quitarle lo que pasó al Admin queda pendiente.
+- El Superadmin ya no crea secretarías: crea la cuenta del Admin (Superadmin › Admin de ESAT). Desde el 02-12-2026 solo
+  tiene eso y el Estado del sistema (ver "Panel Superadmin").
 - **Datos (backend real, 2026-11-10)**: cada controlador pasa lo de su pantalla con `window.GEN_DATOS = @json($datos)`
   (la forma que leen los JS; ya no hay datos de ejemplo). Servicios en `app/Services/General/`: `EstructuraService` (sedes
   con sus cifras de hoy y del cierre del mes anterior —activos, grupos, cupos, ingresos de 6 meses, mora con
@@ -944,7 +958,7 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
   `Estudiante/{Inicio,Programa,Aula,Pagos,Comunicados,Foro}/` (Form Requests en `Requests/Estudiante/{Panel}/`), y
   `User::panelUrl()` → `estudiante.dashboard`. Layout, menú y barra copiados del Docente (`estudiante/layout.blade.php` +
   `partials/{sidebar,topbar}`, `layout.css`/`layout.js`); menú: Principal (Inicio), Mi formación (Mi programa, Aula
-  virtual), Matrícula (Mis pagos) y Comunicación (Comunicados, Foro).
+  virtual), Matrícula (Mis pagos, Mis documentos) y Comunicación (Comunicados, Foro).
 - **Datos** (`Academico/PanelEstudianteService::datos()`): la matrícula que se muestra es la de
   `EstudianteService::matriculaVigente` (sin matrícula, cada pantalla dice que no hay nada todavía); módulos con las fechas
   de `fechasModulos` y el estado de `Calificacion::estado()` (o `no_cursado`, `sin_nota`, `en_curso`, `por_iniciar`); clases
@@ -1017,9 +1031,7 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
 
 ## Pendiente
 
-- Superadmin: conectar Inicio, Estudiantes, Auditoría y Configuración a la BD
-  (al hacerlo, cambiar los `{!! !!}` de las maquetas por salida escapada).
-  Agregar Form Request y auditoría a Sedes.
+- Publicar en un hosting (`DESPLIEGUE.md`): falta el hosting, el dominio y la cuenta de correo.
 - Aula virtual: las notas del Aula no entran a ningún reporte de la Secretaría (el otro intento por estudiante ya existe,
   01-12-2026; el peso del Aula en la nota también).
 - Errores y riesgos abiertos, por prioridad: ver `HALLAZGOS.md`.

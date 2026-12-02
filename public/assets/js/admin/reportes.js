@@ -94,11 +94,12 @@
     function enGrupoAl(m, gid, d) { return pasos(m).some(function (p) { return p.grupo_id === gid && p.desde <= d && (!p.hasta || d < p.hasta); }); }
     function pasoPorGrupo(m, gid, ini, fin) { return pasos(m).some(function (p) { return p.grupo_id === gid && p.desde <= fin && (!p.hasta || ini < p.hasta); }); }
     /* Nota de un módulo a la fecha (solo lo que ya se había puesto) y su estado */
-    function notaAl(matId, modId, d) {
+    // fin = último día del módulo: antes de que termine la nota es parcial (Calificacion::estadoEn, 02-12-2026)
+    function notaAl(matId, modId, d, fin) {
         var k = D.notas.find(function (n) { return n.matricula_id === matId && n.modulo_id === modId; });
         if (!k || k.fecha > d) return null;
         var h = k.hab !== null && k.fecha_hab && k.fecha_hab <= d ? k.hab : null;
-        var estado = k.nota >= 3 ? 'aprobado' : (h === null ? 'por_habilitar' : (h >= 3 ? 'habilito' : 'reprobado'));
+        var estado = h === null && fin && d <= fin ? 'parcial' : (k.nota >= 3 ? 'aprobado' : (h === null ? 'por_habilitar' : (h >= 3 ? 'habilito' : 'reprobado')));
         // Perdió la habilitación: la repetición asignada hasta esa fecha (la última) y su nota si ya la tenía
         var r = null;
         var reps = estado === 'reprobado' ? (k.reps || []).filter(function (x) { return x.desde <= d; }) : [];
@@ -197,7 +198,7 @@
     }
     function aprobadosAl(m, d) {
         var g = grupoPorId[m.grupo_id]; if (!g) return null;
-        var n = g.modulos.filter(function (mod) { var k = notaAl(m.id, mod.id, d); return k && (k.estado === 'aprobado' || k.estado === 'habilito'); }).length;
+        var n = g.modulos.filter(function (mod) { var k = notaAl(m.id, mod.id, d, mod.fin); return k && (k.estado === 'aprobado' || k.estado === 'habilito'); }).length;
         return n + ' de ' + g.modulos.length;
     }
 
@@ -334,10 +335,10 @@
             var g = grupoPorId[f.grupo], d = corte(), mods = g.modulos;
             var lista = D.matriculas.filter(function (m) { return m.fecha <= d && pasoPorGrupo(m, g.id, desde(), d) && (vigenteAl(m, d) || (m.estado_fecha && m.estado_fecha >= desde())); }).sort(porNombre);
             var doc = base('planilla', subGrupo(g) + ' · Docente: ' + (g.docente || 'sin asignar'));
-            var SIT = { aprobado: 'A', habilito: 'H', por_habilitar: 'PH', reprobado: 'R', repite: 'ER', repitio: 'AR' };
+            var SIT = { parcial: 'P', aprobado: 'A', habilito: 'H', por_habilitar: 'PH', reprobado: 'R', repite: 'ER', repitio: 'AR' };
             var aprobo = function (k) { return k.estado === 'aprobado' || k.estado === 'habilito' || k.estado === 'repitio'; };
             var estMod = mods.map(function (m) { return estadoModulo(m, d); });
-            var filas = lista.map(function (m) { return { m: m, ns: mods.map(function (mod) { return notaAl(m.id, mod.id, d); }) }; });
+            var filas = lista.map(function (m) { return { m: m, ns: mods.map(function (mod) { return notaAl(m.id, mod.id, d, mod.fin); }) }; });
             var porMod = mods.map(function (mod, j) {
                 var con = filas.map(function (x) { return x.ns[j]; }).filter(Boolean);
                 var aprob = con.filter(aprobo).length;
@@ -370,7 +371,7 @@
                 filas: mods.map(function (m, j) {
                     return ['M' + (j + 1), m.nombre, m.horas, m.ini ? corta(m.ini) + ' – ' + corta(m.fin) : '—', { terminado: 'Terminado', en_curso: 'En curso', por_iniciar: 'Por iniciar', sin_fechas: 'Sin horario' }[estMod[j]]];
                 }) });
-            doc.notas.push('Escala de 1.0 a 5.0; se aprueba con 3.0. "2.5 / 2.4 / 3.6" = nota, habilitación y repetición. A aprobado · H aprobó con habilitación · PH por habilitar · R reprobado · ER en repetición (en otro grupo) · AR aprobó al repetir · n/c el módulo terminó antes de su matrícula. Solo se cuentan las notas puestas hasta el cierre del mes.');
+            doc.notas.push('Escala de 1.0 a 5.0; se aprueba con 3.0. "2.5 / 2.4 / 3.6" = nota, habilitación y repetición. A aprobado · H aprobó con habilitación · PH por habilitar · R reprobado · ER en repetición (en otro grupo) · AR aprobó al repetir · P nota parcial (el módulo no había terminado) · n/c el módulo terminó antes de su matrícula. Solo se cuentan las notas puestas hasta el cierre del mes.');
             doc.firmas = [['Docente', g.docente || '________________'], ['Coordinación académica', 'Sede ' + D.sede.nombre]];
             return doc;
         },
@@ -425,7 +426,7 @@
             var d = corte(), mora = moraAl(d);
             var lista = D.matriculas.filter(function (m) { return vigenteAl(m, d) && enPrograma(m, f); }).map(function (m) {
                 var a = asistenciaAl(m, d), g = grupoPorId[m.grupo_id];
-                var ns = g ? g.modulos.map(function (mod) { return notaAl(m.id, mod.id, d); }).filter(Boolean) : [];
+                var ns = g ? g.modulos.map(function (mod) { return notaAl(m.id, mod.id, d, mod.fin); }).filter(Boolean) : [];
                 var ph = ns.filter(function (k) { return k.estado === 'por_habilitar'; }).length, rep = ns.filter(function (k) { return k.estado === 'reprobado'; }).length;
                 var mo = mora[m.id];
                 var al = { asis: !!(a && a.pct !== null && a.pct < 80), notas: ph + rep > 0, mora: !!(mo && mo.dias > 30) };

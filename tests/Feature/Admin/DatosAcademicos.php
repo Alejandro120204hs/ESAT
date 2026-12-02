@@ -16,6 +16,9 @@ use Illuminate\Support\Carbon;
  */
 trait DatosAcademicos
 {
+    /** Nombre del módulo de relleno de las carreras de prueba (ver programa()). */
+    private const RELLENO = 'Módulo de relleno';
+
     protected Sede $sede;
     protected User $admin;
     protected Escuela $escuela;
@@ -71,8 +74,24 @@ trait DatosAcademicos
             'estado'            => 'activo',
         ]);
         $programa->sedes()->attach($this->sede->id);
+        // Sin malla no se abren grupos ni se matricula (auditoría 02-12-2026): un módulo de relleno con todas las horas, que
+        // se quita solo en cuanto la prueba le pone su propia malla
+        \App\Models\Academico\ProgramaModulo::creating(function ($m) {
+            if ($m->nombre !== self::RELLENO) {
+                \App\Models\Academico\ProgramaModulo::where('programa_id', $m->programa_id)->where('nombre', self::RELLENO)->delete();
+            }
+        });
+        $programa->modulos()->create(['nombre' => self::RELLENO, 'horas' => $horas, 'orden' => 1]);
+        $programa->unsetRelation('modulos');
 
         return $programa;
+    }
+
+    /** Quita la malla de relleno, para las pruebas que no dependen de los módulos (sin horario, sin malla). */
+    protected function sinMalla(Programa $programa): void
+    {
+        $programa->modulos()->delete();
+        $programa->unsetRelation('modulos');
     }
 
     protected function docente(string $estado = 'activo', ?Sede $sede = null): User

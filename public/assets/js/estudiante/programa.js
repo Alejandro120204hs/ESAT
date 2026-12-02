@@ -67,6 +67,7 @@
         repitio:       ['app-status-active', 'Aprobado al repetirlo'],
         sin_nota:      ['app-status-muted', 'Sin nota todavía'],
         en_curso:      ['mpr-chip-curso', 'En curso'],
+        parcial:       ['mpr-chip-curso', 'Nota parcial'],
         por_iniciar:   ['app-status-muted', 'Por iniciar'],
         no_cursado:    ['app-status-muted', 'No lo cursaste aquí']
     };
@@ -93,7 +94,7 @@
     function pintarMalla() {
         $('mpr-malla').innerHTML = D.modulos.map(function (m) {
             var e = m.estadoNota, tag = ESTADO[e] || ESTADO.sin_nota;
-            var clase = e === 'aprobado' || e === 'habilito' || e === 'repitio' ? 'is-bien' : (e === 'por_habilitar' || e === 'reprobado' ? 'is-mal' : (e === 'en_curso' || e === 'repite' ? 'is-actual' : (e === 'por_iniciar' ? 'is-futuro' : '')));
+            var clase = e === 'aprobado' || e === 'habilito' || e === 'repitio' ? 'is-bien' : (e === 'por_habilitar' || e === 'reprobado' ? 'is-mal' : (e === 'en_curso' || e === 'parcial' || e === 'repite' ? 'is-actual' : (e === 'por_iniciar' ? 'is-futuro' : '')));
             var txt = '';
             if (e === 'en_curso') {
                 var clases = D.clases.filter(function (c) { return c.moduloId === m.id; });
@@ -286,7 +287,7 @@
 
     /* ── Boletín imprimible ───────────────────── */
     var ESTADO_MAT_DOC = { aplazado: 'Aplazada', retirado: 'Retirada', graduado: 'Graduada' };
-    var ESTADO_DOC = { aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado', repite: 'En repetición', repitio: 'Aprobado al repetirlo', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
+    var ESTADO_DOC = { parcial: 'Nota parcial', aprobado: 'Aprobado', habilito: 'Aprobado (habilitación)', por_habilitar: 'Por habilitar', reprobado: 'Reprobado', repite: 'En repetición', repitio: 'Aprobado al repetirlo', sin_nota: 'Sin nota', en_curso: 'En curso', por_iniciar: 'Por iniciar', no_cursado: 'No cursado' };
     $('mpr-imprimir').addEventListener('click', function () {
         var E = D.estudiante, A = D.asistencia, e = window.EST_DOC.esc;
         // Cada módulo: la nota de su docente, el Aula virtual (y cuánto vale) y la del módulo (02-12-2026)

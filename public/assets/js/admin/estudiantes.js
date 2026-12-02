@@ -65,6 +65,7 @@
         pago:       '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>',
         asistencia: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="10" y1="14" x2="14" y2="18"/><line x1="14" y1="14" x2="10" y2="18"/></svg>',
         documentos: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="12" x2="12" y2="15"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>',
+        revisar:    '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>',
         whatsapp:   '<svg viewBox="0 0 24 24"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>',
         telefono:   '<svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
         correo:     '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 6 12 13 2 6"/></svg>',
@@ -74,7 +75,8 @@
         contacto:   { titulo: 'Sin contacto de emergencia', nivel: 'alta' },
         pago:       { titulo: 'Pagos vencidos', nivel: 'alta' },
         asistencia: { titulo: 'Asistencia baja', nivel: 'media' },
-        documentos: { titulo: 'Documentos pendientes', nivel: 'media' }
+        documentos: { titulo: 'Documentos pendientes', nivel: 'media' },
+        revisar:    { titulo: 'Documentos por revisar', nivel: 'media' }
     };
 
     /* ── Utilidades ── */
@@ -130,6 +132,9 @@
             var n = e.documentos_pendientes.length;
             out.push({ tipo: 'documentos', texto: n + (n === 1 ? ' documento pendiente' : ' documentos pendientes') });
         }
+        // Subió documentos escaneados que nadie ha revisado (02-12-2026)
+        var rev = (e.documentos || []).filter(function (d) { return d.estado === 'en_revision'; }).length;
+        if (rev) out.push({ tipo: 'revisar', texto: rev + (rev === 1 ? ' documento por revisar' : ' documentos por revisar') });
         return out;
     }
 
@@ -684,7 +689,7 @@
                 dato('Registrado en ESAT', fmtFecha(e.fecha_ingreso)) +
             '</div>' +
             seccion('Contacto rápido', '<div class="est-contactos">' + contactoHTML(e.telefono, e.email) + '</div>') +
-            contactoEmergenciaHTML(e);
+            contactoEmergenciaHTML(e) + documentosHTML(e);
         }
 
         if (tab === 'grupo' && !g.id) {
@@ -737,25 +742,53 @@
                     '</div>',
                     '<span class="app-status-tag ' + pagoCls + '">' + pagoLbl + '</span>');
             }
-            var pendientes = e.documentos.filter(function (d) { return !d.entregado; }).length;
             html += pagosHTML +
             seccion('Asistencia',
                 e.asistencia === null ? '<p class="est-sec-nota">Todavía no hay asistencia registrada en su grupo.</p>'
                     : '<p class="est-sec-nota">' + (e.asistencia < 80 ? 'Por debajo del 80 % esperado. Conviene contactar al estudiante' + (e.contacto && ed < 18 ? ' y a su contacto de emergencia' : '') + '.' : 'Asistencia en el periodo actual.') + '</p>',
                 e.asistencia === null ? '<span class="app-status-tag app-status-muted">Sin clases aún</span>'
-                    : '<span class="app-status-tag ' + (e.asistencia < 80 ? 'app-status-warn' : 'app-status-active') + '">' + e.asistencia + ' %</span>') +
-            // Lista de chequeo: se marca cada documento cuando el estudiante lo entrega
-            seccion('Documentos',
-                '<ul class="est-docs-check">' + e.documentos.map(function (d) {
-                    return '<li><label class="est-doc-check' + (d.entregado ? ' is-entregado' : '') + '">' +
-                        '<input type="checkbox" data-doc="' + d.id + '"' + (d.entregado ? ' checked' : '') + '>' +
-                        '<span>' + esc(d.nombre) + '</span>' +
-                        '<em>' + (d.entregado ? 'Entregado' : 'Pendiente') + '</em></label></li>';
-                }).join('') + '</ul>',
-                pendientes ? '<span class="app-status-tag app-status-warn">' + pendientes + (pendientes === 1 ? ' pendiente' : ' pendientes') + '</span>'
-                           : '<span class="app-status-tag app-status-active">Completa</span>');
+                    : '<span class="app-status-tag ' + (e.asistencia < 80 ? 'app-status-warn' : 'app-status-active') + '">' + e.asistencia + ' %</span>');
+
         }
         return html;
+    }
+
+    /* Documentos de la persona (pestaña General, 02-12-2026): el estudiante los sube escaneados desde su panel y aquí se
+       aprueban o rechazan con motivo; también se reciben en papel. Sin todos aprobados (o recibidos) no se matricula. */
+    function documentosHTML(e) {
+        var pendientes = e.documentos.filter(function (d) { return !d.entregado; }).length;
+        return seccion('Documentos', '<ul class="est-docs">' + e.documentos.map(docHTML).join('') + '</ul>',
+            pendientes ? '<span class="app-status-tag app-status-warn">' + pendientes + (pendientes === 1 ? ' pendiente' : ' pendientes') + '</span>'
+                       : '<span class="app-status-tag app-status-active">Completa</span>');
+    }
+    var DOC_TAG = { aprobado: ['app-status-active', 'Aprobado'], en_revision: ['app-status-warn', 'Por revisar'],
+        rechazado: ['app-status-danger', 'Rechazado'], pendiente: ['app-status-muted', 'Pendiente'] };
+    function docHTML(d) {
+        var e = actual, t = DOC_TAG[d.estado] || DOC_TAG.pendiente, det = '', acc = '';
+        if (d.estado === 'aprobado') det = d.papel ? 'Recibido en papel el ' + fmtFecha(d.fecha) : 'Aprobado el ' + fmtFecha(d.fecha);
+        else if (d.estado === 'en_revision') det = 'Lo subió el ' + fmtFecha(d.archivo.subido.slice(0, 10)) + ': revísalo y apruébalo o recházalo.';
+        else if (d.estado === 'rechazado') det = 'Rechazado: ' + d.motivo + '. Espera que suba otro.';
+        else det = 'No lo ha subido ni entregado.';
+        var ver = d.archivo ? '<a class="est-doc-ver" href="/admin/estudiantes/' + e.id + '/documentos/' + d.id + '/archivo" target="_blank" rel="noopener">' +
+            ICONOS.documentos + esc(d.archivo.nombre) + '</a>' : '';
+        if (d.estado === 'en_revision') {
+            acc = '<button type="button" class="est-btn est-btn-primary est-btn-sm" data-doc-accion="aprobar" data-doc="' + d.id + '">Aprobar</button>' +
+                '<button type="button" class="est-btn est-btn-ghost est-btn-sm" data-doc-accion="rechazar" data-doc="' + d.id + '">Rechazar</button>';
+        } else if (d.estado !== 'aprobado') {
+            acc = '<button type="button" class="est-link-btn" data-doc-accion="papel" data-doc="' + d.id + '">Recibido en papel</button>';
+        } else {
+            acc = '<button type="button" class="est-link-btn" data-doc-accion="pendiente" data-doc="' + d.id + '">Marcar pendiente</button>';
+        }
+        return '<li class="est-doc is-' + d.estado + '" data-doc-li="' + d.id + '">' +
+            '<div class="est-doc-top"><span class="est-doc-nombre">' + esc(d.nombre) + '</span><span class="app-status-tag ' + t[0] + '">' + t[1] + '</span></div>' +
+            '<p class="est-doc-det">' + esc(det) + '</p>' + ver +
+            '<div class="est-doc-acc">' + acc + '</div>' +
+            '<div class="est-doc-rechazo" data-doc-rechazo="' + d.id + '" hidden>' +
+                '<label class="est-lbl" for="est-doc-motivo-' + d.id + '">¿Por qué lo rechazas? Le llega a ' + esc(primerNombre(e)) + ' para que suba otro</label>' +
+                '<input class="est-input" id="est-doc-motivo-' + d.id + '" maxlength="255" placeholder="Ej.: la foto está borrosa y no se lee el número">' +
+                '<div class="est-doc-acc"><button type="button" class="est-btn est-btn-primary est-btn-sm" data-doc-accion="confirmar-rechazo" data-doc="' + d.id + '">Rechazar documento</button>' +
+                '<button type="button" class="est-link-btn" data-doc-accion="cancelar" data-doc="' + d.id + '">Cancelar</button></div>' +
+            '</div></li>';
     }
 
     /* ── Acciones dentro de la ficha ── */
@@ -806,21 +839,34 @@
         if (campoId) { var c = document.getElementById(campoId); if (c) { c.classList.add('is-invalid'); c.focus(); } }
     }
 
-    fiPanel.addEventListener('change', function (ev) {
-        var cb = ev.target.closest('input[data-doc]');
-        if (!cb) return;
-        var e = actual, docId = parseInt(cb.dataset.doc);
-        cb.disabled = true;
-        // Se manda cómo debe quedar (no "cambiar"): dos clics o dos personas a la vez no lo devuelven a como estaba
-        enviar('PATCH', '/admin/estudiantes/' + e.id + '/documentos/' + docId, { entregado: cb.checked })
+    fiPanel.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-doc-accion]');
+        if (!b || b.disabled) return;
+        var e = actual, docId = parseInt(b.dataset.doc), accion = b.dataset.docAccion;
+        var caja = fiPanel.querySelector('[data-doc-rechazo="' + docId + '"]');
+        if (accion === 'rechazar') { caja.hidden = false; caja.querySelector('input').focus(); return; }
+        if (accion === 'cancelar') { caja.hidden = true; return; }
+        var url = '/admin/estudiantes/' + e.id + '/documentos/' + docId, cuerpo;
+        if (accion === 'aprobar') { url += '/revision'; cuerpo = { aprobar: true }; }
+        else if (accion === 'confirmar-rechazo') {
+            var motivo = caja.querySelector('input').value.trim();
+            if (motivo.length < 5) { toast('Escribe por qué lo rechazas (al menos 5 letras).'); caja.querySelector('input').focus(); return; }
+            url += '/revision'; cuerpo = { aprobar: false, motivo: motivo };
+        }
+        // Papel o pendiente: se manda cómo debe quedar (no "cambiar"): dos clics o dos personas a la vez no lo devuelven
+        else cuerpo = { entregado: accion === 'papel' };
+        b.disabled = true;
+        enviar('PATCH', url, cuerpo)
             .then(function (r) {
                 var d = e.documentos.find(function (x) { return x.id === docId; });
-                d.entregado = r.entregado;
+                if (r.documento) Object.assign(d, r.documento);
+                else { d.entregado = r.entregado; d.estado = r.entregado ? 'aprobado' : 'pendiente'; d.papel = r.entregado && !d.archivo; d.fecha = r.entregado ? new Date().toISOString().slice(0, 10) : null; }
                 e.documentos_pendientes = e.documentos.filter(function (x) { return !x.entregado; }).map(function (x) { return x.nombre; });
+                if (r.mensaje) toast(r.mensaje);
                 mostrarFicha();
                 render();
             })
-            .catch(function (err) { cb.disabled = false; cb.checked = !cb.checked; toast(primerError(err).mensaje); });
+            .catch(function (err) { b.disabled = false; toast(primerError(err).mensaje); });
     });
 
     fichaFoot.addEventListener('click', function (e) {

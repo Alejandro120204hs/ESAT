@@ -16,7 +16,8 @@
      data-url-programa="{{ route('estudiante.programa') }}"
      data-url-aula="{{ route('estudiante.aula') }}"
      data-url-pagos="{{ route('estudiante.pagos') }}"
-     data-url-comunicados="{{ route('estudiante.comunicados') }}">
+     data-url-comunicados="{{ route('estudiante.comunicados') }}"
+    data-url-documentos="{{ route('estudiante.documentos') }}">
 
     {{-- Encabezado --}}
     <header class="ini-header">

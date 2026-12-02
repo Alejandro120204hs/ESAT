@@ -133,7 +133,9 @@ class ComunicadoDocenteService
                         'archivado' => $f->estadoActual() === 'archivado' && $vivas->isNotEmpty() ? [
                             'por' => $this->nombre($f->archivadoPor), 'motivo' => $f->motivo_archivo,
                         ] : null,
-                        'personas'  => collect($porGrupo->get($f->curso_id, []))->map(function (array $p) use ($f) {
+                        // Solo quien ya estaba matriculado cuando salió (ComunicadoService::desde)
+                        'personas'  => collect($porGrupo->get($f->curso_id, []))
+                            ->filter(fn (array $p) => ! $f->publicado_en || $p['desde'] <= $f->publicado_en->toDateString())->map(function (array $p) use ($f) {
                             $leido = $f->lectores->firstWhere('id', $p['id']);
 
                             return $p + ['leido' => $leido ? Carbon::parse($leido->pivot->leido_en)->format('Y-m-d H:i') : null];
@@ -150,8 +152,9 @@ class ComunicadoDocenteService
         $pares = Matricula::whereIn('curso_id', $cursoIds)->whereIn('estado', Matricula::VIGENTES)
             ->whereHas('estudiante', fn ($q) => $q->where('activo', true))
             ->with('estudiante.contactoEmergencia')->get()
-            ->map(fn (Matricula $m) => [$m->curso_id, $m->estudiante])
-            ->concat(Repeticion::vigentesEn($cursoIds)->map(fn (Repeticion $r) => [$r->curso_id, $r->calificacion->matricula->estudiante]));
+            ->map(fn (Matricula $m) => [$m->curso_id, $m->estudiante, ComunicadoService::desde($m)])
+            ->concat(Repeticion::vigentesEn($cursoIds)->map(fn (Repeticion $r) => [$r->curso_id, $r->calificacion->matricula->estudiante,
+                ComunicadoService::desde($r->calificacion->matricula)]));
 
         return $pares->unique(fn ($p) => $p[0].'-'.$p[1]->id)
             ->sortBy(fn ($p) => $p[1]->nombres.' '.$p[1]->apellidos)
@@ -165,6 +168,7 @@ class ComunicadoDocenteService
                     'celular'   => $this->digitos($e->telefono),
                     'menor'     => $e->fecha_nacimiento !== null && $e->fecha_nacimiento->age < 18,
                     'contacto'  => $e->contactoEmergencia?->paraVista(),
+                    'desde'     => $p[2],
                 ];
             })->values()->all());
     }

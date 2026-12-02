@@ -11,7 +11,7 @@
 
     var RUTA = {
         programa: app.dataset.urlPrograma, aula: app.dataset.urlAula,
-        pagos: app.dataset.urlPagos, comunicados: app.dataset.urlComunicados
+        pagos: app.dataset.urlPagos, comunicados: app.dataset.urlComunicados, documentos: app.dataset.urlDocumentos
     };
 
     var DIAS    = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -27,6 +27,7 @@
 
     var ICON = {
         ir:    '<svg class="ini-pend-ir" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>',
+        doc:   '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
         plata: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
         notas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>'
     };
@@ -125,7 +126,9 @@
         if (otras.length) pagos.push({ tipo: 'otra', otras: otras });
 
         D.comunicados.forEach(function (c) { if (!c.leido) leer.push(c); });
-        return { tareas: tareas, hab: hab, pagos: pagos, leer: leer, total: tareas.length + hab.length + pagos.length + leer.length };
+        // Documentos que le faltan por subir o que le rechazaron (los que están en revisión esperan a la administración)
+        var docs = (D.documentos || []).filter(function (d) { return d.estado === 'pendiente' || d.estado === 'rechazado'; });
+        return { tareas: tareas, hab: hab, pagos: pagos, leer: leer, docs: docs, total: tareas.length + hab.length + pagos.length + leer.length + docs.length };
     }
 
     /* ── Encabezado ───────────────────────────── */
@@ -240,7 +243,7 @@
     }
 
     function pintarPendientes() {
-        var p = pendientes(), R = D.pagos.resumen;
+        var p = pendientes(), R = D.pagos ? D.pagos.resumen : null;
 
         var tareas = p.tareas.map(function (t) {
             var esEval = t.tipo === 'evaluacion';
@@ -276,7 +279,13 @@
             return itemHtml(enlace(RUTA.comunicados, { id: c.id }), fichaFecha(c.fecha, 'ini-ficha-leer'), c.titulo, c.de.nombre + ' · ' + hace(c.fecha));
         });
 
+        var docs = p.docs.map(function (d) {
+            return itemHtml(RUTA.documentos, '<span class="ini-ficha ' + (d.estado === 'rechazado' ? 'ini-ficha-riesgo' : 'ini-ficha-pend') + '" aria-hidden="true">' + ICON.doc + '</span>',
+                d.nombre, d.estado === 'rechazado' ? 'No fue aprobado: ' + d.motivo + '. Sube otro' : 'Súbelo escaneado o entrégalo en la sede');
+        });
+
         $('ini-pend-body').innerHTML =
+            bloqueHtml('docs', 'Documentos', docs) +
             bloqueHtml('tareas', 'Por responder y entregar', tareas) +
             bloqueHtml('hab', 'Por habilitar', hab) +
             bloqueHtml('pagos', 'Pagos', pagos) +
@@ -431,8 +440,22 @@
             '<p class="ini-empty-txt">' + (M
                 ? 'Cuando el administrativo te asigne un grupo, aquí verás tu horario, tus clases y tu avance.'
                 : 'Cuando el administrativo de tu sede te matricule en una carrera, aquí verás tus clases, tus notas, tu Aula virtual y tus pagos. Mientras tanto puedes participar en el foro de tu sede.') + '</p>' +
+            docsParaMatricula() +
         '</div>';
         app.appendChild(sec);
+    }
+    // Sin matrícula: lo primero que necesita son sus documentos aprobados (sin ellos no lo pueden matricular, 02-12-2026)
+    function docsParaMatricula() {
+        if (M) return '';
+        var docs = D.documentos || [], faltan = docs.filter(function (d) { return d.estado === 'pendiente' || d.estado === 'rechazado'; });
+        var revision = docs.filter(function (d) { return d.estado === 'en_revision'; }).length;
+        if (!faltan.length && !revision) return '';
+        var txt = faltan.length
+            ? (faltan.length === 1 ? 'Para matricularte te falta un documento: súbelo escaneado o entrégalo en la sede.'
+                : 'Para matricularte te faltan ' + faltan.length + ' documentos: súbelos escaneados o entrégalos en la sede.')
+            : 'Tus documentos están en revisión: la administración de tu sede los está revisando.';
+        return '<p class="ini-empty-txt ini-empty-docs">' + esc(txt) + '</p>' +
+            '<a class="ini-btn ini-btn-primary" href="' + esc(RUTA.documentos) + '">' + ICON.doc + 'Ir a mis documentos</a>';
     }
 
     pintarEncabezado();

@@ -109,6 +109,16 @@ class Calificacion extends Model
         };
     }
 
+    /**
+     * El estado que se muestra (02-12-2026, decidido con el usuario): mientras el módulo no termina, la nota es **parcial**
+     * (todavía cambia con el Aula y con lo que corrija el docente): no cuenta como aprobada ni como perdida. Antes de que
+     * termine no puede haber habilitación ni repetición, así que solo aplica a la nota.
+     */
+    public function estadoEn(bool $moduloTerminado): string
+    {
+        return ! $moduloTerminado && $this->habilitacion === null && ! $this->repeticion ? 'parcial' : $this->estado();
+    }
+
     public function aprobada(): bool
     {
         return in_array($this->estado(), ['aprobado', 'habilito', 'repitio'], true);

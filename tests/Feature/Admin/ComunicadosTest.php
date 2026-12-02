@@ -231,6 +231,24 @@ class ComunicadosTest extends TestCase
             app(ComunicadoService::class)->comunicado($c->fresh()->load(['autor', 'archivadoPor', 'lectores']))['lecturas']);
     }
 
+    /** Auditoría 02-12-2026: a quien se matricula le llegan los comunicados publicados desde su matrícula, no los de antes. */
+    public function test_al_estudiante_le_llega_solo_lo_publicado_desde_su_matricula(): void
+    {
+        $viejo = Comunicado::create(['sede_id' => $this->sede->id, 'autor_id' => $this->admin->id, 'titulo' => 'Ceremonia de grado de agosto',
+            'mensaje' => 'La ceremonia es el viernes.', 'categoria' => 'general', 'destino' => 'sede', 'estado' => 'publicado', 'publicado_en' => '2026-08-10 08:00:00']);
+        $e = $this->estudiante('1070000009', '2000-03-01');
+        $nuevo = $this->crear();
+        $m = $e->matriculas()->first();
+
+        $recibe = app(ComunicadoService::class)->recibidosPorEstudiante($e, $m)->pluck('id')->all();
+        $this->assertContains($nuevo->id, $recibe);
+        $this->assertNotContains($viejo->id, $recibe);
+        // Y para la sede tampoco cuenta como alguien que falta por leer el viejo
+        $p = collect(app(ComunicadoService::class)->personas($this->sede->id)['estudiantes'])->firstWhere('id', $e->id);
+        $this->assertSame(ComunicadoService::desde($m), $p['desde']);
+        $this->assertGreaterThan('2026-08-10', $p['desde']);
+    }
+
     private function estudiante(string $documento, string $nacimiento): User
     {
         $e = User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id, 'numero_documento' => $documento, 'fecha_nacimiento' => $nacimiento]);

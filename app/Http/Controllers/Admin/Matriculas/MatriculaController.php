@@ -119,7 +119,7 @@ class MatriculaController extends Controller
         return response()->json([
             'ok'      => true,
             'id'      => $m->id,
-            'mensaje' => "{$estudiante->name} quedó matriculado en {$grupo->nombre} ({$grupo->codigo}) con el código {$m->codigo}.",
+            'mensaje' => "{$estudiante->name} quedó ".($estudiante->genero === 'femenino' ? 'matriculada' : 'matriculado')." en {$grupo->nombre} ({$grupo->codigo}) con el código {$m->codigo}.",
         ]);
     }
 
@@ -382,6 +382,8 @@ class MatriculaController extends Controller
             'id'          => $p->id,
             'nombre'      => $p->nombre,
             'escuela'     => $p->escuela->nombre,
+            // Sin malla no se matricula (MatriculaRequest, auditoría 02-12-2026)
+            'malla'       => $p->modulos()->exists(),
             'matricula'   => (int) round($p->matricula),
             'precio'      => (int) round($p->precio_total),
             'meses'       => $p->duracion_meses,
