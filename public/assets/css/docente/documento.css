@@ -72,6 +72,8 @@
     body.app-page { background: #FFFFFF; min-height: 0; }
     body.app-page > *:not(.doc-imp) { display: none !important; }
     .doc-imp { display: block; }
+    /* Boletines de todo el grupo: uno por página */
+    .doc-imp .rc-hoja + .rc-hoja { break-before: page; }
 }
 
 /* Recibo: aviso de anulado y datos del pago (los de admin/documento.css) */

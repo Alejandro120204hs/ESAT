@@ -205,6 +205,21 @@ class ComunicacionDocenteTest extends TestCase
         $this->assertDatabaseCount('comunicados', 0);
     }
 
+    public function test_un_borrador_no_se_publica_a_un_grupo_que_ya_no_tiene_a_cargo(): void
+    {
+        $this->actingAs($this->docente)->postJson('/docente/comunicados', $this->envio(['accion' => 'borrador', 'grupos' => [$this->grupoA->id, $this->grupoB->id]]))->assertOk();
+        $c = Comunicado::orderBy('id')->firstOrFail();
+        // La secretaría le pasa el grupo B a otro docente
+        $this->grupoB->docentes()->sync([$this->docente()->id]);
+
+        $this->actingAs($this->docente)->putJson("/docente/comunicados/{$c->id}", $this->envio(['grupos' => [$this->grupoA->id, $this->grupoB->id]]))
+            ->assertStatus(422)->assertJsonValidationErrors('grupos');
+        $this->assertSame(['borrador'], Comunicado::pluck('estado')->unique()->values()->all());
+
+        $this->actingAs($this->docente)->putJson("/docente/comunicados/{$c->id}", $this->envio(['grupos' => [$this->grupoA->id]]))->assertOk();
+        $this->assertSame([$this->grupoA->id], Comunicado::pluck('curso_id')->all());
+    }
+
     public function test_publicado_cambia_su_texto_pero_no_sus_grupos_y_se_archiva_en_todos(): void
     {
         $this->actingAs($this->docente)->postJson('/docente/comunicados', $this->envio(['grupos' => [$this->grupoA->id, $this->grupoB->id]]))->assertOk();

@@ -314,3 +314,6 @@
     .ini-pend-ir { transition: none; }
     .ini-pend-item:hover .ini-pend-ir, .ini-pend-item:focus-visible .ini-pend-ir { transform: none; }
 }
+
+/* Clase del módulo que repite en otro grupo (02-12-2026): naranja suave, distinta a su grupo */
+.ini-c-repite { --hc: var(--orange); --hbg: #FDF3E7; --hbd: #F2D2AE; --hink: #7A3E0C; }

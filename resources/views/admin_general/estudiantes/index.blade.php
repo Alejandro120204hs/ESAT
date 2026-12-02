@@ -12,6 +12,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="est-wrap app-anim">
 
     <div class="est-header">
@@ -20,7 +21,7 @@
             <p class="est-sub">Todos los estudiantes de ESAT con su matrícula y cómo van con los pagos. Registra o corrige sus datos en cualquier sede; para matricularlo o cobrarle, entra a la sede.</p>
         </div>
         <div class="est-header-acciones">
-            <button type="button" class="est-btn est-btn-ghost" id="est-exportar" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="est-btn est-btn-ghost" id="est-exportar" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>

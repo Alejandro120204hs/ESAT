@@ -6,8 +6,11 @@ use App\Models\Academico\Asistencia;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\ClaseSuspendida;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoDocentePeriodo;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\CursoSesion;
 use App\Models\Academico\ProgramaModulo;
+use App\Models\Academico\Repeticion;
 use App\Models\Finanzas\Matricula;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
@@ -16,6 +19,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel Docente: los grupos que el docente tiene a cargo (curso_docente) con lo que leen sus cuatro
@@ -23,6 +27,8 @@ use Illuminate\Support\Facades\DB;
  * Usa las mismas reglas de AsistenciaService y CalificacionService, así lo que ve el docente cuadra con
  * Admin › Asistencia y Admin › Calificaciones.
  * - Registra y corrige mientras el grupo no esté finalizado; un grupo finalizado es solo consulta.
+ * - Los grupos que dictó y ya no tiene a cargo (curso_docente_periodos) también son solo consulta, con la asistencia,
+ *   los estudiantes, los módulos y las notas de las fechas en que los tuvo (01-12-2026).
  * - Asistencia: solo días de clase del horario, entre el inicio y el fin del grupo, y nunca futuros. La lista
  *   de una clase son las matrículas del grupo vigentes ese día (desde que se matriculó hasta que se aplazó,
  *   retiró o graduó).
@@ -39,17 +45,10 @@ class PanelDocenteService
 
     public function __construct(private CalificacionService $calificaciones) {}
 
-    /** Grupos del docente con horario, cargados para el panel: vigentes primero. */
+    /** Grupos del docente con horario, cargados para el panel: vigentes primero. Son los únicos en los que escribe. */
     public function cursos(User $docente): Collection
     {
-        return $docente->cursosComoDocente()
-            ->whereHas('sesiones')
-            ->with([
-                'programa.escuela', 'programa.modulos', 'sesiones', 'historialSesiones',
-                'matriculas' => fn ($q) => $q->where('estado', '!=', 'anulado')->with(['estudiante.contactoEmergencia', 'grupos']),
-                'matriculasDelHistorial' => fn ($q) => $q->where('estado', '!=', 'anulado')->with(['estudiante.contactoEmergencia', 'grupos']),
-            ])
-            ->get()
+        return $this->cargar($docente->cursosComoDocente())
             ->sortBy(fn (Curso $c) => [$c->estado === 'finalizado' ? 1 : 0, $c->programa->nombre, $c->nombre])
             ->values();
     }
@@ -61,6 +60,41 @@ class PanelDocenteService
     }
 
     /**
+     * Los grupos que dictó y ya no tiene a cargo (curso_docente_periodos, decidido con el usuario el 01-12-2026): solo
+     * consulta, con lo de las fechas en que estuvo a cargo. [curso_id => {desde, hasta, ultimo}] (hasta sin incluir;
+     * ultimo = su último día a cargo), los más recientes primero.
+     */
+    public function aCargoAntes(User $docente): array
+    {
+        $actuales = $docente->cursosComoDocente()->pluck('cursos.id')->all();
+
+        return CursoDocentePeriodo::where('docente_id', $docente->id)->whereNotNull('hasta')->whereNotIn('curso_id', $actuales)
+            ->get()->groupBy('curso_id')
+            ->map(fn (Collection $ps) => ['desde' => $ps->min('desde')->toDateString(), 'hasta' => $ps->max('hasta')->toDateString(),
+                'ultimo' => $ps->max('hasta')->copy()->subDay()->toDateString()])
+            ->sortByDesc('hasta')->all();
+    }
+
+    /** Los grupos de aCargoAntes(), cargados como cursos(). */
+    public function cursosAnteriores(User $docente, ?array $aCargo = null): Collection
+    {
+        $aCargo ??= $this->aCargoAntes($docente);
+
+        return $aCargo ? $this->cargar(Curso::whereIn('id', array_keys($aCargo)))->sortByDesc(fn (Curso $c) => $aCargo[$c->id]['hasta'])->values() : collect();
+    }
+
+    private function cargar($query): Collection
+    {
+        return $query->whereHas('sesiones')
+            ->with([
+                'programa.escuela', 'programa.modulos', 'sesiones', 'historialSesiones',
+                'matriculas' => fn ($q) => $q->where('estado', '!=', 'anulado')->with(['estudiante.contactoEmergencia', 'grupos']),
+                'matriculasDelHistorial' => fn ($q) => $q->where('estado', '!=', 'anulado')->with(['estudiante.contactoEmergencia', 'grupos']),
+            ])
+            ->get();
+    }
+
+    /**
      * Lo que leen las cuatro pantallas (window.DOC_SERVIDOR; panel docente › datos.js arma DOC_DATOS):
      * hoy, grupos[] con horario, módulos (fechas calculadas) y estudiantes, registros de asistencia
      * {grupo: {fecha: {estudiante: {estado, motivo}}}} y notas {grupo: {módulo: {estudiante: {n, h}}}}.
@@ -68,21 +102,33 @@ class PanelDocenteService
     public function datos(User $docente, ?CarbonInterface $ahora = null): array
     {
         $ahora ??= now();
-        $cursos = $this->cursos($docente);
+        // Los suyos y, después, los que dictó antes (solo consulta, con lo de las fechas en que estuvo a cargo)
+        $aCargo = $this->aCargoAntes($docente);
+        $cursos = $this->cursos($docente)->concat($this->cursosAnteriores($docente, $aCargo));
 
         $registros = [];
         Asistencia::whereIn('curso_id', $cursos->pluck('id'))
             ->get(['curso_id', 'estudiante_id', 'fecha', 'estado', 'motivo'])
-            ->each(function (Asistencia $a) use (&$registros) {
-                $registros[$a->curso_id][$a->fecha->toDateString()][$a->estudiante_id] = ['estado' => $a->estado, 'motivo' => $a->motivo];
+            ->each(function (Asistencia $a) use (&$registros, $aCargo) {
+                $f = $a->fecha->toDateString();
+                if (! isset($aCargo[$a->curso_id]) || self::enPeriodo($aCargo[$a->curso_id], $f)) {
+                    $registros[$a->curso_id][$f][$a->estudiante_id] = ['estado' => $a->estado, 'motivo' => $a->motivo];
+                }
             });
 
         $grupos = [];
         $notas = [];
         foreach ($cursos as $curso) {
+            $periodo = $aCargo[$curso->id] ?? null;
             $estudiantes = $this->estudiantes($curso);
-            $grupos[] = $this->grupo($curso, $estudiantes, $ahora);
-            $notas[$curso->id] = $this->notasDelGrupo($estudiantes);
+            if ($periodo) {
+                // Solo quienes estuvieron en el grupo mientras lo tuvo a cargo
+                $estudiantes = $estudiantes->filter(fn (array $e) => collect($e['ventanas'])
+                    ->contains(fn ($v) => $v['desde'] < $periodo['hasta'] && (! $v['hasta'] || $v['hasta'] > $periodo['desde'])))->values();
+            }
+            $grupo = $this->grupo($curso, $estudiantes, $ahora, $periodo);
+            $grupos[] = $grupo;
+            $notas[$curso->id] = $this->notasDelGrupo($estudiantes, $grupo['modulos']->pluck('id')->all());
         }
 
         return [
@@ -144,8 +190,67 @@ class PanelDocenteService
                 ];
             })
             ->filter()
+            ->concat($this->repitentes($curso))
+            ->unique('id')
             ->sortBy(fn (array $e) => [$e['apellidos'], $e['nombres']])
             ->values();
+    }
+
+    /**
+     * Quienes repiten aquí un módulo que perdieron en otro grupo (01-12-2026): matricula.estado "repite", solo en las
+     * fechas de ese módulo en este grupo (ventanas: la lista de cada clase y las notas salen de ahí). repite = {módulo:
+     * {id, nota, vigente}}; vigente = la repetición que cuenta y la matrícula sigue activa (el docente la califica).
+     */
+    private function repitentes(Curso $curso): Collection
+    {
+        $reps = Repeticion::where('curso_id', $curso->id)
+            ->with(['calificacion.matricula.estudiante.contactoEmergencia', 'calificacion.modulo'])->get();
+        if ($reps->isEmpty()) {
+            return collect();
+        }
+        $mods = collect($this->calificaciones->fechasModulos($curso))->keyBy('id');
+
+        return $reps->groupBy(fn (Repeticion $r) => $r->calificacion->matricula->estudiante_id)
+            ->map(function (Collection $rs) use ($mods) {
+                $m = $rs->first()->calificacion->matricula;
+                $e = $m->estudiante;
+                $ventanas = [];
+                $repite = [];
+                foreach ($rs as $r) {
+                    $mod = $mods->get($r->calificacion->programa_modulo_id);
+                    if (! $mod) {
+                        continue;
+                    }
+                    $ventanas[] = ['desde' => $mod['ini'], 'hasta' => Carbon::parse($mod['fin'])->addDay()->toDateString()];
+                    $repite[$mod['id']] = ['id' => $r->id, 'nombre' => $mod['nombre'], 'nota' => $r->nota,
+                        'vigente' => $m->estado === 'activo' && $r->calificacion->repeticion?->id === $r->id];
+                }
+                if (! $ventanas) {
+                    return null;
+                }
+                usort($ventanas, fn ($a, $b) => strcmp($a['desde'], $b['desde']));
+                $edad = $e->fecha_nacimiento?->age;
+
+                return [
+                    'id'          => $e->id,
+                    'matriculaId' => $m->id,
+                    'nombres'     => $e->nombres,
+                    'apellidos'   => $e->apellidos,
+                    'tipoDoc'     => $e->tipo_documento,
+                    'documento'   => $e->numero_documento,
+                    'edad'        => $edad,
+                    'menor'       => $edad !== null && $edad < 18,
+                    'telefono'    => preg_replace('/\D/', '', (string) $e->telefono),
+                    'contacto'    => $e->contactoEmergencia?->paraVista(),
+                    'matricula'   => ['codigo' => $m->codigo, 'fecha' => $m->fecha_inicio->toDateString(), 'estado' => 'repite', 'estadoFecha' => null],
+                    'desde'       => $ventanas[0]['desde'],
+                    'hasta'       => end($ventanas)['hasta'],
+                    'ventanas'    => $ventanas,
+                    'repite'      => (object) $repite,
+                    'repiteTxt'   => 'Repite '.implode(' y ', array_column($repite, 'nombre')),
+                ];
+            })
+            ->filter()->values();
     }
 
     /** Estudiantes que van en la lista de esa clase (los que contaban en el grupo ese día). */
@@ -177,8 +282,17 @@ class PanelDocenteService
     {
         $corrige = false;
         DB::transaction(function () use ($docente, $curso, $fecha, $registros, &$corrige) {
+            // Con el grupo bloqueado: que no lo hayan finalizado ni marcado "No hubo clase" ese día mientras tanto (M13)
+            $this->bloquearGrupo($curso);
+            if (ClaseSuspendida::where('curso_id', $curso->id)->whereDate('fecha', $fecha)->exists()) {
+                throw ValidationException::withMessages(['fecha' => 'Ese día está marcado "No hubo clase": deshazlo antes de tomar la asistencia.']);
+            }
             $existentes = Asistencia::where('curso_id', $curso->id)->whereDate('fecha', $fecha)->get()->keyBy('estudiante_id');
             $corrige = $existentes->isNotEmpty();
+            // Asistencia en un festivo: ese día pasa a ser clase; los módulos ya pasados conservan sus fechas (DC1)
+            if (! $corrige && Festivos::es($fecha)) {
+                $this->calificaciones->congelarModulos($curso);
+            }
 
             foreach ($registros as $estudianteId => $x) {
                 $a = $existentes->get($estudianteId) ?? new Asistencia(['curso_id' => $curso->id, 'estudiante_id' => $estudianteId, 'fecha' => $fecha]);
@@ -210,9 +324,18 @@ class PanelDocenteService
     /** Marca "No hubo clase" ese día (validado por SinClaseRequest) y lo deja en la auditoría. */
     public function marcarSinClase(User $docente, Curso $curso, string $fecha, string $motivo): string
     {
-        ClaseSuspendida::updateOrCreate(['curso_id' => $curso->id, 'fecha' => $fecha], ['motivo' => $motivo, 'registrado_por' => $docente->id]);
-        Auditoria::registrar('editar', $curso, sprintf('Marcó que no hubo clase en %s · %s el %s: %s.',
-            $curso->programa->nombre, $curso->nombre, $this->fechaTexto($fecha), $motivo));
+        DB::transaction(function () use ($docente, $curso, $fecha, $motivo) {
+            // Con el grupo bloqueado: que nadie haya tomado la asistencia de ese día mientras tanto (M13)
+            $this->bloquearGrupo($curso);
+            if (Asistencia::where('curso_id', $curso->id)->whereDate('fecha', $fecha)->exists()) {
+                throw ValidationException::withMessages(['fecha' => 'Ese día ya tiene asistencia tomada: sí hubo clase.']);
+            }
+            // Una clase menos: los módulos ya pasados conservan sus fechas y solo se reparte lo que falta (DC1)
+            $this->calificaciones->congelarModulos($curso);
+            ClaseSuspendida::updateOrCreate(['curso_id' => $curso->id, 'fecha' => $fecha], ['motivo' => $motivo, 'registrado_por' => $docente->id]);
+            Auditoria::registrar('editar', $curso, sprintf('Marcó que no hubo clase en %s · %s el %s: %s.',
+                $curso->programa->nombre, $curso->nombre, $this->fechaTexto($fecha), $motivo));
+        });
 
         return 'Listo: el '.$this->fechaTexto($fecha).' no cuenta como clase.';
     }
@@ -220,6 +343,10 @@ class PanelDocenteService
     /** Deshace el "No hubo clase": vuelve a ser una clase del horario (por registrar). */
     public function quitarSinClase(Curso $curso, string $fecha): string
     {
+        // Una clase más: lo mismo que al marcarlo (DC1)
+        if (ClaseSuspendida::where('curso_id', $curso->id)->whereDate('fecha', $fecha)->exists()) {
+            $this->calificaciones->congelarModulos($curso);
+        }
         $borradas = ClaseSuspendida::where('curso_id', $curso->id)->whereDate('fecha', $fecha)->delete();
         if ($borradas) {
             Auditoria::registrar('editar', $curso, sprintf('Deshizo el "no hubo clase" de %s · %s del %s.',
@@ -231,14 +358,36 @@ class PanelDocenteService
 
     /**
      * notas: {estudiante_id: {n, h}} ya validadas (NotasRequest). n null borra la nota (y su habilitación).
-     * La fecha de la nota y la de la habilitación son las del día en que cambian.
+     * La fecha de la nota y la de la habilitación son las del día en que cambian. A quien repite aquí el módulo se le
+     * guarda la nota de la repetición (01-12-2026).
      */
     public function guardarNotas(User $docente, Curso $curso, ProgramaModulo $modulo, array $notas): string
     {
-        $matriculas = $this->estudiantes($curso)->pluck('matriculaId', 'id');
+        $lista = $this->estudiantes($curso);
+        $repeticiones = $lista->filter(fn ($e) => isset(((array) ($e['repite'] ?? []))[$modulo->id]))
+            ->mapWithKeys(fn ($e) => [$e['id'] => ((array) $e['repite'])[$modulo->id]['id']]);
+        $notas = collect($notas);
+        $deRepeticion = $notas->intersectByKeys($repeticiones);
+        $notas = $notas->diffKeys($repeticiones)->all();
+        $matriculas = $lista->reject(fn ($e) => isset($e['repite']))->pluck('matriculaId', 'id');
         $hoy = now()->toDateString();
 
-        DB::transaction(function () use ($docente, $curso, $modulo, $notas, $matriculas, $hoy) {
+        $peso = CursoModuloPeso::de($curso->id, $modulo->id);
+        DB::transaction(function () use ($docente, $curso, $modulo, $notas, $matriculas, $hoy, $deRepeticion, $repeticiones, $peso) {
+            $this->bloquearGrupo($curso, 'notas');
+            $repetidas = 0;
+            foreach ($deRepeticion as $estudianteId => $x) {
+                $r = Repeticion::whereKey($repeticiones[$estudianteId])->lockForUpdate()->firstOrFail();
+                if (($r->nota === null ? null : round($r->nota, 1)) !== $x['n']) {
+                    $r->update(['nota' => $x['n'], 'fecha_nota' => $x['n'] === null ? null : $hoy, 'registrado_por' => $docente->id]);
+                    $repetidas++;
+                }
+            }
+            // La nota de un módulo que ya repite en otro grupo no se cambia aquí (lo revisa NotasRequest; otra vez con bloqueo)
+            if (Calificacion::where('programa_modulo_id', $modulo->id)->whereIn('matricula_id', collect($notas)->keys()->map(fn ($id) => $matriculas[$id]))
+                ->whereHas('repeticiones')->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['notas' => 'Un estudiante ya repite este módulo en otro grupo: su nota de aquí no se cambia.']);
+            }
             $existentes = Calificacion::where('programa_modulo_id', $modulo->id)
                 ->whereIn('matricula_id', $matriculas->values())->get()->keyBy('matricula_id');
             $puestas = 0;
@@ -255,10 +404,14 @@ class PanelDocenteService
                     continue;
                 }
                 $c ??= new Calificacion(['matricula_id' => $matriculaId, 'programa_modulo_id' => $modulo->id]);
-                if ($c->nota === null || round($c->nota, 1) !== $x['n']) {
-                    $c->nota = $x['n'];
+                // Lo que escribe el docente es su parte; si el Aula pesa, la nota del módulo se calcula (01-12-2026)
+                $antes = $c->exists ? round($c->nota_docente ?? $c->nota, 1) : null;
+                if ($antes !== $x['n']) {
                     $c->fecha_nota = $hoy;
                 }
+                $aula = $peso ? app(AulaService::class)->promedioAula($curso, $estudianteId, $modulo->id) : null;
+                $c->fill(['nota' => CursoModuloPeso::nota($x['n'], $aula, $peso), 'nota_docente' => $peso ? $x['n'] : null,
+                    'nota_aula' => $peso ? $aula : null, 'peso_aula' => $peso ?: null]);
                 $hAntes = $c->habilitacion === null ? null : round($c->habilitacion, 1);
                 if ($hAntes !== $x['h']) {
                     $c->habilitacion = $x['h'];
@@ -272,10 +425,11 @@ class PanelDocenteService
                 }
             }
 
-            if ($puestas || $borradas) {
+            if ($puestas || $borradas || $repetidas) {
                 $partes = array_filter([
                     $puestas ? 'puso o corrigió '.$this->cuantos($puestas, 'nota', 'notas') : null,
                     $borradas ? 'borró '.$this->cuantos($borradas, 'nota', 'notas') : null,
+                    $repetidas ? 'calificó '.$this->cuantos($repetidas, 'repetición', 'repeticiones') : null,
                 ]);
                 Auditoria::registrar('editar', $curso, sprintf(
                     'Notas de %s en %s · %s: %s.',
@@ -287,9 +441,52 @@ class PanelDocenteService
         return 'Guardaste las notas de '.$modulo->nombre.'.';
     }
 
-    private function grupo(Curso $curso, Collection $estudiantes, CarbonInterface $ahora): array
+    /**
+     * Cuánto pesa el Aula virtual en la nota de este módulo en el grupo (0–50 %, decidido con el usuario el 01-12-2026). Las
+     * notas que ya puso se vuelven a calcular con su parte (nota_docente) y el promedio del Aula de cada estudiante.
+     */
+    public function cambiarPeso(User $docente, Curso $curso, ProgramaModulo $modulo, int $peso): string
+    {
+        DB::transaction(function () use ($curso, $modulo, $peso) {
+            $this->bloquearGrupo($curso, 'peso');
+            $peso
+                ? CursoModuloPeso::updateOrCreate(['curso_id' => $curso->id, 'programa_modulo_id' => $modulo->id], ['peso_aula' => $peso])
+                : CursoModuloPeso::where('curso_id', $curso->id)->where('programa_modulo_id', $modulo->id)->delete();
+            app(AulaService::class)->recalcularModulo($curso->id, null, $modulo->id);
+            Auditoria::registrar('editar', $curso, sprintf('Puso que el Aula virtual vale el %d %% de la nota de %s en %s · %s.',
+                $peso, $modulo->nombre, $curso->programa->nombre, $curso->nombre));
+        });
+
+        return $peso ? "Listo: el Aula vale el {$peso} % de la nota de {$modulo->nombre}." : "Listo: la nota de {$modulo->nombre} es solo la tuya.";
+    }
+
+    /** Las notas de un módulo del grupo como las lee notas.js ({estudiante: {n, h, nd, na, ...}}), después de guardar. */
+    public function notasDelModulo(Curso $curso, int $moduloId): object
+    {
+        $notas = (array) $this->notasDelGrupo($this->estudiantes($curso), [$moduloId]);
+
+        return (object) ($notas[$moduloId] ?? []);
+    }
+
+    /** Bloquea la fila del grupo y rechaza si lo finalizaron después de validar la petición (M13). */
+    private function bloquearGrupo(Curso $curso, string $campo = 'fecha'): void
+    {
+        if (Curso::whereKey($curso->id)->lockForUpdate()->value('estado') === 'finalizado') {
+            throw ValidationException::withMessages([$campo => 'El grupo ya terminó: solo se consulta.']);
+        }
+    }
+
+    /** ¿La fecha cae en el periodo {desde, hasta} (hasta sin incluir)? */
+    public static function enPeriodo(array $periodo, string $fecha): bool
+    {
+        return $fecha >= $periodo['desde'] && $fecha < $periodo['hasta'];
+    }
+
+    /** $aCargo = {desde, hasta} si es un grupo que ya no tiene: solo consulta y solo los módulos que pasaron en esas fechas. */
+    private function grupo(Curso $curso, Collection $estudiantes, CarbonInterface $ahora, ?array $aCargo = null): array
     {
         $fin = $curso->fin();
+        $pesos = CursoModuloPeso::where('curso_id', $curso->id)->pluck('peso_aula', 'programa_modulo_id')->all();
 
         return [
             'id'           => $curso->id,
@@ -301,7 +498,9 @@ class PanelDocenteService
             'sigla'        => mb_strtolower($curso->programa->escuela?->sigla ?? ''),
             'jornada'      => $curso->jornada,
             'estado'       => $curso->estado,
-            'soloConsulta' => $curso->estado === 'finalizado',
+            'soloConsulta' => $curso->estado === 'finalizado' || $aCargo !== null,
+            // Grupo que ya no tiene a cargo: las fechas en que lo dictó (datos.js solo arma esas clases)
+            'aCargo'       => $aCargo,
             'inicio'       => $curso->fecha_inicio->toDateString(),
             'fin'          => $fin->toDateString(),
             'cupo'         => $curso->programa->cupo_grupo,
@@ -315,7 +514,10 @@ class PanelDocenteService
                 'desde' => $s->desde?->toDateString(), 'hasta' => $s->hasta?->toDateString(),
             ])->values(),
             'modulos'      => collect($this->calificaciones->fechasModulos($curso, $ahora))
-                ->map(fn (array $m) => array_intersect_key($m, array_flip(['id', 'nombre', 'horas', 'ini', 'fin', 'estado'])))
+                ->filter(fn (array $m) => ! $aCargo || ($m['ini'] < $aCargo['hasta'] && $m['fin'] >= $aCargo['desde']))
+                ->map(fn (array $m) => array_intersect_key($m, array_flip(['id', 'nombre', 'horas', 'ini', 'fin', 'estado']))
+                    // Cuánto vale el Aula en la nota de este módulo (01-12-2026)
+                    + ['pesoAula' => $pesos[$m['id']] ?? 0])
                 ->values(),
             'estudiantes'  => $estudiantes,
             // Días marcados "No hubo clase": {fecha: motivo}
@@ -324,15 +526,27 @@ class PanelDocenteService
     }
 
     /** {módulo: {estudiante: {n, h}}} con las notas de las matrículas del grupo (la nota sigue a la matrícula). */
-    private function notasDelGrupo(Collection $estudiantes): object
+    private function notasDelGrupo(Collection $estudiantes, array $modulos): object
     {
-        $deMatricula = $estudiantes->pluck('id', 'matriculaId');
+        $propios = $estudiantes->reject(fn (array $e) => isset($e['repite']));
+        $deMatricula = $propios->pluck('id', 'matriculaId');
         $out = [];
-        Calificacion::whereIn('matricula_id', $deMatricula->keys())
-            ->get(['matricula_id', 'programa_modulo_id', 'nota', 'habilitacion'])
+        // rep = si ya lo repite (o repitió) en otro grupo: su nota de aquí no se cambia y el estado sale de la repetición
+        Calificacion::whereIn('matricula_id', $deMatricula->keys())->whereIn('programa_modulo_id', $modulos)
+            ->get(['id', 'matricula_id', 'programa_modulo_id', 'nota', 'nota_docente', 'nota_aula', 'peso_aula', 'habilitacion'])
             ->each(function (Calificacion $c) use (&$out, $deMatricula) {
-                $out[$c->programa_modulo_id][$deMatricula[$c->matricula_id]] = ['n' => $c->nota, 'h' => $c->habilitacion];
+                // n = la nota del módulo; nd = la parte del docente y na = el promedio del Aula, si el Aula pesa (01-12-2026)
+                $out[$c->programa_modulo_id][$deMatricula[$c->matricula_id]] = ['n' => $c->nota, 'h' => $c->habilitacion, 'rep' => $c->repeticionDatos(),
+                    'nd' => $c->nota_docente, 'na' => $c->nota_aula];
             });
+        // Quien repite aquí un módulo: solo ese módulo, con la nota de la repetición (sin habilitación)
+        foreach ($estudiantes->filter(fn (array $e) => isset($e['repite'])) as $e) {
+            foreach ((array) $e['repite'] as $moduloId => $r) {
+                if (in_array((int) $moduloId, $modulos, true)) {
+                    $out[$moduloId][$e['id']] = ['n' => $r['nota'], 'h' => null, 'esRep' => true];
+                }
+            }
+        }
 
         return (object) $out;
     }

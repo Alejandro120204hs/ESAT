@@ -28,7 +28,7 @@ class ComunicacionService
             $p = $this->comunicados->personas($id);
 
             return [$id => ['estudiantes' => count($p['estudiantes']), 'docentes' => count($p['docentes']),
-                'grupos' => collect($p['estudiantes'])->countBy('grupo_id')->all()]];
+                'grupos' => collect($p['estudiantes'])->flatMap(fn ($e) => $e['grupos'] ?? [$e['grupo_id']])->countBy()->all()]];
         })->all();
     }
 

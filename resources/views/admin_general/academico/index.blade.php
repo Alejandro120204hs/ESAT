@@ -11,6 +11,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="aca-wrap app-anim">
 
     <div class="aca-header">
@@ -18,7 +19,7 @@
             <h1 class="aca-title">Académico</h1>
             <p class="aca-sub">Grupos, asistencia y notas de todas las sedes, para ver dónde hace falta atención. Es solo consulta: la asistencia y las notas las registran los docentes.</p>
         </div>
-        <button type="button" class="aca-btn aca-btn-ghost" id="aca-exportar" title="Descarga la pestaña que estás viendo para abrirla en Excel">
+        <button type="button" class="aca-btn aca-btn-ghost" id="aca-exportar" title="Descarga la pestaña que estás viendo en Excel, Word o PDF">
             <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Exportar
         </button>

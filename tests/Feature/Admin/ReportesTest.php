@@ -102,7 +102,7 @@ class ReportesTest extends TestCase
         app(PagoService::class)->registrarPago($m, 150000, ['fecha_pago' => '2026-09-20', 'metodo_pago' => 'Efectivo']);
 
         $d = $this->datos();
-        $this->assertSame(['matricula_id' => $m->id, 'modulo_id' => $modulo->id, 'nota' => 2.5, 'fecha' => '2026-10-05', 'hab' => 3.4, 'fecha_hab' => '2026-10-15'], $d['notas'][0]);
+        $this->assertSame(['matricula_id' => $m->id, 'modulo_id' => $modulo->id, 'nota' => 2.5, 'fecha' => '2026-10-05', 'hab' => 3.4, 'fecha_hab' => '2026-10-15', 'reps' => []], $d['notas'][0]);
 
         // Lo más viejo es el derecho: vence el día en que empezó el grupo (y en que se matriculó)
         $derecho = collect($d['cobros'])->firstWhere('concepto', 'Derecho de matrícula');

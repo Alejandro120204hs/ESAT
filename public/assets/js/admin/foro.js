@@ -594,29 +594,15 @@
         if (modal.classList.contains('is-open')) cerrarModal(); else cerrarCajon();
     }, true);
 
-    /* ═══════════ Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ═══════════ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    document.getElementById('for-exportar').addEventListener('click', function () {
+    /* ═══════════ Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ═══════════ */
+    ADM_EXPORTAR.conectar(document.getElementById('for-exportar'), function () {
         var filas = [['Tema', 'Categoría', 'Abierto por', 'Rol', 'Fecha', 'Respuestas', 'Última actividad', 'Estado', 'Fijado', 'Reportes por revisar']]
             .concat(items.map(function (t) {
                 var p = persona(t.mensajes[0].autor);
                 return [t.titulo, CAT[t.categoria], p.nombre, ROL[p.rol], t.mensajes[0].fecha, respuestas(t), ultimo(t).fecha, t.cerrado ? 'Cerrado' : 'Abierto', t.fijado ? 'Sí' : 'No', reportesTema(t)];
             }));
-        var csv = '﻿' + filas.map(function (r) { return r.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombre = 'foro-temas-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filas.length - 1;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-    });
+        return { base: 'foro-temas-' + HOY, titulo: 'Temas del foro', filas: filas };
+    }, toast);
 
     /* Inicializar */
     refrescar();

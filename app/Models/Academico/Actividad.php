@@ -52,6 +52,12 @@ class Actividad extends Model
         return $this->fecha_limite->lte(now());
     }
 
+    /** Las correcciones que pidió el docente a una entrega ya calificada, de la primera a la última. */
+    public function oportunidades(): HasMany
+    {
+        return $this->hasMany(Oportunidad::class)->orderBy('id');
+    }
+
     public function entregas(): HasMany
     {
         return $this->hasMany(Entrega::class);

@@ -357,13 +357,7 @@
     }
 
 
-    /* ── Exportar la lista filtrada a un archivo que abre Excel (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function exportar() {
         var PAGO = { al_dia: 'Al día', pendiente: 'Cuota del mes', vencido: 'Pago vencido' };
         var filas = [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Edad', 'Género', 'Celular', 'Correo', 'Departamento', 'Ciudad', 'Dirección',
@@ -375,18 +369,9 @@
                     c ? c.nombre : '', c ? c.parentesco : '', c ? c.celular : '', e.asistencia,
                     e.estado === 'sin_matricula' ? '' : (PAGO[e.pago] || e.pago), e.saldo || 0, e.por_pagar || 0, (e.documentos_pendientes || []).join(', ')];
             }));
-        var csv = '\ufeff' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var hoy = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = 'estudiantes-' + hoy.getFullYear() + '-' + dd(hoy.getMonth() + 1) + '-' + dd(hoy.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = listaActual.length;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
+        return { base: 'estudiantes-' + ADM_EXPORTAR.hoy(), titulo: 'Estudiantes', filas: filas, dinero: [20, 21] };
     }
-    document.getElementById('est-exportar').addEventListener('click', exportar);
+    ADM_EXPORTAR.conectar(document.getElementById('est-exportar'), exportar, toast);
 
     /* ── Render principal ── */
     function render() {

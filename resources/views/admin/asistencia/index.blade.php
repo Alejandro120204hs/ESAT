@@ -30,6 +30,7 @@ $iniciales = fn ($n, $a) => mb_strtoupper(mb_substr($n, 0, 1) . mb_substr($a, 0,
 @endphp
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="asi-wrap adm-anim">
 
     {{-- Encabezado --}}
@@ -127,7 +128,7 @@ $iniciales = fn ($n, $a) => mb_strtoupper(mb_substr($n, 0, 1) . mb_substr($a, 0,
                 <input type="hidden" id="asi-g-situacion" data-combobox-value>
             </div>
             <span class="asi-count-badge" id="asi-g-count"></span>
-            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="grupos" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="grupos" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -242,7 +243,7 @@ $iniciales = fn ($n, $a) => mb_strtoupper(mb_substr($n, 0, 1) . mb_substr($a, 0,
                 <input type="hidden" id="asi-e-orden" data-combobox-value>
             </div>
             <span class="asi-count-badge" id="asi-e-count"></span>
-            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="estudiantes" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="estudiantes" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -333,7 +334,7 @@ $iniciales = fn ($n, $a) => mb_strtoupper(mb_substr($n, 0, 1) . mb_substr($a, 0,
                 <input type="hidden" id="asi-d-situacion" data-combobox-value>
             </div>
             <span class="asi-count-badge" id="asi-d-count"></span>
-            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="docentes" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="asi-btn asi-btn-ghost asi-btn-sm" data-exportar="docentes" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>

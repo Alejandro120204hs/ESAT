@@ -216,7 +216,7 @@
 
     function renderResumen() {
         var g = st.g;
-        var sub = horarioTxt(g) + ' · ' + g.jornada + (g.soloConsulta ? ' · Finalizó el ' : ' · Termina el ') + diaMes(g.fin);
+        var sub = horarioTxt(g) + ' · ' + g.jornada + (g.aCargo ? ' · Lo dictaste hasta el ' + diaMes(g.aCargo.ultimo) : (g.soloConsulta ? ' · Finalizó el ' : ' · Termina el ') + diaMes(g.fin));
         var bajo = g.bajoMinimo ? ' · <span class="tas-tono-bad">' + esc(plural(g.bajoMinimo, 'estudiante', 'estudiantes') + ' bajo el ' + D.MINIMO + ' %') + '</span>' : '';
         el.resumen.innerHTML =
             '<div class="tas-resumen-txt"><h3 class="tas-resumen-ttl">' + esc(g.programa + ' · ' + g.nombre) + '</h3>' +
@@ -257,7 +257,7 @@
     function renderListaSin(g, sin) {
         if (!sin.length) {
             el.listaSin.innerHTML = '<div class="tas-vacio tas-vacio-chico">' + ICON.check +
-                '<p>' + (g.soloConsulta ? 'El grupo ya terminó: no tiene clases por registrar.' : 'Estás al día: todas las clases dictadas de este grupo tienen asistencia.') + '</p></div>';
+                '<p>' + (g.aCargo ? 'Ya no está a tu cargo: no tienes clases por registrar.' : g.soloConsulta ? 'El grupo ya terminó: no tiene clases por registrar.' : 'Estás al día: todas las clases dictadas de este grupo tienen asistencia.') + '</p></div>';
             return;
         }
         el.listaSin.innerHTML = '<ul class="tas-pend-lista">' + sin.map(function (c) {
@@ -432,7 +432,8 @@
         var est = lista();
         el.vacio.hidden = true;
         if (md === 'consulta') {
-            nota('lock', ICON.candado, '<b>Grupo finalizado: solo consulta.</b> Su asistencia ya no se puede cambiar.');
+            nota('lock', ICON.candado, st.g.aCargo ? '<b>Ya no está a tu cargo: solo consulta.</b> Ves la asistencia de las clases que dictaste.'
+                : '<b>Grupo finalizado: solo consulta.</b> Su asistencia ya no se puede cambiar.');
         } else if (c.estado === 'registrada') {
             nota('ok', ICON.check, '<b>Registrada</b> — puedes corregirla mientras el grupo esté vigente.' + (c.festivo ? ' Es festivo (' + esc(c.festivo) + '), pero como tomaste asistencia cuenta como clase.' : ''));
         } else if (c.estado === 'festivo') {
@@ -462,7 +463,9 @@
         var x = st.borrador[e.id];
         var a = e.asistencia || {};
         var salida = e.matricula && SALIDA[e.matricula.estado]
-            ? '<span class="tas-salida">' + esc(SALIDA[e.matricula.estado] + (e.matricula.estadoFecha ? ' desde el ' + diaMes(e.matricula.estadoFecha) : '')) + '</span>' : '';
+            ? '<span class="tas-salida">' + esc(SALIDA[e.matricula.estado] + (e.matricula.estadoFecha ? ' desde el ' + diaMes(e.matricula.estadoFecha) : '')) + '</span>'
+            // Repite aquí un módulo que perdió en otro grupo: va en la lista solo en las clases de ese módulo (01-12-2026)
+            : (e.matricula && e.matricula.estado === 'repite' ? '<span class="tas-salida tas-repite">' + esc(e.repiteTxt) + '</span>' : '');
         var idN = 'tas-n-' + e.id;
         var ops = OPCIONES.map(function (o) {
             return '<label class="tas-op tas-op-' + o.l + '" title="' + o.txt + '">' +

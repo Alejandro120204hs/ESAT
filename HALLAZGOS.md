@@ -1244,6 +1244,68 @@ corregidas:
    - deuda de una matrícula anterior (ES5).
 8. **Rendimiento:** una prueba que limite el número de consultas de `datos()` (habría detectado ES15).
 
+## 12. Auditoría del panel Docente (30-11-2026)
+
+Revisión de todo el panel **Docente** (rol `docente`, `/docente` y su perfil en `/profile`) sobre el commit 2169ce7: Inicio,
+Mis grupos, Asistencia (con festivos y "No hubo clase"), Notas, Aula virtual, Comunicados y Foro.
+
+**Cómo se revisó:**
+- Seguridad: cada ruta escribe solo en grupos del docente (`PanelDocenteService::curso`) y solo si el grupo no está
+  finalizado; las descargas (entregas, guías, material, adjuntos de comunicados y foro) responden 404 fuera de sus grupos o
+  de su sede; los enlaces del material solo aceptan http/https; todo texto de la BD que se pinta con `innerHTML` en los 10
+  JS del docente pasa por `esc()` (los que no lo usan van con `textContent`).
+- Lógica: contra las reglas de `CLAUDE.md` (asistencia por ventanas de la matrícula, notas y habilitación, trasladados,
+  evaluaciones con tiempo, comunicados por lote).
+- Navegador (datos reales, docente `arios@esat.edu.co`): las 8 pantallas a 1366 × 768 y 375 px, sin errores de consola, sin
+  scroll horizontal, 1,1–1,7 s cada una.
+- Pruebas: las 417 pasaban antes de empezar.
+
+#### DC1 ✓ reproducido · Alto · corregido — Las fechas de módulos ya dictados cambian
+`CalificacionService::fechasModulos` reparte **todas** las clases del grupo entre los módulos en proporción a sus horas. Si
+cambia el número de clases **hacia adelante**, se mueven también los límites de los módulos que ya pasaron:
+- **"No hubo clase"** en 8 lunes futuros (grupo de lunes y miércoles, 3 módulos de 100 h, hoy 20-dic): el Módulo 1 pasa de
+  terminar el 2-dic a terminar el 25-nov, y las clases del 30-nov y del 2-dic (ya dictadas como Módulo 1) quedan en el
+  Módulo 2.
+- **Un día más en el horario** desde mañana (Admin › Horarios, que según A7 no cambia lo dictado): el Módulo 1 pasa a
+  terminar el 16-dic y el Módulo 2, que estaba **en curso**, vuelve a **por iniciar**: el docente ya no puede guardarle
+  notas (`NotasRequest`) aunque ya tenga algunas puestas.
+- También mueve: la habilitación (solo en módulos terminados), quién "no cursó" un módulo (matrícula posterior a su fin),
+  quién lo cursó antes de cambiarse de grupo, las fechas de módulo de Reportes y del panel del Estudiante.
+- Un solo "No hubo clase" o una asistencia en un festivo ya puede mover un límite una clase.
+
+**Arreglo (aprobado por el usuario el 01-12-2026):** congelar lo pasado. Tabla `curso_modulo_cortes` (migración
+`2026_12_01_000001`): antes de cada cambio que mueve las clases, `CalificacionService::congelarModulos` guarda el último día
+de los módulos que ya terminaron (`fin`) y, del que va en curso, que no termina antes de hoy (`visto_hasta`).
+`fechasModulos` respeta ese prefijo y reparte lo que falta de la malla, según sus horas, entre las clases que vienen. Se
+congela al cambiar el horario de un grupo con algo registrado, al marcar o deshacer "No hubo clase", al tomar la primera
+asistencia en un festivo y al cambiar la duración de la carrera; se olvida (`olvidarModulos`) al corregir el horario sin
+nada registrado y al cambiar el inicio o la carrera del grupo. Pruebas en `tests/Feature/Docente/FechasModulosTest.php`
+(fallan sin el arreglo).
+
+#### DC2 ✓ código · Bajo · corregido — Asistencia y "No hubo clase" a la vez dejaban los dos el mismo día
+`guardarAsistencia`, `marcarSinClase` y `guardarNotas` no volvían a revisar nada dentro del servicio (M13): dos pestañas
+(tomar la asistencia y marcar "No hubo clase" el mismo día) podían dejar las dos cosas, y la asistencia quedaba oculta
+(`claseEn` dice que no hubo clase). Tampoco se revisaba si la secretaría finalizó el grupo entre la validación y el guardado.
+**Arreglo:** los tres bloquean la fila del grupo (`bloquearGrupo`) y vuelven a revisar: grupo sin finalizar, sin "No hubo
+clase" ese día (asistencia) y sin asistencia tomada (no hubo clase). Pruebas en `FestivosTest`.
+
+#### DC3 ✓ reproducido · Bajo · corregido — Un borrador se podía publicar a un grupo que ya no es del docente
+`Docente/Comunicados/ComunicadoRequest` solo revisaba los grupos **agregados**; los que ya tenía el borrador pasaban
+aunque la secretaría le hubiera dado el grupo a otro docente. Desde la pantalla no pasaba (el formulario solo muestra sus
+grupos), pero una petición directa sí lo publicaba. **Arreglo:** todos los grupos deben seguir a su cargo; los finalizados
+que ya tenía pueden quedarse. Prueba en `ComunicacionDocenteTest`.
+
+**Observaciones (decididas con el usuario el 01-12-2026, opción B en las dos):**
+- ~~Un docente al que le cambian un grupo pierde **toda** su consulta.~~ **Hecho:** tabla `curso_docente_periodos`
+  (migración `2026_12_01_000002`; en `esat` se llenó con el docente de hoy de cada grupo, desde su inicio) que escribe
+  `Curso::asignarDocente` (Grupos y Horarios). Quien dictó un grupo lo sigue viendo como **solo consulta** en Mis grupos
+  (pestaña "Anteriores"), Asistencia, Notas y Aula, con la asistencia, los estudiantes, los módulos y lo publicado en el
+  Aula de las fechas en que lo tuvo (`PanelDocenteService::aCargoAntes`); no escribe en él (`curso()` sigue siendo solo
+  `curso_docente`). Pruebas en `tests/Feature/Docente/DocenteAnteriorTest.php`.
+- ~~Una evaluación con respuestas puede cambiar de módulo.~~ **Hecho:** una evaluación comenzada o respondida, y una
+  actividad con entregas, ya no cambian de módulo (`AulaService::MODULO_FIJO`, en el servicio con la fila bloqueada; en
+  pantalla el campo sale bloqueado con un aviso). Pruebas en `EvaluacionesTest` y `AulaMaterialTest`.
+
 ## Orden sugerido
 
 1. ~~**C1–C5**, cada uno con su prueba.~~ Hecho y fusionado en `develop` (PR #42). **Falta pasarlo a `main`.**

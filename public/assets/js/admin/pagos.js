@@ -1023,13 +1023,7 @@
         else cerrarCajon();
     });
 
-    /* ═══════════ Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ═══════════ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ═══════════ Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ═══════════ */
     var EXPORT = {
         cobrar: function () {
             return [['Código', 'Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Carrera', 'Grupo', 'Plan', 'Situación', 'Vencido', 'Días de mora', 'A pagar este mes', 'Total por pagar', 'Ya pagó', 'Último pago', 'Celular', 'Contacto de emergencia', 'Celular del contacto']]
@@ -1048,20 +1042,15 @@
                 }));
         }
     };
+    var EXPORT_INFO = {
+        cobrar: { base: 'pagos-por-cobrar', titulo: 'Pagos por cobrar', dinero: [9, 11, 12, 13] },
+        recibidos: { base: 'pagos-recibidos', titulo: 'Pagos recibidos', dinero: [8] }
+    };
     document.querySelectorAll('[data-exportar]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var vista = btn.dataset.exportar;
-            var filas = EXPORT[vista]();
-            var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-            var nombreArchivo = 'pagos-' + (vista === 'cobrar' ? 'por-cobrar' : 'recibidos') + '-' + HOY + '.csv';
-            var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-            var a = document.createElement('a');
-            a.href = url; a.download = nombreArchivo;
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-            var n = filas.length - 1;
-            toast('Se descargó ' + nombreArchivo + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-        });
+        var vista = btn.dataset.exportar, info = EXPORT_INFO[vista];
+        ADM_EXPORTAR.conectar(btn, function () {
+            return { base: info.base + '-' + HOY, titulo: info.titulo, filas: EXPORT[vista](), dinero: info.dinero };
+        }, toast);
     });
 
     /* Inicializar */

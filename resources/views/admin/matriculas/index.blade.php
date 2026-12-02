@@ -14,6 +14,7 @@
 @endpush
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="mat-wrap">
 
     {{-- Encabezado (misma estructura que Docentes y Estudiantes) --}}
@@ -129,7 +130,7 @@
                 <input type="hidden" id="mat-val-pago" data-combobox-value>
             </div>
             <span class="mat-count-badge" id="mat-count" aria-live="polite"></span>
-            <button type="button" class="mat-btn mat-btn-ghost mat-btn-sm" data-exportar title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="mat-btn mat-btn-ghost mat-btn-sm" data-exportar title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -144,7 +145,7 @@
                 <input class="mat-search" id="mat-search-pend" type="search" placeholder="Nombre o documento..." aria-label="Buscar estudiante por matricular" autocomplete="off">
             </div>
             <span class="mat-count-badge" id="mat-count-pend" aria-live="polite"></span>
-            <button type="button" class="mat-btn mat-btn-ghost mat-btn-sm" data-exportar title="Descarga la lista para abrirla en Excel">
+            <button type="button" class="mat-btn mat-btn-ghost mat-btn-sm" data-exportar title="Descarga la lista en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>

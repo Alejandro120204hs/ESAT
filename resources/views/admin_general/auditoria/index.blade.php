@@ -11,6 +11,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="aud-wrap app-anim">
 
     <div class="aud-header">
@@ -18,7 +19,7 @@
             <h1 class="aud-title">Auditoría</h1>
             <p class="aud-sub">Todo lo que se ha hecho en las sedes: quién lo hizo, qué hizo y cuándo. Sirve para revisar pagos anulados, cambios en matrículas o cuentas desactivadas.</p>
         </div>
-        <button type="button" class="aud-btn aud-btn-ghost" id="aud-exportar" title="Descarga los eventos filtrados para abrirlos en Excel">
+        <button type="button" class="aud-btn aud-btn-ghost" id="aud-exportar" title="Descarga los eventos filtrados en Excel, Word o PDF">
             <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Exportar
         </button>

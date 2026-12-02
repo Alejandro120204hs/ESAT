@@ -3,6 +3,7 @@
 namespace App\Services\Comunicacion;
 
 use App\Models\Academico\Curso;
+use App\Models\Academico\Repeticion;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Finanzas\Matricula;
 use App\Models\User;
@@ -145,13 +146,18 @@ class ComunicadoDocenteService
     /** Estudiantes con matrícula vigente y cuenta activa de cada grupo, con su contacto de emergencia (WhatsApp al contacto si es menor). */
     private function estudiantesPorGrupo(Collection $cursoIds): Collection
     {
-        return Matricula::whereIn('curso_id', $cursoIds)->whereIn('estado', Matricula::VIGENTES)
+        // Su grupo y, mientras repite allí un módulo, el grupo de la repetición (02-12-2026)
+        $pares = Matricula::whereIn('curso_id', $cursoIds)->whereIn('estado', Matricula::VIGENTES)
             ->whereHas('estudiante', fn ($q) => $q->where('activo', true))
             ->with('estudiante.contactoEmergencia')->get()
-            ->sortBy(fn (Matricula $m) => $m->estudiante->nombres.' '.$m->estudiante->apellidos)
-            ->groupBy('curso_id')
-            ->map(fn (Collection $ms) => $ms->map(function (Matricula $m) {
-                $e = $m->estudiante;
+            ->map(fn (Matricula $m) => [$m->curso_id, $m->estudiante])
+            ->concat(Repeticion::vigentesEn($cursoIds)->map(fn (Repeticion $r) => [$r->curso_id, $r->calificacion->matricula->estudiante]));
+
+        return $pares->unique(fn ($p) => $p[0].'-'.$p[1]->id)
+            ->sortBy(fn ($p) => $p[1]->nombres.' '.$p[1]->apellidos)
+            ->groupBy(fn ($p) => $p[0])
+            ->map(fn (Collection $ps) => $ps->map(function ($p) {
+                $e = $p[1];
 
                 return [
                     'id'        => $e->id,

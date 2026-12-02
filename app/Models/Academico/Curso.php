@@ -77,10 +77,47 @@ class Curso extends Model
         return $this->belongsTo(Sede::class);
     }
 
-    /** En la práctica un grupo tiene un solo docente (ver docente()). */
+    /** En la práctica un grupo tiene un solo docente (ver docente()). Para cambiarlo, asignarDocente(). */
     public function docentes(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'curso_docente', 'curso_id', 'docente_id')->withTimestamps();
+    }
+
+    /** Quién dictó el grupo y cuándo (curso_docente_periodos). */
+    public function periodosDocentes(): HasMany
+    {
+        return $this->hasMany(CursoDocentePeriodo::class);
+    }
+
+    /**
+     * Pone (o quita, con null) el docente del grupo y deja el paso en curso_docente_periodos (01-12-2026): el de antes
+     * queda a cargo hasta hoy (sin incluir) y el nuevo desde hoy, o desde el inicio si el grupo no ha empezado. Si el de
+     * antes no alcanzó a dictar (el grupo no había empezado), no le queda nada que consultar.
+     */
+    public function asignarDocente(?int $docenteId): void
+    {
+        $hoy = today();
+        $inicio = $this->fecha_inicio->copy()->startOfDay();
+        $actual = $this->docentes()->pluck('users.id')->first();
+        if ($actual === $docenteId) {
+            return;
+        }
+        if ($actual) {
+            $abierto = CursoDocentePeriodo::where('curso_id', $this->id)->where('docente_id', $actual)->whereNull('hasta')->latest('id')->first();
+            $desde = $abierto?->desde ?? $inicio;
+            if ($hoy->gt($desde)) {
+                $abierto
+                    ? $abierto->update(['hasta' => $hoy->toDateString()])
+                    : CursoDocentePeriodo::create(['curso_id' => $this->id, 'docente_id' => $actual, 'desde' => $desde->toDateString(), 'hasta' => $hoy->toDateString()]);
+            } else {
+                $abierto?->delete();
+            }
+        }
+        $this->docentes()->sync($docenteId ? [$docenteId] : []);
+        if ($docenteId) {
+            CursoDocentePeriodo::create(['curso_id' => $this->id, 'docente_id' => $docenteId, 'desde' => $hoy->max($inicio)->toDateString()]);
+        }
+        $this->unsetRelation('docentes');
     }
 
     public function estudiantes(): BelongsToMany
@@ -179,6 +216,12 @@ class Curso extends Model
     public function historialSesiones(): HasMany
     {
         return $this->hasMany(CursoSesion::class)->orderByRaw(CursoSesion::ORDEN_DIAS)->orderBy('hora_inicio');
+    }
+
+    /** Hasta dónde llegó cada módulo antes del último cambio que movió las clases (CalificacionService::fechasModulos). */
+    public function cortesModulos(): HasMany
+    {
+        return $this->hasMany(CursoModuloCorte::class);
     }
 
     /**

@@ -4,9 +4,11 @@ namespace App\Services\Comunicacion;
 
 use App\Enums\RolUsuario;
 use App\Models\Academico\Curso;
+use App\Models\Academico\Repeticion;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Finanzas\Matricula;
 use App\Models\User;
+use App\Services\Academico\AulaService;
 use App\Support\Archivos;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
@@ -48,9 +50,12 @@ class ComunicadoService
             ->whereHas('estudiante', fn ($q) => $q->where('activo', true))
             ->with(['estudiante.contactoEmergencia', 'curso', 'programa'])
             ->get()->sortBy(fn (Matricula $m) => $m->estudiante->nombres.' '.$m->estudiante->apellidos);
+        // Mientras repite un módulo en otro grupo, también le llegan los comunicados de ese grupo (02-12-2026)
+        $repite = Repeticion::vigentesEn(Curso::where('sede_id', $sedeId)->pluck('id'))
+            ->groupBy(fn (Repeticion $r) => $r->calificacion->matricula_id)->map(fn ($rs) => $rs->pluck('curso_id')->all());
 
         return [
-            'estudiantes' => $matriculas->map(function (Matricula $m) {
+            'estudiantes' => $matriculas->map(function (Matricula $m) use ($repite) {
                 $e = $m->estudiante;
 
                 return [
@@ -60,6 +65,7 @@ class ComunicadoService
                     'celular'   => $this->digitos($e->telefono),
                     'menor'     => $e->fecha_nacimiento !== null && $e->fecha_nacimiento->age < 18,
                     'grupo_id'  => $m->curso_id,
+                    'grupos'    => array_values(array_unique(array_merge([$m->curso_id], $repite->get($m->id, [])))),
                     'detalle'   => $this->corto($m->programa->nombre).($m->curso ? ' · '.$m->curso->nombre : ''),
                     'contacto'  => $e->contactoEmergencia?->paraVista(),
                 ];
@@ -214,12 +220,15 @@ class ComunicadoService
         }
         $ahora ??= now();
         $hoy = $ahora->toDateString();
+        // Su grupo y, mientras repite allá un módulo, el grupo de la repetición (02-12-2026)
+        $grupos = collect(app(AulaService::class)->repeticionesDe($m, $ahora))->where('vigente', true)
+            ->map(fn ($r) => $r['curso']->id)->push($m->curso_id)->filter()->unique()->values()->all();
 
         return Comunicado::where('sede_id', $estudiante->sede_id)
             ->whereNull('archivado_en')
             ->whereIn('estado', ['publicado', 'programado'])
             ->where(fn ($q) => $q->whereIn('destino', ['sede', 'estudiantes'])
-                ->orWhere(fn ($q2) => $q2->where('destino', 'grupo')->where('curso_id', $m->curso_id)))
+                ->orWhere(fn ($q2) => $q2->where('destino', 'grupo')->whereIn('curso_id', $grupos)))
             ->where(fn ($q) => $q->whereNull('visible_hasta')->orWhereDate('visible_hasta', '>=', $hoy))
             ->with(['autor', 'curso.programa', 'lectores' => fn ($q) => $q->where('users.id', $estudiante->id)])
             ->get()

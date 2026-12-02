@@ -874,29 +874,15 @@
         else cerrarCajon();
     }, true);
 
-    /* ═══════════ Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ═══════════ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    document.getElementById('con-e-exportar').addEventListener('click', function () {
+    /* ═══════════ Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ═══════════ */
+    ADM_EXPORTAR.conectar(document.getElementById('con-e-exportar'), function () {
         var filas = [['Comprobante', 'Fecha', 'Categoría', 'Concepto', 'Pagado a', 'Medio de pago', 'Referencia', 'Factura o soporte', 'Valor', 'Registró', 'Estado', 'Motivo de anulación']]
             .concat(tEgresos.items().map(function (e) {
                 return [e.comprobante, e.fecha, CAT[e.categoria], e.concepto, e.beneficiario, e.metodo, e.referencia || '', e.factura || '', e.valor, e.registrado,
                     e.anulado ? 'Anulado' : (e.tipo === 'devolucion' ? 'Devolución (Matrículas)' : 'Vigente'), e.anulado ? e.anulado.motivo : ''];
             }));
-        var csv = '﻿' + filas.map(function (r) { return r.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombreArchivo = 'contabilidad-egresos-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombreArchivo;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filas.length - 1;
-        toast('Se descargó ' + nombreArchivo + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-    });
+        return { base: 'contabilidad-egresos-' + HOY, titulo: 'Egresos', filas: filas, dinero: [8] };
+    }, toast);
 
     /* Inicializar */
     refrescar();

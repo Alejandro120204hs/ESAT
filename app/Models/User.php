@@ -6,6 +6,7 @@ use App\Models\Academico\Actividad;
 use App\Models\Academico\Asistencia;
 use App\Models\Academico\ContactoEmergencia;
 use App\Models\Academico\Curso;
+use App\Models\Academico\DocenteDocumento;
 use App\Models\Academico\DocentePerfil;
 use App\Models\Academico\Entrega;
 use App\Models\Academico\EstudianteDocumento;
@@ -183,6 +184,12 @@ class User extends Authenticatable
     public function docentePerfil(): HasOne
     {
         return $this->hasOne(DocentePerfil::class);
+    }
+
+    /** Documentos de la contratación del docente que ya se marcaron (DocenteDocumento::LISTA; sin fila = pendiente). */
+    public function documentosDocente(): HasMany
+    {
+        return $this->hasMany(DocenteDocumento::class, 'docente_id');
     }
 
     /** Programas en los que este usuario (como estudiante) está matriculado. */

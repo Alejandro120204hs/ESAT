@@ -118,6 +118,7 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::post('docentes', [DocenteController::class, 'store'])->name('docentes.store');
     Route::put('docentes/{docente}', [DocenteController::class, 'update'])->name('docentes.update');
     Route::patch('docentes/{docente}/estado', [DocenteController::class, 'cambiarEstado'])->name('docentes.estado');
+    Route::patch('docentes/{docente}/documentos', [DocenteController::class, 'documento'])->name('docentes.documento');
 
     // Panel "Grupos" (la tabla y la ruta se llaman cursos)
     Route::get('cursos', [GrupoController::class, 'index'])->name('cursos');
@@ -157,8 +158,10 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     // Panel "Asistencia": solo consulta (la toma el docente)
     Route::get('asistencia', [AsistenciaController::class, 'index'])->name('asistencia');
 
-    // Panel "Calificaciones": solo consulta (la nota la pone el docente)
+    // Panel "Calificaciones": consulta (la nota la pone el docente) y asignar la repetición de un módulo perdido (01-12-2026)
     Route::get('calificaciones', [CalificacionController::class, 'index'])->name('calificaciones');
+    Route::post('calificaciones/{calificacion}/repeticiones', [CalificacionController::class, 'asignarRepeticion'])->whereNumber('calificacion')->name('calificaciones.repeticiones.store');
+    Route::delete('calificaciones/repeticiones/{repeticion}', [CalificacionController::class, 'quitarRepeticion'])->whereNumber('repeticion')->name('calificaciones.repeticiones.destroy');
 
     // Panel "Pagos" (Finanzas): cartera, pagos recibidos, resumen de caja, por programa y devoluciones.
     // Registrar y anular un pago usan las rutas de Matrículas (matriculas.pagos.store / matriculas.pagos.anular).
@@ -276,6 +279,7 @@ Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->n
     Route::post('asistencia/{curso}/sin-clase', [DocenteAsistenciaController::class, 'sinClase'])->whereNumber('curso')->name('asistencia.sin_clase');
     Route::post('asistencia/{curso}/con-clase', [DocenteAsistenciaController::class, 'conClase'])->whereNumber('curso')->name('asistencia.con_clase');
     Route::get('notas', [DocenteNotaController::class, 'index'])->name('notas');
+    Route::patch('notas/{curso}/{modulo}/peso', [DocenteNotaController::class, 'peso'])->whereNumber(['curso', 'modulo'])->name('notas.peso');
     Route::post('notas/{curso}/{modulo}', [DocenteNotaController::class, 'store'])->whereNumber(['curso', 'modulo'])->name('notas.guardar');
 
     // Aula virtual: evaluaciones y actividades de sus grupos (AulaService); los estudiantes responden y entregan desde su panel
@@ -292,6 +296,9 @@ Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->n
     Route::delete('aula/materiales/{material}', [DocenteAulaController::class, 'eliminarMaterial'])->whereNumber('material')->name('aula.materiales.destroy');
     Route::get('aula/materiales/{material}/archivo', [DocenteAulaController::class, 'material'])->whereNumber('material')->name('aula.material');
     Route::patch('aula/entregas/{entrega}', [DocenteAulaController::class, 'calificar'])->whereNumber('entrega')->name('aula.calificar');
+    // Otra oportunidad para un estudiante (01-12-2026): otro intento de una evaluación o corrección de una entrega calificada
+    Route::post('aula/evaluaciones/{evaluacion}/otro-intento', [DocenteAulaController::class, 'otroIntento'])->whereNumber('evaluacion')->name('aula.otro_intento');
+    Route::post('aula/entregas/{entrega}/correccion', [DocenteAulaController::class, 'correccion'])->whereNumber('entrega')->name('aula.correccion');
     Route::get('aula/entregas/{entrega}/archivo', [DocenteAulaController::class, 'archivo'])->whereNumber('entrega')->name('aula.archivo');
 
     // Comunicados: los que le llegan (abrir uno lo marca leído) y los que publica a uno o varios de sus grupos

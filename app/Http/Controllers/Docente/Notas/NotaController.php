@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Docente\Notas;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Docente\Notas\NotasRequest;
+use App\Http\Requests\Docente\Notas\PesoAulaRequest;
 use App\Models\Academico\ProgramaModulo;
 use App\Services\Academico\PanelDocenteService;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,14 @@ class NotaController extends Controller
     {
         $mensaje = $this->panel->guardarNotas($request->user(), $request->curso(), $modulo, $request->notas());
 
-        return response()->json(['ok' => true, 'mensaje' => $mensaje]);
+        return response()->json(['ok' => true, 'mensaje' => $mensaje, 'notas' => $this->panel->notasDelModulo($request->curso()->fresh(), $modulo->id)]);
+    }
+
+    /** Cuánto vale el Aula virtual en la nota del módulo (01-12-2026): recalcula las notas que ya están puestas. */
+    public function peso(PesoAulaRequest $request, string $curso, ProgramaModulo $modulo): JsonResponse
+    {
+        $mensaje = $this->panel->cambiarPeso($request->user(), $request->curso(), $modulo, $request->integer('peso'));
+
+        return response()->json(['ok' => true, 'mensaje' => $mensaje, 'notas' => $this->panel->notasDelModulo($request->curso(), $modulo->id)]);
     }
 }

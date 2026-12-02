@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\Horarios\HorarioRequest;
 use App\Models\Academico\Curso;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
+use App\Services\Academico\CalificacionService;
 use App\Services\Academico\HorarioService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -58,18 +59,22 @@ class HorarioController extends Controller
             $nuevas = $request->sesiones();
             $iguales = fn () => $curso->sesiones->map(fn ($s) => [$s->dia, $s->inicio(), $s->fin()])->sort()->values()->all()
                 === collect($nuevas)->map(fn ($s) => [$s['dia'], substr($s['hora_inicio'], 0, 5), substr($s['hora_fin'], 0, 5)])->sort()->values()->all();
+            $calificaciones = app(CalificacionService::class);
             if (! $curso->conservaHorarioAnterior()) {
-                // Nada registrado: cambiarlo es corregirlo, se reemplaza completo
+                // Nada registrado: cambiarlo es corregirlo, se reemplaza completo (y los módulos se reparten desde el inicio)
                 $curso->historialSesiones()->delete();
                 $curso->sesiones()->createMany($nuevas);
+                $calificaciones->olvidarModulos($curso);
             } elseif (! $iguales()) {
-                // Lo ya dictado no cambia (HALLAZGOS A7): el de antes rige hasta hoy y el nuevo desde mañana
+                // Lo ya dictado no cambia (HALLAZGOS A7): el de antes rige hasta hoy y el nuevo desde mañana; los módulos
+                // ya pasados conservan sus fechas y solo se reparte lo que falta (DC1)
+                $calificaciones->congelarModulos($curso);
                 $manana = today()->addDay();
                 $curso->historialSesiones()->whereDate('desde', '>=', $manana->toDateString())->delete();   // un cambio de hoy que no alcanzó a regir
                 $curso->sesiones()->update(['hasta' => today()->toDateString()]);
                 $curso->sesiones()->createMany(array_map(fn ($s) => $s + ['desde' => $manana->toDateString()], $nuevas));
             }
-            $curso->docentes()->sync([$request->integer('docente_id')]);
+            $curso->asignarDocente($request->integer('docente_id'));
         });
 
         $texto = $nuevo ? 'Asignó el horario' : 'Editó el horario';
