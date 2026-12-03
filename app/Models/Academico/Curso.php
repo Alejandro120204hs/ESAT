@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
+use App\Enums\RolUsuario;
 
 /**
  * Un grupo de un programa en una sede (panel Admin › Grupos).
@@ -96,6 +98,14 @@ class Curso extends Model
      */
     public function asignarDocente(?int $docenteId): void
     {
+        // Con la fila del docente bloqueada (M13): desactivarlo bloquea la misma fila y revisa sus grupos, así que no queda un
+        // docente inactivo con un grupo vigente aunque las dos cosas pasen a la vez (auditoría general)
+        if ($docenteId) {
+            $docente = User::whereKey($docenteId)->lockForUpdate()->with('docentePerfil')->first();
+            if (! $docente || $docente->role !== RolUsuario::Docente || $docente->docentePerfil?->estado !== 'activo') {
+                throw ValidationException::withMessages(['docente_id' => 'Ese docente ya no está activo: elige otro.']);
+            }
+        }
         $hoy = today();
         $inicio = $this->fecha_inicio->copy()->startOfDay();
         $actual = $this->docentes()->pluck('users.id')->first();

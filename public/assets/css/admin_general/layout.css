@@ -350,3 +350,9 @@ body.app-page {
     .app-nav-flyout { left: auto; right: 12px; max-width: calc(100vw - 24px); }
 }
 @media (prefers-reduced-motion: reduce) { .app-nav-flyout, .app-nav-flyout-btn svg { transition: none; } }
+
+/* Aviso del servidor al volver al panel (neutro: informa, no es acción ni riesgo) */
+.app-aviso-servidor {
+    margin: 0 0 16px; padding: 12px 16px; border-radius: 10px;
+    background: #EEF2F7; color: var(--navy-3); font-size: 0.88rem; font-weight: 600; line-height: 1.5;
+}

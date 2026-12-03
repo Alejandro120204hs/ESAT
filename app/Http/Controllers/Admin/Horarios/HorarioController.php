@@ -13,6 +13,7 @@ use App\Services\Academico\HorarioService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel Admin › Horarios: días y horas de clase de cada grupo (curso_sesiones)
@@ -56,6 +57,18 @@ class HorarioController extends Controller
         $nuevo = ! $curso->sesiones()->exists();
 
         DB::transaction(function () use ($request, $curso) {
+            // Con el grupo y el docente bloqueados (M13): dos horarios a la vez no le dan al mismo docente dos clases a la misma
+            // hora, y un grupo que otra persona finalizó no cambia (auditoría general)
+            $curso = Curso::whereKey($curso->id)->lockForUpdate()->firstOrFail();
+            if ($curso->estado === 'finalizado') {
+                throw ValidationException::withMessages(['sesiones' => 'El grupo ya está finalizado: otra persona lo acaba de cambiar. Recarga la página.']);
+            }
+            $docenteId = $request->integer('docente_id');
+            User::whereKey($docenteId)->lockForUpdate()->first();
+            $desde = $curso->conservaHorarioAnterior() ? today()->addDay() : $curso->fecha_inicio;
+            if ($error = app(HorarioService::class)->cruceDocente($docenteId, $request->sesiones(), $desde, $curso->fecha_fin, $curso->id)) {
+                throw ValidationException::withMessages(['docente_id' => $error]);
+            }
             $nuevas = $request->sesiones();
             $iguales = fn () => $curso->sesiones->map(fn ($s) => [$s->dia, $s->inicio(), $s->fin()])->sort()->values()->all()
                 === collect($nuevas)->map(fn ($s) => [$s['dia'], substr($s['hora_inicio'], 0, 5), substr($s['hora_fin'], 0, 5)])->sort()->values()->all();

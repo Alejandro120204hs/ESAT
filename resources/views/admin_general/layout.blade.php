@@ -31,6 +31,10 @@
 
         {{-- Contenido --}}
         <main class="app-content">
+            {{-- Lo que avisa el servidor al volver aquí (EnsureSedeDeTrabajo: "Primero elige en qué sede vas a trabajar") --}}
+            @if (session('aviso'))
+                <p class="app-aviso-servidor" role="status">{{ session('aviso') }}</p>
+            @endif
             @yield('content')
         </main>
     </div>

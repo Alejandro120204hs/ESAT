@@ -27,6 +27,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel Admin › Matrículas: matricular a un estudiante en un grupo, cambiarlo de grupo,
@@ -111,6 +112,12 @@ class MatriculaController extends Controller
     {
         $estudiante = $request->estudiante();
         $grupo      = $request->grupo();
+        // Los documentos se revisan otra vez con el estudiante bloqueado (en la transacción de la petición): marcarlos bloquea
+        // la misma fila, así que no se matricula con uno que alguien desmarcaba a la vez (M13, auditoría general)
+        User::whereKey($estudiante->id)->lockForUpdate()->first();
+        if ($faltan = EstudianteDocumento::pendientesDe($estudiante->fresh())) {
+            throw ValidationException::withMessages(['estudiante_id' => 'Le faltan documentos por entregar: '.implode(', ', $faltan).'.']);
+        }
         $m = $this->matriculas->matricular($estudiante, $grupo, $request->pagoMatricula());
 
         $pagada = $request->pagoMatricula() ? ' y pagó el derecho de matrícula' : '';

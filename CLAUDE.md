@@ -194,7 +194,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   $actual)`, que responde 409 si otra persona ya lo cambió (desde una página vieja el clic hacía lo contrario: "Cerrar sin abrir"
   reabría el grupo). Al agregar un botón así, mandar `desde` y revisarlo.
 - **Concurrencia (M13)**: cada petición que escribe en `/admin`, `/general` y `/docente` es una transacción
-  (`TransaccionEscritura`; un 4xx/5xx deshace todo, auditoría incluida) y la conexión MySQL usa `READ COMMITTED`. Toda
+  (`TransaccionEscritura`; un 4xx/5xx deshace todo, auditoría incluida, y también una redirección que viene de una excepción)
+  y la conexión MySQL usa `READ COMMITTED`. Toda
   regla que dependa de datos que otra persona puede cambiar a la vez se **vuelve a revisar dentro del servicio con la
   fila bloqueada** (`lockForUpdate`, orden: estudiante → matrícula → grupo → consecutivo) y se rechaza con
   `ValidationException`; la Form Request sola no basta. Una matrícula vigente por estudiante también la exige la BD
@@ -203,6 +204,12 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   Las escrituras del estudiante en el Aula bloquean su fila de `users` y su matrícula (en ese orden) y leen la evaluación o
   la actividad con bloqueo **compartido** (todo el grupo responde a la vez); la hora de llegada se toma antes de esperar
   bloqueos y el archivo se guarda antes de la transacción (auditoría del panel Estudiante, ES16).
+  **Los dos lados de cada carrera bloquean la misma fila** (auditoría general, 03-12-2026): asignar un docente
+  (`Curso::asignarDocente`, que además exige que siga activo) y desactivarlo o cambiarlo de sede bloquean al docente; abrir un
+  grupo y dejar de ofrecer o desactivar la carrera bloquean la carrera; matricular (el controlador revisa otra vez los
+  documentos) y marcar un documento, o cambiar de sede al estudiante en el panel general, bloquean al estudiante; editar,
+  finalizar y cambiar el horario de un grupo lo bloquean (Horarios bloquea también al docente y vuelve a mirar los cruces);
+  editar o anular un egreso y archivar un comunicado los leen bloqueados y rechazan lo que otra persona ya cambió.
 - Los datos de prueba se insertan **directo en la BD** (no seeders), sin
   marcarlos como ficticios.
 - Datos propios de un rol van en una tabla de perfil 1 a 1 con `users`
@@ -487,7 +494,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   `dinero` = índices de columnas en pesos: número con formato en Excel, "$ 1.234" en Word y PDF; sin `filtros` los lee de
   los controles visibles). Word y PDF llevan el encabezado de ESAT y la sede; el PDF pasa a oficio horizontal con más de
   12 columnas y no parte palabras. Librerías por CDN con versión exacta e integridad, pedidas solo al exportar: ExcelJS
-  4.4.0, jsPDF 2.5.1 + AutoTable 3.8.4 y docx 9.5.1 (sin internet, avisa que no pudo). En `.xlsx` un texto nunca es
+  4.4.0, jsPDF 4.2.0 + AutoTable 5.0.9 (se engancha solo a `window.jspdf`; 03-12-2026, la 2.5.1 tenía avisos públicos) y
+  docx 9.5.1 (sin internet, avisa que no pudo). En `.xlsx` un texto nunca es
   fórmula. Reportes conserva "Imprimir"; en Excel van las columnas de `t.excel`. Al agregarlo a otra pantalla, usar ese
   módulo (no volver al CSV).
   - La app corre en hora de Colombia (`config/app.php` → `America/Bogota`).
@@ -511,6 +519,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     producción todo enlace sale de `APP_URL` (`URL::forceRootUrl` y `forceScheme('https')` en `AppServiceProvider`): con
     otro Host, el enlace de recuperar la clave apuntaba a ese sitio (AG5);
   - `composer audit` debe dar 0 antes de publicar (02-12-2026: se actualizó Laravel a 12.75 y Symfony a 7.4.2x, AG2);
+  - `POST /confirm-password` (de Breeze, sin uso) con `throttle:6,1`; cambiar la clave en el perfil cierra las demás
+    sesiones de la cuenta y recuperarla por correo cierra todas (`SesionesService::cerrarSesiones`);
+  - en producción con HTTPS, `Strict-Transport-Security` (HSTS, `CabecerasDeSeguridad`);
+  - el disco privado no tiene rutas `/storage` (`'serve' => false`): todo archivo se descarga por su controlador;
   - sin CSP todavía: los paneles pasan sus datos en `<script>` en línea y haría falta un nonce.
 - **Login** (`LoginRequest`): una cuenta con `activo=0` no puede ingresar, y cada ingreso
   guarda `users.ultimo_acceso` (también el de la cookie "Recordarme": listener de `Login` en `AppServiceProvider`, B22). El middleware `EnsureAccountIsEnabled` (agregado al grupo `web` en
@@ -640,7 +652,7 @@ Sitio público (una página por programa y escuela, rutas de siempre, cierre del
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 476 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 493 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -713,11 +725,14 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
   - **Errores recientes**: los últimos 10 de nivel ERROR o peor de `storage/logs` (los 3 registros más nuevos, el final de
     cada uno), y cuántos en la semana;
   - **Espacio**: base de datos, archivos subidos (`storage/app/private`) y libre en el disco;
-  - **Configuración**: entorno, depuración apagada, HTTPS, archivos de 10 MB, PHP, Laravel y zona horaria (lo de
+  - **Configuración**: entorno, depuración apagada, `APP_KEY`, HTTPS, cookie de sesión solo por HTTPS, sesiones cifradas,
+    `LOG_LEVEL` sin depuración, archivos de 10 MB y envío de 11 MB (`post_max_size`), PHP, Laravel y zona horaria (lo de
     `DESPLIEGUE.md`);
   - **Modo mantenimiento** (`POST superadmin/sistema/mantenimiento`, auditoría): `php artisan down` con un pase secreto que el
     Superadmin toma en el mismo paso (cookie `laravel_maintenance`); sin `--render`, así la página 503 se arma con la sesión de
-    cada visitante (con `--render` les mostraba el botón a `/superadmin`). Apagarlo es `up`.
+    cada visitante (con `--render` les mostraba el botón a `/superadmin`). Apagarlo es `up`. Si `down` o `up` no
+    funcionan (por ejemplo, `storage` sin permiso), responde 422 en vez de decir que quedó prendido; sin el pase, se apaga por
+    SSH con `php artisan up` (`DESPLIEGUE.md` §10). En las pruebas el modo mantenimiento va en memoria (driver `cache`/`array`).
 - **Admin de ESAT** (`administradores.blade.php`, ruta `/superadmin/administradores`; decidido con el usuario el
   24-11-2026): el Superadmin crea y maneja **las cuentas del Admin** (rol `admin_general`, sin sede; **puede haber varias**
   desde el 02-12-2026, lo pidió el usuario: si cambia la persona encargada se crea la nueva y se desactiva la vieja); las
@@ -775,7 +790,10 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
   - **Finanzas** (`finanzas/index`, `fin-`): sede + mes; pestañas Recaudo (recibo imprimible), Cartera (a hoy, por
     edades, WhatsApp al contacto de emergencia si es menor), Contabilidad (ingresos − egresos) y Devoluciones. Solo consulta.
   - **Comunicados** (`comunicados/index`, `com-`): publicar a todas o algunas sedes por rol (ahora, programar,
-    borrador); un publicado no cambia de destinatarios; archivar con motivo; eliminar solo borradores propios.
+    borrador); un publicado no cambia de destinatarios; archivar con motivo; eliminar solo borradores propios (o los de un
+    Admin que ya no está activo), y las copias que archivó la administración de una sede no se borran con el envío.
+  - Al volver al panel general con un aviso del servidor ("Primero elige en qué sede vas a trabajar"), el layout lo muestra
+    (`.app-aviso-servidor`).
   - **Reportes** (`reportes/index`, `rep-`): por mes y sede: matriculados, novedades, recaudo, ingresos y egresos,
     cartera por edades (a hoy). Imprimir y Excel.
   - **Auditoría** (`auditoria/index`, `aud-`): filtros de periodo, sede, persona y acción; detalle; exportar.
@@ -946,7 +964,11 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
   "Anteriores", que también tiene los finalizados), Asistencia, Notas y Aula, con lo de las fechas en que lo tuvo: sus
   clases (`datos.js` solo arma esas), su asistencia, los estudiantes que estaban, los módulos que pasaron y lo que se publicó
   en el Aula (y sus archivos). `PanelDocenteService::aCargoAntes` / `cursosAnteriores`; para escribir sigue valiendo solo
-  `curso()` (el grupo que tiene hoy). Si el grupo no había empezado, el anterior no conserva nada. Pruebas en
+  `curso()` (el grupo que tiene hoy). Si el grupo no había empezado, el anterior no conserva nada. **Cada vez que lo tuvo
+  cuenta por separado** (`aCargo.periodos`, `PanelDocenteService::enPeriodo`/`cruzaPeriodo`, también en `datos.js`): Ríos →
+  Gómez → Ríos no ve lo de cuando lo tenía Gómez. De un grupo que ya no tiene no le llegan celulares ni contactos de emergencia
+  (ficha, quién leyó sus comunicados), el Aula solo trae lo publicado, respondido y entregado en sus fechas (y solo descarga
+  esas entregas), y no edita lo que publicó a ese grupo (archivar sí; auditoría general, 03-12-2026). Pruebas en
   `tests/Feature/Docente/DocenteAnteriorTest.php`.
 - Enlaces directos: `asistencia?grupo=ID&fecha=AAAA-MM-DD`, `notas?grupo=ID&modulo=ID`,
   `grupos?grupo=ID` (abre la ficha). Inicio y Mis grupos los usan.

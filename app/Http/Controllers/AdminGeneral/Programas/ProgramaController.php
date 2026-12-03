@@ -115,6 +115,7 @@ class ProgramaController extends Controller
     /** Activo ⇄ inactivo. No se desactiva con grupos vigentes en alguna sede. */
     public function estado(Request $request, Programa $programa): JsonResponse
     {
+        $programa = Programa::whereKey($programa->id)->lockForUpdate()->firstOrFail();   // M13, como oferta()
         EstadoEsperado::revisar($request, (string) $programa->estado);   // AG11
         $activar = $programa->estado === 'inactivo';
         if (! $activar && $error = $programa->impedimentoParaRetirar()) {
@@ -129,6 +130,8 @@ class ProgramaController extends Controller
     /** Ofrece o deja de ofrecer el programa en una sede (no se quita con grupos vigentes allí). */
     public function oferta(Request $request, Programa $programa, Sede $sede): JsonResponse
     {
+        // Con la carrera bloqueada (abrir un grupo bloquea la misma fila): sus grupos se cuentan con lo que hay ahora (M13)
+        $programa = Programa::whereKey($programa->id)->lockForUpdate()->firstOrFail();
         $ofrece = $programa->sedes()->where('sedes.id', $sede->id)->exists();
         EstadoEsperado::revisar($request, $ofrece ? 'ofrecida' : 'no_ofrecida');   // AG11
         $corto = str_replace('Técnico Laboral en ', '', $programa->nombre);

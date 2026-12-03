@@ -14,9 +14,12 @@ use Illuminate\Validation\Validator;
 
 class GrupoRequest extends FormRequest
 {
+    /** Un grupo de otra sede: 403 antes de validar (el 422 mostraba su nombre, su fin y sus estudiantes; M12). */
     public function authorize(): bool
     {
-        return true;
+        $curso = $this->route('curso');
+
+        return ! $curso || $curso->sede_id === (int) $this->user()->sedeTrabajoId();
     }
 
     public function rules(): array
@@ -127,7 +130,7 @@ class GrupoRequest extends FormRequest
                 if ($error = $horario->fueraDeJornada($this->input('jornada'), $sesiones)) {
                     $v->errors()->add('jornada', "Su horario actual no cabe en esa jornada. {$error} Ajusta primero el horario en Horarios.");
                 }
-                if ($error = $horario->excedeTope($programa, $sesiones, $inicio, $fin)) {
+                if ($error = $horario->excedeTopeDelGrupo($curso, $programa, $sesiones, $inicio, $fin)) {
                     $v->errors()->add('fecha_inicio', $error);
                 }
                 if ($this->filled('docente_id') && $error = $horario->cruceDocente($this->integer('docente_id'), $sesiones, $inicio, $fin, $curso->id)) {

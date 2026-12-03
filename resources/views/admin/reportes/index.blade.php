@@ -96,7 +96,9 @@ var REP_CFG = {
     hoy: @json(today()->toDateString()),
     ahora: @json(now()->format('Y-m-d H:i')),
     admin: @json(trim(auth()->user()->nombres.' '.auth()->user()->apellidos)),
-    logo: @json(asset('assets/img/logo.png'))
+    logo: @json(asset('assets/img/logo.png')),
+    // Nombre, NIT y licencia de Admin › Configuración (antes escritos a mano en reportes.js, auditoría general)
+    institucion: @json(\App\Models\Institucional\Configuracion::institucion())
 };
 var REP_DATOS = @json($datos);
 </script>

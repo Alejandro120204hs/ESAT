@@ -68,6 +68,9 @@ class ComunicadoController extends Controller
     public function destroy(Comunicado $comunicado): JsonResponse
     {
         abort_unless($comunicado->autor?->role === RolUsuario::AdminGeneral, 403);
+        // Solo los propios (CLAUDE.md): con varias cuentas de Admin, uno no borra el trabajo de otro. Los de un Admin que ya no
+        // está activo (cambió la persona encargada) sí, para que no queden para siempre (auditoría general)
+        abort_unless($comunicado->autor_id === auth()->id() || ! $comunicado->autor->activo, 403, 'Ese borrador es de otro Admin.');
         if ($comunicado->estado !== 'borrador') {
             return response()->json(['message' => 'Solo se eliminan los borradores.'], 422);
         }

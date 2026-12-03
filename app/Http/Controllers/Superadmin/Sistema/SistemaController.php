@@ -59,13 +59,19 @@ class SistemaController extends Controller
             $secreto = Str::random(32);
             // Sin --render: la página 503 se arma en cada visita con la sesión de quien entra (con --render quedaba armada
             // con la del Superadmin y le mostraba a todos el botón "Ir a mi panel" hacia /superadmin)
-            Artisan::call('down', ['--secret' => $secreto, '--retry' => 60]);
+            // Si no se pudo (por ejemplo, storage sin permiso de escritura) se dice: antes el panel decía "prendido" y el sitio
+            // seguía atendiendo (auditoría general)
+            if (Artisan::call('down', ['--secret' => $secreto, '--retry' => 60]) !== 0 || ! app()->maintenanceMode()->active()) {
+                return response()->json(['ok' => false, 'message' => 'No se pudo prender el modo mantenimiento: revisa que la carpeta storage/framework se pueda escribir.'], 422);
+            }
             Auditoria::registrar('desactivar', $u, 'Prendió el modo mantenimiento: la plataforma no atiende a nadie más.');
 
             return response()->json(['ok' => true, 'bypass' => '/'.$secreto,
                 'mensaje' => 'Modo mantenimiento prendido: solo tú puedes entrar. Apágalo cuando termines.']);
         }
-        Artisan::call('up');
+        if (Artisan::call('up') !== 0 || app()->maintenanceMode()->active()) {
+            return response()->json(['ok' => false, 'message' => 'No se pudo apagar el modo mantenimiento. Por SSH, en la carpeta de la plataforma: php artisan up'], 422);
+        }
         Auditoria::registrar('activar', $u, 'Apagó el modo mantenimiento: la plataforma vuelve a atender a todos.');
 
         return response()->json(['ok' => true, 'mensaje' => 'Modo mantenimiento apagado: la plataforma volvió a atender a todos.']);

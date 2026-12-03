@@ -9,6 +9,7 @@ use App\Models\Finanzas\Recaudo;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel Admin › Contabilidad de una sede: ingresos (lo recaudado en Pagos, sin recibos anulados) contra
@@ -60,15 +61,20 @@ class ContabilidadService
     /** Edita los datos; el comprobante y quién lo registró no cambian. Devuelve los campos que cambiaron. */
     public function editar(Egreso $egreso, array $datos): array
     {
-        $egreso->fill($this->campos($datos));
-        $cambios = array_keys($egreso->getDirty());
-        $egreso->save();
+        // Bloqueado y leído otra vez (M13): uno que otra persona anuló entre tanto ya no se edita (auditoría general)
+        $e = $this->bloquearSinAnular($egreso);
+        $e->fill($this->campos($datos));
+        $cambios = array_keys($e->getDirty());
+        $e->save();
+        $egreso->refresh();   // quien llamó sigue con su instancia: que vea lo guardado
 
         return $cambios;
     }
 
     public function anular(Egreso $egreso, string $motivo): Egreso
     {
+        // Dos anulaciones a la vez: la segunda ya lo encuentra anulado y no pisa el motivo ni deja otra línea en la auditoría
+        $egreso = $this->bloquearSinAnular($egreso);
         $egreso->update([
             'anulado_en'       => now(),
             'anulado_por'      => auth()->id(),
@@ -76,6 +82,16 @@ class ContabilidadService
         ]);
 
         return $egreso->load(['registradoPor', 'anuladoPor']);
+    }
+
+    private function bloquearSinAnular(Egreso $egreso): Egreso
+    {
+        $e = Egreso::whereKey($egreso->id)->lockForUpdate()->firstOrFail();
+        if ($e->anulado_en) {
+            throw ValidationException::withMessages(['motivo' => 'Ese egreso ya está anulado: otra persona lo acaba de anular. Recarga la página.']);
+        }
+
+        return $e;
     }
 
     /** Mismo formato que lee contabilidad.js. */

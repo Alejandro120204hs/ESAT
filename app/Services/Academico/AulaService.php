@@ -536,8 +536,15 @@ class AulaService
         $materiales = $materiales->map(fn (Collection $xs) => $xs->filter($suyo));
 
         return $cursos->map(function (Curso $c) use ($evaluaciones, $actividades, $materiales, $ahora, $aCargo) {
-            $estudiantes = $c->matriculas->where('estado', 'activo')->sortBy(fn (Matricula $m) => $m->estudiante->apellidos.' '.$m->estudiante->nombres)
+            $periodo = $aCargo[$c->id] ?? null;
+            // Un grupo que ya no tiene: quienes estuvieron en él en sus fechas, no los de hoy (auditoría general)
+            $matriculas = $periodo
+                ? $c->matriculas->concat($c->matriculasDelHistorial ?? collect())->unique('id')
+                    ->filter(fn (Matricula $m) => collect($m->ventanasEn($c))->contains(fn ($v) => PanelDocenteService::cruzaPeriodo($periodo, $v['desde'], $v['hasta'] ?: null)))
+                : $c->matriculas->where('estado', 'activo');
+            $estudiantes = $matriculas->unique('estudiante_id')->sortBy(fn (Matricula $m) => $m->estudiante->apellidos.' '.$m->estudiante->nombres)
                 ->map(fn (Matricula $m) => ['id' => $m->estudiante_id, 'nombre' => trim($m->estudiante->nombres.' '.$m->estudiante->apellidos), 'modulos' => null])->values();
+            $enSusFechas = fn ($fecha) => ! $periodo || PanelDocenteService::enPeriodo($periodo, Carbon::parse($fecha)->toDateString());
             // Quien repite aquí un módulo (02-12-2026): está en el Aula de ese módulo (modulos = los que repite)
             $repiten = Repeticion::where('curso_id', $c->id)->with('calificacion.matricula.estudiante')->get()
                 ->filter(fn (Repeticion $r) => $r->calificacion->matricula->estado === 'activo' && $r->calificacion->repeticion?->id === $r->id)
@@ -583,7 +590,7 @@ class AulaService
                         'enunciado' => $p->enunciado,
                         'opciones'  => $p->opciones->sortBy('id')->map(fn (Opcion $o) => ['id' => $o->id, 'texto' => $o->texto, 'correcta' => $o->es_correcta])->values()->all(),
                     ])->values()->all(),
-                    'respuestas'  => (object) $ev->respuestasEstudiante->groupBy('estudiante_id')->map(fn (Collection $rs) => [
+                    'respuestas'  => (object) $ev->respuestasEstudiante->filter(fn ($r) => $enSusFechas($r->created_at))->groupBy('estudiante_id')->map(fn (Collection $rs) => [
                         'fecha'    => $rs->min('created_at')->format('Y-m-d H:i'),
                         'aciertos' => $rs->where('es_correcta', true)->count(),
                         'nota'     => Evaluacion::nota($rs->where('es_correcta', true)->count(), $ev->preguntas->count()),
@@ -598,7 +605,7 @@ class AulaService
                     'cerrada'       => $a->fecha_limite->lte($ahora),
                     'creada'        => $a->created_at->format('Y-m-d H:i'),
                     'adjunto'       => $this->adjuntoDatos($a, route('docente.aula.guia', $a)),
-                    'entregas'      => (object) $a->entregas->keyBy('estudiante_id')
+                    'entregas'      => (object) $a->entregas->filter(fn (Entrega $e) => $enSusFechas($e->fecha_entrega ?? $e->created_at))->keyBy('estudiante_id')
                         ->map(fn (Entrega $e) => $this->entregaDatos($e, route('docente.aula.archivo', $e)) + ['id' => $e->id])->all(),
                     // Correcciones que pidió (01-12-2026): {estudianteId: [{motivo, hasta, nota, comentario}]}
                     'oportunidades' => (object) $a->oportunidades->groupBy('estudiante_id')->map(fn (Collection $os) => $os->map->datos()->values())->all(),
@@ -820,7 +827,7 @@ class AulaService
             foreach ($d['notas'] as $estId => $porTrabajo) {
                 foreach ($d['trabajos'] as $clave => $t) {
                     if (isset($porTrabajo[$clave])) {
-                        $out[$cursoId][$estId][$t['moduloId']][] = ['tipo' => $t['tipo'], 'titulo' => $t['titulo']] + $porTrabajo[$clave];
+                        $out[$cursoId][$estId][$t['moduloId']][] = ['tipo' => $t['tipo'], 'titulo' => $t['titulo'], 'abre' => $t['abre']] + $porTrabajo[$clave];
                     }
                 }
             }
@@ -923,9 +930,24 @@ class AulaService
     /** Promedio del Aula de un estudiante en un módulo de un grupo (un decimal), o null si no tiene nada que cuente. */
     public function promedioAula(Curso $curso, int $estudianteId, int $moduloId, ?CarbonInterface $ahora = null): ?float
     {
-        $lista = $this->notasPorModulo(collect([$curso]), $ahora)[$curso->id][$estudianteId][$moduloId] ?? [];
+        return $this->promediosAula($curso, $moduloId, $ahora)[$estudianteId] ?? null;
+    }
 
-        return $lista ? CursoModuloPeso::promedio(array_column($lista, 'nota')) : null;
+    /**
+     * El promedio del Aula de cada estudiante en un módulo del grupo, leyendo el Aula una sola vez: [estudiante_id => promedio].
+     * Recalcular, validar y guardar las notas de todo un grupo antes leían el Aula completa una vez por estudiante (auditoría
+     * general).
+     */
+    public function promediosAula(Curso $curso, int $moduloId, ?CarbonInterface $ahora = null): array
+    {
+        $out = [];
+        foreach ($this->notasPorModulo(collect([$curso]), $ahora)[$curso->id] ?? [] as $estId => $mods) {
+            if ($lista = $mods[$moduloId] ?? []) {
+                $out[$estId] = CursoModuloPeso::promedio(array_column($lista, 'nota'));
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -947,6 +969,7 @@ class AulaService
         $notas = Calificacion::where('curso_id', $cursoId)->where('programa_modulo_id', $moduloId)
             ->when($estudianteId, fn ($q) => $q->whereHas('matricula', fn ($m) => $m->where('estudiante_id', $estudianteId)))
             ->with('matricula')->lockForUpdate()->get();
+        $promedios = $peso ? $this->promediosAula($curso, $moduloId) : [];
         foreach ($notas as $c) {
             // Solo la nota viva: matrícula activa, sin habilitación (la reemplaza sin mezclarse) y sin repetición asignada
             // (perdió también la habilitación). Antes, subir el peso del Aula aprobaba a quien ya repite, y cambiaba la nota
@@ -955,7 +978,7 @@ class AulaService
                 continue;
             }
             $docente = $c->nota_docente ?? $c->nota;
-            $aula = $peso ? $this->promedioAula($curso, $c->matricula->estudiante_id, $moduloId) : null;
+            $aula = $peso ? ($promedios[$c->matricula->estudiante_id] ?? null) : null;
             $c->fill(['nota' => CursoModuloPeso::nota($docente, $aula, $peso), 'nota_docente' => $peso ? $docente : null,
                 'nota_aula' => $peso ? $aula : null, 'peso_aula' => $peso ?: null]);
             if ($c->isDirty()) {

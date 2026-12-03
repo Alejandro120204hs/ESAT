@@ -194,3 +194,9 @@ php artisan up
 ```
 
 Antes de actualizar, sacar un respaldo de la base de datos.
+
+**Modo mantenimiento sin el pase.** Si se prende desde el Superadmin (Estado del sistema) y se pierde el pase (dura 12 horas
+y es de un solo navegador), se apaga por SSH en la carpeta de la plataforma con `php artisan up`.
+
+**Dependencias.** Antes de publicar y en cada actualización, `composer audit` debe decir que no hay avisos de seguridad; si
+los hay, `composer update` del paquete y correr las pruebas.

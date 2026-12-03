@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use App\Services\Sistema\SesionesService;
 
 class NewPasswordController extends Controller
 {
@@ -51,6 +52,8 @@ class NewPasswordController extends Controller
                     'password' => Hash::make($request->password),
                     'remember_token' => Str::random(60),
                 ])->save();
+                // Recuperar la clave cierra todas sus sesiones abiertas (auditoría general)
+                app(SesionesService::class)->cerrarSesiones($user);
 
                 event(new PasswordReset($user));
             }

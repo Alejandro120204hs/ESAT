@@ -9,7 +9,9 @@ use App\Services\Academico\MatriculaService;
 use App\Services\Finanzas\PagoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Tests\TestCase;
 
 /**
@@ -35,6 +37,7 @@ class AuditoriaGeneralTest extends TestCase
 
     protected function tearDown(): void
     {
+        SymfonyRequest::setTrustedHosts([]);
         Carbon::setTestNow();
         parent::tearDown();
     }
@@ -188,6 +191,185 @@ class AuditoriaGeneralTest extends TestCase
         // Sin pulsar "Volver al panel general", crea una escuela desde el panel general
         $this->postJson('/general/escuelas', ['nombre' => 'Belleza'])->assertCreated();
         $this->assertNull(\App\Models\Sistema\Auditoria::where('user_id', $general->id)->where('descripcion', 'like', '%Belleza%')->value('sede_id'));
+    }
+
+    /* ── Bajos: cuentas, sesiones, publicación y sitio ── */
+
+    public function test_bajos_confirmar_la_clave_tiene_limite(): void
+    {
+        $this->actingAs($this->admin);
+        for ($i = 0; $i < 6; $i++) {
+            $this->post('/confirm-password', ['password' => "mala$i"])->assertSessionHasErrors('password');
+        }
+        $this->post('/confirm-password', ['password' => 'mala7'])->assertStatus(429);
+    }
+
+    public function test_bajos_cambiar_la_clave_cierra_las_otras_sesiones(): void
+    {
+        config(['session.driver' => 'database']);
+        DB::table('sessions')->insert(['id' => 'sesion-en-otro-computador', 'user_id' => $this->admin->id, 'payload' => '', 'last_activity' => time()]);
+        $this->actingAs($this->admin)->put('/password', ['current_password' => 'password', 'password' => 'Nueva-clave-2026', 'password_confirmation' => 'Nueva-clave-2026'])
+            ->assertSessionHasNoErrors();
+        $this->assertFalse(DB::table('sessions')->where('id', 'sesion-en-otro-computador')->exists());
+    }
+
+    public function test_bajos_estado_del_sistema_revisa_lo_de_despliegue(): void
+    {
+        $textos = collect(app(\App\Services\Sistema\EstadoSistemaService::class)->configuracion()['puntos'])->pluck('texto')->all();
+        foreach (['Clave de la aplicación (APP_KEY)', 'Cookie de sesión solo por HTTPS', 'Sesiones cifradas', 'Registro sin detalle de depuración', 'Envío de formularios de hasta 11 MB'] as $t) {
+            $this->assertContains($t, $textos);
+        }
+    }
+
+    public function test_bajos_publicacion_sin_rutas_storage_con_hsts_y_sin_el_brief_ni_el_correo_en_la_url(): void
+    {
+        $this->assertFalse(collect(app('router')->getRoutes())->contains(fn ($r) => str_starts_with($r->uri(), 'storage/')), 'Sin rutas /storage del disco privado');
+
+        // En producción solo se atiende el dominio de APP_URL (AG5): la petición va a ese dominio, por HTTPS
+        $this->app['env'] = 'production';
+        $this->get('https://'.parse_url((string) config('app.url'), PHP_URL_HOST).'/')->assertOk()->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+        $this->get('https://atacante.example/')->assertStatus(400);
+        $this->app['env'] = 'testing';
+        SymfonyRequest::setTrustedHosts([]);   // la lista de dominios es estática: no debe pasar a las otras peticiones
+        $this->get('http://localhost/')->assertHeaderMissing('Strict-Transport-Security');
+
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringNotContainsString('THESIS:', $html, 'El contrato de diseño no sale en el HTML');
+        $this->assertDoesNotMatchRegularExpression('/id="newsletterEmail"[^>]*name=/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="email"[^>]*id="newsletterEmail"/', $html);
+    }
+
+    public function test_bajos_una_redireccion_que_viene_de_un_error_deshace_lo_escrito(): void
+    {
+        $antes = DB::table('configuraciones')->count();
+        $request = \Illuminate\Http\Request::create('/admin/algo', 'POST');
+        $respuesta = (new \App\Http\Middleware\TransaccionEscritura)->handle($request, function () {
+            DB::table('configuraciones')->insert(['clave' => 'prueba_transaccion', 'valor' => '1']);
+
+            return redirect('/')->withException(ValidationException::withMessages(['x' => 'mal']));
+        });
+        $this->assertTrue($respuesta->isRedirection());
+        $this->assertSame($antes, DB::table('configuraciones')->count());
+    }
+
+    /* ── Bajos: grupos, académico y documentos impresos ── */
+
+    public function test_bajos_reabrir_un_grupo_revisa_que_la_sede_siga_ofreciendo_la_carrera(): void
+    {
+        $p = $this->programa(['Mañana'], 1600, 10);
+        $grupo = $this->grupo($p, 'Mañana', $this->docente(), 'planificacion', '2027-01-11');
+        $this->patchJson("/admin/cursos/{$grupo->id}/estado", ['cerrar' => true, 'desde' => 'planificacion'])->assertOk();
+        $p->sedes()->detach($this->sede->id);
+        $r = $this->patchJson("/admin/cursos/{$grupo->id}/estado", ['desde' => 'finalizado'])->assertStatus(422);
+        $this->assertStringContainsString('ya no ofrece esta carrera', $r->json('message'));
+        $this->assertSame('finalizado', $grupo->fresh()->estado);
+    }
+
+    public function test_bajos_grupos_revisa_el_tope_de_horas_con_lo_ya_dictado(): void
+    {
+        // 400 h en 12 meses; empezó el 7-sep con 4 h los lunes y ya tiene asistencia
+        $docente = $this->docente();
+        $p = $this->programa(['Mañana'], 400, 12);
+        $grupo = $this->grupo($p, 'Mañana', $docente, 'activo', '2026-09-07', [$this->sesion('Lunes', '07:00', '11:00')]);
+        \App\Models\Academico\Asistencia::create(['curso_id' => $grupo->id, 'estudiante_id' => User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id])->id,
+            'fecha' => '2026-09-07', 'estado' => 'presente', 'registrado_por' => $docente->id]);
+        // Desde mañana, 8 h por semana: lo dictado más lo que viene cabe en las 400 h (con el horario nuevo sobre todo el año no)
+        $this->putJson("/admin/horarios/{$grupo->id}", ['docente_id' => $docente->id,
+            'sesiones' => [$this->sesion('Lunes', '07:00', '11:00'), $this->sesion('Miércoles', '07:00', '11:00')]])->assertOk();
+        // Cambiarle algo al grupo ya no choca con el tope
+        $this->putJson("/admin/cursos/{$grupo->id}", ['programa_id' => $p->id, 'docente_id' => $docente->id, 'jornada' => 'Mañana',
+            'fecha_inicio' => '2026-09-07', 'estado' => 'activo'])->assertOk();
+    }
+
+    public function test_bajos_editar_un_grupo_o_un_docente_de_otra_sede_no_muestra_sus_datos(): void
+    {
+        $otra = $this->otraSede();
+        $grupo = $this->grupo($this->programa(['Mañana'], 1600, 10), 'Mañana', null, 'activo', '2026-09-07', [], $otra);
+        $this->putJson("/admin/cursos/{$grupo->id}", ['estado' => 'finalizado'])->assertForbidden();
+        $docente = $this->docente('activo', $otra);
+        $this->putJson("/admin/docentes/{$docente->id}", [])->assertForbidden();
+    }
+
+    public function test_bajos_los_documentos_impresos_usan_los_datos_de_configuracion(): void
+    {
+        \App\Models\Institucional\Configuracion::guardar('institucion_nombre', 'Escuela de Prueba ESAT');
+        // El encabezado de la hoja de Reportes y el del recibo de Finanzas (antes escritos a mano)
+        $this->get('/admin/reportes')->assertOk()->assertSee('institucion: {"nombre":"Escuela de Prueba ESAT"', false);
+        $general = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $this->actingAs($general)->get('/general/finanzas')->assertOk()->assertSee('<p class="fin-modal-sub">Escuela de Prueba ESAT · NIT', false);
+    }
+
+    /* ── Bajos: concurrencia (M13), con una instancia vieja como la que validó la Form Request ── */
+
+    public function test_bajos_un_egreso_no_se_anula_dos_veces(): void
+    {
+        $e = \App\Models\Finanzas\Egreso::create(['sede_id' => $this->sede->id, 'comprobante' => 'CE-2026-00001', 'fecha' => '2026-11-01',
+            'categoria' => 'arriendo', 'concepto' => 'Arriendo de noviembre', 'beneficiario' => 'Inmobiliaria', 'valor' => 900000,
+            'metodo_pago' => 'Efectivo', 'registrado_por' => $this->admin->id]);
+        $vieja = $e->fresh();
+        app(\App\Services\Finanzas\ContabilidadService::class)->anular($e, 'Se registró dos veces');
+        $this->expectException(ValidationException::class);
+        app(\App\Services\Finanzas\ContabilidadService::class)->anular($vieja, 'Otro motivo');
+    }
+
+    public function test_bajos_un_comunicado_archivado_no_cambia_su_motivo(): void
+    {
+        $c = \App\Models\Comunicacion\Comunicado::create(['sede_id' => $this->sede->id, 'autor_id' => $this->admin->id, 'titulo' => 'Aviso',
+            'mensaje' => 'Texto', 'destino' => 'sede', 'estado' => 'publicado', 'publicado_en' => now()]);
+        $vieja = $c->fresh();
+        app(\App\Services\Comunicacion\ComunicadoService::class)->archivar($c, 'Ya pasó la fecha');
+        try {
+            app(\App\Services\Comunicacion\ComunicadoService::class)->archivar($vieja, 'Otro motivo');
+            $this->fail('Archivó dos veces');
+        } catch (ValidationException) {
+            $this->assertSame('Ya pasó la fecha', $c->fresh()->motivo_archivo);
+        }
+    }
+
+    public function test_bajos_no_se_asigna_un_docente_que_ya_no_esta_activo(): void
+    {
+        $docente = $this->docente();
+        $grupo = $this->grupo($this->programa(['Mañana'], 1600, 10), 'Mañana', null, 'planificacion', '2027-01-11');
+        $docente->docentePerfil()->update(['estado' => 'inactivo']);   // otra persona lo desactivó mientras tanto
+        $this->expectException(ValidationException::class);
+        $grupo->asignarDocente($docente->id);
+    }
+
+    /* ── Bajos: comunicados y Admin general ── */
+
+    public function test_bajos_la_administracion_no_descarga_el_adjunto_del_borrador_de_un_docente(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake(\App\Services\Comunicacion\ComunicadoService::disco());
+        \Illuminate\Support\Facades\Storage::disk(\App\Services\Comunicacion\ComunicadoService::disco())->put('comunicados/prueba.pdf', '%PDF');
+        $grupo = $this->grupo($this->programa(['Mañana'], 1600, 10), 'Mañana', $this->docente(), 'activo', '2026-09-07');
+        $c = \App\Models\Comunicacion\Comunicado::create(['sede_id' => $this->sede->id, 'autor_id' => $grupo->docente()->id, 'titulo' => 'Borrador',
+            'destino' => 'grupo', 'curso_id' => $grupo->id, 'estado' => 'borrador', 'adjunto_ruta' => 'comunicados/prueba.pdf', 'adjunto_nombre' => 'a.pdf']);
+        $this->get("/admin/comunicados/{$c->id}/adjunto")->assertNotFound();
+        $c->update(['estado' => 'publicado', 'publicado_en' => now()]);
+        $this->get("/admin/comunicados/{$c->id}/adjunto")->assertOk();
+    }
+
+    public function test_bajos_el_admin_no_borra_copias_archivadas_ni_borradores_de_otro_admin(): void
+    {
+        $a = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $b = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $otra = $this->otraSede();
+        $datos = ['autor_id' => $a->id, 'titulo' => 'Para todas', 'destino' => 'sede', 'lote' => 'lote-prueba'];
+        $aqui = \App\Models\Comunicacion\Comunicado::create($datos + ['sede_id' => $this->sede->id, 'estado' => 'borrador']);
+        $archivada = \App\Models\Comunicacion\Comunicado::create($datos + ['sede_id' => $otra->id, 'estado' => 'archivado', 'archivado_en' => now(),
+            'archivado_por' => $this->admin->id, 'motivo_archivo' => 'No aplica en esta sede']);
+
+        $this->actingAs($b)->deleteJson("/general/comunicados/{$aqui->id}")->assertForbidden();
+        $this->actingAs($a)->deleteJson("/general/comunicados/{$aqui->id}")->assertOk();
+        $this->assertFalse(\App\Models\Comunicacion\Comunicado::whereKey($aqui->id)->exists());
+        $this->assertTrue(\App\Models\Comunicacion\Comunicado::whereKey($archivada->id)->exists(), 'La copia archivada por la sede se queda');
+    }
+
+    public function test_bajos_el_admin_ve_por_que_volvio_al_panel_general(): void
+    {
+        $general = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $this->actingAs($general)->get('/admin/matriculas')->assertRedirect(route('general.dashboard'));
+        $this->get(route('general.dashboard'))->assertOk()->assertSee('Primero elige en qué sede vas a trabajar.');
     }
 
     /* ── Ayudas ── */

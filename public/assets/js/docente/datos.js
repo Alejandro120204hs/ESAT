@@ -67,7 +67,8 @@
         var hist = g.historial || g.horario, out = [];
         for (var d = parse(g.inicio); ymd(d) < g.fin; d = masDias(d, 1)) {
             var f = ymd(d), iso = diaIso(d);
-            if (g.aCargo && (f < g.aCargo.desde || f >= g.aCargo.hasta)) continue;
+            // Un grupo que ya no tiene: solo las clases de cada vez que lo tuvo (periodos por separado, auditoría general)
+            if (g.aCargo && !(g.aCargo.periodos || [[g.aCargo.desde, g.aCargo.hasta]]).some(function (p) { return f >= p[0] && f < p[1]; })) continue;
             var s = hist.find(function (x) { return x.diaIso === iso && (!x.desde || x.desde <= f) && (!x.hasta || x.hasta >= f); });
             if (s) out.push({ fecha: f, dia: s.dia, ini: s.ini, fin: s.fin });
         }

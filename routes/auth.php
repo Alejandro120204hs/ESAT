@@ -47,7 +47,8 @@ Route::middleware('auth')->group(function () {
     Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
         ->name('password.confirm');
 
-    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+    // Con límite: sin él, una sesión ajena abierta servía para adivinar la clave a toda velocidad (auditoría general)
+    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store'])->middleware('throttle:6,1');
 
     Route::put('password', [PasswordController::class, 'update'])->middleware('throttle:10,1')->name('password.update');
 

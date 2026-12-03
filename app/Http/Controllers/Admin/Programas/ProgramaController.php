@@ -54,6 +54,8 @@ class ProgramaController extends Controller
     /** Ofrece o deja de ofrecer un programa del catálogo en la sede (no se deja con grupos vigentes; no se ofrece uno inactivo). */
     public function oferta(Request $request, Programa $programa): JsonResponse
     {
+        // Con la carrera bloqueada (abrir un grupo bloquea la misma fila): sus grupos se cuentan con lo que hay ahora (M13)
+        $programa = Programa::whereKey($programa->id)->lockForUpdate()->firstOrFail();
         $sede = Sede::findOrFail($this->sedeId());
         $corto = str_replace('Técnico Laboral en ', '', $programa->nombre);
         $ofrece = $programa->sedes()->where('sedes.id', $sede->id)->exists();

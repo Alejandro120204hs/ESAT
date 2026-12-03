@@ -396,7 +396,8 @@
                 <div class="ini-novedades-accion">
                     <form class="ini-novedades-form" id="newsletterForm" novalidate>
                         <label for="newsletterEmail" class="sr-only">Correo electrónico</label>
-                        <input type="email" id="newsletterEmail" name="email" placeholder="tucorreo@ejemplo.com" required autocomplete="email">
+                        {{-- Sin name: el formulario solo lo atiende inicio.js; sin JS, el navegador ya no manda el correo en la URL --}}
+                        <input type="email" id="newsletterEmail" placeholder="tucorreo@ejemplo.com" required autocomplete="email">
                         <button type="submit" class="btn btn-accent">Suscribirme</button>
                     </form>
                     <p class="ini-novedades-nota" id="newsletterNote" role="status" aria-live="polite"></p>

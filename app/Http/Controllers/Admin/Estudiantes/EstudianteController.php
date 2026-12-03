@@ -129,6 +129,10 @@ class EstudianteController extends Controller
         abort_unless($documento->estudiante_id === $estudiante->id, 404);
         $entregado = $request->validate(['entregado' => ['required', 'boolean']], ['entregado.*' => 'Recarga la página e intenta de nuevo.'])['entregado'];
         $entregado = filter_var($entregado, FILTER_VALIDATE_BOOLEAN);
+        // Con el estudiante bloqueado (matricular bloquea la misma fila y revisa los documentos): no se matricula con un
+        // documento que alguien estaba desmarcando a la vez (M13, auditoría general)
+        User::whereKey($estudiante->id)->lockForUpdate()->first();
+        $documento = $documento->fresh();
 
         if ($entregado === (bool) $documento->entregado_en) {
             return response()->json(['ok' => true, 'entregado' => $entregado]);

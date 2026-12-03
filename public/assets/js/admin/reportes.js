@@ -10,6 +10,7 @@
     'use strict';
 
     var CFG = window.REP_CFG;
+    var INST = CFG.institucion || {};
     var D = window.REP_DATOS;
     var HOY = CFG.hoy;
     var MES_KEY = 'esat.admin.reportes.mes';
@@ -500,7 +501,7 @@
     }
     function hojaHtml(doc) {
         return '<header class="rep-hoja-cab"><div class="rep-hoja-marca"><img src="' + esc(CFG.logo) + '" alt="ESAT"><div>' +
-                '<strong>Escuela Nacional de Educación ESAT</strong><span>NIT 900820764-1 · Lic. Funcionamiento 5850</span>' +
+                '<strong>' + esc(INST.nombre || 'ESAT') + '</strong><span>' + esc(['NIT ' + (INST.nit || ''), INST.licencia ? 'Lic. Funcionamiento ' + INST.licencia : ''].filter(Boolean).join(' · ')) + '</span>' +
                 '<span>Sede ' + esc(D.sede.nombre) + (D.sede.ciudad ? ' · ' + esc(D.sede.ciudad) : '') + '</span></div></div>' +
             '<div class="rep-hoja-num"><span>' + esc(doc.para) + '</span><strong>' + esc((D.sede.ciudad ? D.sede.ciudad + ', ' : '') + larga(doc.generado)) + '</strong></div></header>' +
             '<h1 class="rep-hoja-titulo">' + esc(doc.titulo) + '</h1><p class="rep-hoja-filtros">' + esc(doc.sub) + '</p>' +

@@ -85,6 +85,7 @@ class NotasRequest extends FormRequest
 
             $estudiantes = $panel->estudiantes($this->curso)->keyBy('id');
             $peso = CursoModuloPeso::de($this->curso->id, $modulo->id);
+            $promedios = $peso ? app(AulaService::class)->promediosAula($this->curso, $modulo->id) : [];   // el Aula se lee una vez
             $conRepeticion = Calificacion::where('programa_modulo_id', $modulo->id)->whereHas('repeticiones')
                 ->whereIn('matricula_id', $estudiantes->reject(fn ($e) => isset($e['repite']))->pluck('matriculaId'))->pluck('matricula_id')->flip();
             foreach ($this->input('notas') as $id => $x) {
@@ -96,7 +97,7 @@ class NotasRequest extends FormRequest
                 $nombre = $e['nombres'];
                 [$n, $h] = [$x['n'], $x['h']];
                 // Con el Aula en la nota (01-12-2026), quien pierde es quien queda por debajo de 3,0 con la nota calculada
-                $final = is_float($n) && $peso ? CursoModuloPeso::nota($n, app(AulaService::class)->promedioAula($this->curso, $id, $modulo->id), $peso) : $n;
+                $final = is_float($n) && $peso ? CursoModuloPeso::nota($n, $promedios[$id] ?? null, $peso) : $n;
                 if (isset($e['repite'])) {
                     $r = ((array) $e['repite'])[$modulo->id] ?? null;
                     $error = match (true) {

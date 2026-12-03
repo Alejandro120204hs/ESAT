@@ -10,9 +10,12 @@ use Illuminate\Validation\Rule;
 
 class DocenteRequest extends FormRequest
 {
+    /** Un docente de otra sede: 403 antes de validar (el 422 mostraba su nombre y sus grupos; M12). */
     public function authorize(): bool
     {
-        return true;
+        $docente = $this->route('docente');
+
+        return ! $docente || (int) $docente->sede_id === (int) $this->user()->sedeTrabajoId();
     }
 
     /** Documento y teléfono se guardan solo con dígitos (el pasaporte admite letras). */

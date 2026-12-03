@@ -104,7 +104,9 @@ class ComunicacionService
             $lote = $c->lote ?: (string) Str::uuid();
             $filas->each(fn (Comunicado $f) => $f->lote ?: $f->update(['lote' => $lote]));
             if ($c->estadoActual() !== 'publicado') {
-                $filas->whereNotIn('sede_id', $sedes)->each(fn (Comunicado $f) => $this->comunicados->eliminar($f));
+                // Las copias que la administración de una sede ya archivó quedan (son su historia, auditoría general)
+                $filas->whereNotIn('sede_id', $sedes)->reject(fn (Comunicado $f) => $f->estadoActual() === 'archivado')
+                    ->each(fn (Comunicado $f) => $this->comunicados->eliminar($f));
                 foreach (array_diff($sedes, $filas->pluck('sede_id')->all()) as $sedeId) {
                     $this->comunicados->guardar($sedeId, new Comunicado(['sede_id' => $sedeId, 'autor_id' => $c->autor_id, 'lote' => $lote]), $datos, $accion, null, false);
                 }
@@ -128,7 +130,9 @@ class ComunicacionService
 
     public function eliminar(Comunicado $c): void
     {
-        DB::transaction(fn () => $this->lote($c)->each(fn (Comunicado $f) => $this->comunicados->eliminar($f)));
+        // Las copias archivadas por la administración de una sede no se borran (auditoría general)
+        DB::transaction(fn () => $this->lote($c)->reject(fn (Comunicado $f) => $f->estadoActual() === 'archivado')
+            ->each(fn (Comunicado $f) => $this->comunicados->eliminar($f)));
     }
 
     /** @return int[] sedes donde está el comunicado */

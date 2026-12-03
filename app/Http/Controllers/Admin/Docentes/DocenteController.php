@@ -126,6 +126,8 @@ class DocenteController extends Controller
         $this->asegurarDocenteDeSede($docente);
         EstadoEsperado::revisar($request, (string) $docente->docentePerfil?->estado);   // AG11
 
+        // Con su fila bloqueada (asignarle un grupo bloquea la misma): los grupos se revisan con lo que hay ahora (M13)
+        $docente = User::whereKey($docente->id)->lockForUpdate()->with('docentePerfil')->firstOrFail();
         $nuevo = $docente->docentePerfil->estado === 'activo' ? 'inactivo' : 'activo';
         if ($nuevo === 'inactivo' && $error = DocenteRequest::gruposACargo($docente)) {
             return response()->json(['ok' => false, 'message' => $error], 422);

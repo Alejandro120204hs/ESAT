@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Sin rutas /storage: la app no usa URL firmadas del disco privado y, con la APP_KEY filtrada, servían para leer o
+            // reemplazar cualquier archivo (documentos de estudiantes, entregas). Todo se descarga por los controladores
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

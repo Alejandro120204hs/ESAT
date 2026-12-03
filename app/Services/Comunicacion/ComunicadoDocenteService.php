@@ -104,6 +104,10 @@ class ComunicadoDocenteService
         $filas = Comunicado::where('autor_id', $d->id)->where('destino', 'grupo')
             ->with(['archivadoPor', 'lectores:id', 'curso.programa'])->orderBy('id')->get();
         $porGrupo = $this->estudiantesPorGrupo($filas->pluck('curso_id')->filter()->unique());
+        // De un grupo que ya no tiene: sigue viendo quién lo leyó, pero sin celulares ni contactos (auditoría general)
+        $actuales = $grupos->pluck('id')->all();
+        $porGrupo = $porGrupo->map(fn ($ps, $cursoId) => in_array((int) $cursoId, $actuales, true) ? $ps
+            : collect($ps)->map(fn (array $p) => ['celular' => '', 'contacto' => null] + $p)->all());
 
         return $filas->groupBy(fn (Comunicado $c) => $c->lote ?: 'c'.$c->id)
             ->map(function (Collection $lote) use ($porGrupo) {

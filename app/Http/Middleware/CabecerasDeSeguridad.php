@@ -21,6 +21,10 @@ class CabecerasDeSeguridad
         $respuesta->headers->set('X-Content-Type-Options', 'nosniff');
         $respuesta->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $respuesta->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        // En producción con HTTPS, el navegador no vuelve a entrar por HTTP durante un año (HSTS, auditoría general)
+        if ($request->isSecure() && app()->isProduction()) {
+            $respuesta->headers->set('Strict-Transport-Security', 'max-age=31536000');
+        }
 
         return $respuesta;
     }

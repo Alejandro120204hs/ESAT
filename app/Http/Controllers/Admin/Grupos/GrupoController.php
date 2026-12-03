@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use App\Support\EstadoEsperado;
+use Illuminate\Validation\ValidationException;
 
 class GrupoController extends Controller
 {
@@ -77,8 +78,13 @@ class GrupoController extends Controller
         [$inicio, $fin] = $request->fechas($programa);
 
         $curso = DB::transaction(function () use ($request, $programa, $inicio, $fin) {
-            // El grupo y el código no se escriben: salen del programa (bloqueado: dos grupos a la vez no sacan la misma letra)
-            Programa::whereKey($programa->id)->lockForUpdate()->first();
+            // El grupo y el código no se escriben: salen del programa (bloqueado: dos grupos a la vez no sacan la misma letra).
+            // Con la carrera bloqueada se revisa otra vez que la sede la siga ofreciendo y que esté activa: dejar de ofrecerla
+            // o desactivarla bloquea la misma fila (M13, auditoría general)
+            $programa = Programa::whereKey($programa->id)->lockForUpdate()->first();
+            if ($programa->estado !== 'activo' || ! $programa->sedes()->where('sedes.id', $this->sedeId())->exists()) {
+                throw ValidationException::withMessages(['programa_id' => 'Esa carrera ya no se ofrece en tu sede o ya no está activa. Recarga la página.']);
+            }
             $nombre = $this->siguienteNombre($programa->id);
             $curso = Curso::create([
                 'programa_id'  => $programa->id,
@@ -103,6 +109,17 @@ class GrupoController extends Controller
     public function update(GrupoRequest $request, Curso $curso): JsonResponse
     {
         $this->asegurarSede($curso);
+        // Se revisa otra vez con el grupo bloqueado (M13): otra persona pudo finalizarlo, matricularle a alguien o cambiarlo
+        $curso = $this->bloquear($curso);
+        if ($curso->estado === 'finalizado') {
+            throw ValidationException::withMessages(['estado' => 'El grupo ya está finalizado: otra persona lo acaba de cambiar. Recarga la página.']);
+        }
+        if ($request->integer('programa_id') !== $curso->programa_id && $error = $curso->impedimentoParaCambiarCarrera()) {
+            throw ValidationException::withMessages(['programa_id' => $error]);
+        }
+        if ($request->input('estado') === 'finalizado' && $error = $curso->impedimentoParaFinalizar()) {
+            throw ValidationException::withMessages(['estado' => $error]);
+        }
         $programa = Programa::with('escuela')->findOrFail($request->integer('programa_id'));
         [$inicio, $fin] = $request->fechas($programa);
 
@@ -148,6 +165,7 @@ class GrupoController extends Controller
     public function cambiarEstado(Request $request, Curso $curso): JsonResponse
     {
         $this->asegurarSede($curso);
+        $curso = $this->bloquear($curso);   // M13: matricular bloquea el mismo grupo
         EstadoEsperado::revisar($request, $curso->estado);   // la página vieja no reabre un grupo (AG11)
 
         $cerrarSinAbrir = $curso->estado === 'planificacion' && $request->boolean('cerrar');
@@ -183,6 +201,12 @@ class GrupoController extends Controller
         return $sedeId;
     }
 
+    /** El grupo leído otra vez y bloqueado hasta el final de la petición (la transacción es de TransaccionEscritura). */
+    private function bloquear(Curso $curso): Curso
+    {
+        return Curso::whereKey($curso->id)->lockForUpdate()->firstOrFail();
+    }
+
     private function asegurarSede(Curso $curso): void
     {
         abort_unless($curso->sede_id === $this->sedeId(), 404);
@@ -203,6 +227,17 @@ class GrupoController extends Controller
         }
 
         $programa = $curso->programa;
+        // Lo que se pide al abrir un grupo vale también al reabrirlo (auditoría general): la sede la sigue ofreciendo, está
+        // activa en el catálogo y tiene malla
+        if ($programa->estado !== 'activo') {
+            return 'La carrera ya no está activa en el catálogo: el grupo no se puede activar.';
+        }
+        if (! $programa->sedes()->where('sedes.id', $curso->sede_id)->exists()) {
+            return 'La sede ya no ofrece esta carrera: agrégala del catálogo en Escuelas y carreras antes de activar el grupo.';
+        }
+        if (! $programa->modulos()->exists()) {
+            return 'La carrera no tiene malla: el Admin debe agregarle sus módulos antes de activar el grupo.';
+        }
         if (! in_array($curso->jornada, $programa->jornadas ?? [], true)) {
             return 'La carrera ya no se ofrece en jornada '.mb_strtolower($curso->jornada).': cambia la jornada del grupo antes de activarlo.';
         }
@@ -210,7 +245,7 @@ class GrupoController extends Controller
         $sesiones = $curso->sesiones->map(fn ($s) => ['dia' => $s->dia, 'hora_inicio' => $s->inicio(), 'hora_fin' => $s->fin()])->all();
         if ($sesiones) {
             $error = $this->horario->fueraDeJornada($curso->jornada, $sesiones)
-                ?? $this->horario->excedeTope($programa, $sesiones, $curso->fecha_inicio, $curso->fecha_fin)
+                ?? $this->horario->excedeTopeDelGrupo($curso, $programa, $sesiones, $curso->fecha_inicio, $curso->fecha_fin)
                 ?? $this->horario->cruceDocente($docente->id, $sesiones, $curso->fecha_inicio, $curso->fecha_fin, $curso->id);
             if ($error) {
                 return "No se puede activar: {$error} Ajusta el horario en Horarios.";

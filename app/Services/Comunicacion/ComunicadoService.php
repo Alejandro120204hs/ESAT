@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel Admin › Comunicados de una sede: quién recibe cada comunicado (se calcula con la gente que hoy
@@ -189,6 +190,11 @@ class ComunicadoService
 
     public function archivar(Comunicado $c, string $motivo): Comunicado
     {
+        // Bloqueado y leído otra vez (M13): uno que otra persona ya archivó no cambia su motivo (auditoría general)
+        $c = Comunicado::whereKey($c->id)->lockForUpdate()->firstOrFail();
+        if ($c->archivado_en) {
+            throw ValidationException::withMessages(['motivo' => 'Ese comunicado ya está archivado: otra persona lo acaba de archivar. Recarga la página.']);
+        }
         $c->update([
             'estado'         => 'archivado',
             'archivado_en'   => now(),

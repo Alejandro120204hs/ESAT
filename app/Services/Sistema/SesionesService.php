@@ -21,8 +21,19 @@ class SesionesService
             app(BloqueoService::class)->desbloquear($u);
         }
         $u->forceFill(['password' => Hash::make((string) $u->numero_documento), 'remember_token' => Str::random(60)])->save();
+        $this->cerrarSesiones($u);
+    }
+
+    /**
+     * Cierra las sesiones abiertas de la cuenta (las de la base de datos), salvo $salvo (la de quien la está usando). La usan
+     * restablecer la clave, cambiarla en el perfil y recuperarla por correo: quien tenía una sesión ajena abierta la pierde
+     * (auditoría general).
+     */
+    public function cerrarSesiones(User $u, ?string $salvo = null): void
+    {
         if (config('session.driver') === 'database') {
-            DB::table(config('session.table', 'sessions'))->where('user_id', $u->id)->delete();
+            DB::table(config('session.table', 'sessions'))->where('user_id', $u->id)
+                ->when($salvo, fn ($q) => $q->where('id', '!=', $salvo))->delete();
         }
     }
 }

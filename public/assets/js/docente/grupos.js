@@ -366,7 +366,8 @@
         if (!window.DOC_DOC) return;
         var S = window.DOC_SERVIDOR || {};
         // Vigente: los que tienen la matrícula activa; finalizado: los que terminaron con el grupo
-        var lista = g.estudiantes.filter(function (e) { return g.soloConsulta ? e.matricula.estado === 'graduado' || e.matricula.estado === 'activo' : e.matricula.estado === 'activo'; })
+        // Quien repite aquí un módulo también firma: está en la lista de esas clases (auditoría general)
+        var lista = g.estudiantes.filter(function (e) { return g.soloConsulta ? e.matricula.estado === 'graduado' || e.matricula.estado === 'activo' : e.matricula.estado === 'activo' || e.matricula.estado === 'repite'; })
             .slice().sort(function (a, b) { return (a.apellidos + ' ' + a.nombres).localeCompare(b.apellidos + ' ' + b.nombres, 'es'); });
         var horario = (g.horario || []).map(function (h) { return (DIAS_C[h.dia] || h.dia) + ' ' + h.ini + '–' + h.fin; }).join(' · ');
         var dato = function (k, v, full) { return '<div' + (full ? ' class="rc-full"' : '') + '><span>' + esc(k) + '</span><strong>' + esc(v || '—') + '</strong></div>'; };
@@ -643,9 +644,10 @@
                         : 'Sin módulos terminados') + '</span>' +
                     (tags.length ? '<span class="grp-est-tags">' + tags.join('') + '</span>' : '') +
                 '</div>' +
+                (e.sinContacto ? '' :
                 '<div class="grp-est-dato grp-est-contacto"><span class="grp-est-lbl">Celular</span>' +
                     telefonoHtml(e.telefono, primerNombre(e.nombres)) + contacto +
-                '</div>' +
+                '</div>') +
             '</div>' +
         '</li>';
     }

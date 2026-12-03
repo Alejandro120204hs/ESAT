@@ -36,22 +36,31 @@ class EstudianteRequest extends EstudianteSedeRequest
             if (! $e || $v->errors()->isNotEmpty()) {
                 return;
             }
-            // Con matrícula vigente la sede no cambia (la matrícula y sus pagos son de esa sede)
-            if ((int) $this->input('sede_id') !== $e->sede_id
-                && Matricula::where('estudiante_id', $e->id)->whereIn('estado', Matricula::VIGENTES)->exists()) {
-                $v->errors()->add('sede_id', 'Tiene una matrícula vigente en su sede: no se cambia de sede desde aquí.');
-
-                return;
-            }
-            // Con deudas tampoco: la secretaría de la sede nueva no las vería al matricularlo ni al darle el paz y salvo
-            if ((int) $this->input('sede_id') !== $e->sede_id && ($debe = $this->deudaDe($e)) > 0) {
-                $v->errors()->add('sede_id', 'Todavía debe $ '.number_format($debe, 0, ',', '.').' en su sede: no se cambia de sede hasta que esté a paz y salvo.');
+            if ((int) $this->input('sede_id') !== $e->sede_id && $error = self::motivoNoCambiaSede($e)) {
+                $v->errors()->add('sede_id', $error);
             }
         }]);
     }
 
+    /**
+     * Por qué no cambia de sede (null si puede). Con matrícula vigente no (la matrícula y sus pagos son de esa sede); con deudas
+     * tampoco (la secretaría de la sede nueva no las vería al matricularlo ni al darle el paz y salvo). La usa también el
+     * controlador con el estudiante bloqueado (M13).
+     */
+    public static function motivoNoCambiaSede(User $e): ?string
+    {
+        if (Matricula::where('estudiante_id', $e->id)->whereIn('estado', Matricula::VIGENTES)->exists()) {
+            return 'Tiene una matrícula vigente en su sede: no se cambia de sede desde aquí.';
+        }
+        if (($debe = self::deudaDe($e)) > 0) {
+            return 'Todavía debe $ '.number_format($debe, 0, ',', '.').' en su sede: no se cambia de sede hasta que esté a paz y salvo.';
+        }
+
+        return null;
+    }
+
     /** Lo que debe en todas sus matrículas (sin las anuladas). */
-    private function deudaDe(User $e): int
+    private static function deudaDe(User $e): int
     {
         $pagos = app(PagoService::class);
 

@@ -68,6 +68,9 @@ class ComunicadoRequest extends ComunicadoSecretariaRequest
                         $v->errors()->add('titulo', 'Un comunicado publicado no vuelve a borrador ni se programa.');
                     } elseif (collect($this->grupos())->sort()->values()->all() !== collect($actuales)->sort()->values()->all()) {
                         $v->errors()->add('grupos', 'Ya está publicado: los grupos no se cambian. Publica otro comunicado para los demás grupos.');
+                    } elseif (collect($actuales)->contains(fn ($id) => ! $suyos->contains('id', $id))) {
+                        // Lo leen estudiantes que ya no son suyos: no lo cambia quien ya no tiene el grupo (archivar sí; auditoría general)
+                        $v->errors()->add('grupos', 'Uno de los grupos de este comunicado ya no está a tu cargo: ya no lo puedes editar. Si hace falta, archívalo o pídelo en la administración.');
                     }
 
                     return;

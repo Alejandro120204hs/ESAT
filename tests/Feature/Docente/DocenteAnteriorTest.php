@@ -90,7 +90,7 @@ class DocenteAnteriorTest extends TestCase
         $this->assertCount(1, $d['grupos']);
         $g = $d['grupos'][0];
         $this->assertTrue($g['soloConsulta']);
-        $this->assertSame(['desde' => '2026-10-05', 'hasta' => '2026-11-04', 'ultimo' => '2026-11-03'], $g['aCargo']);
+        $this->assertSame(['desde' => '2026-10-05', 'hasta' => '2026-11-04', 'ultimo' => '2026-11-03', 'periodos' => [['2026-10-05', '2026-11-04']]], $g['aCargo']);
         // Su asistencia sí; la que tomó Gómez después, no
         $registros = (array) $d['registros'];
         $this->assertArrayHasKey('2026-10-12', $registros[$this->grupo->id]);
@@ -130,5 +130,42 @@ class DocenteAnteriorTest extends TestCase
         $nuevo->asignarDocente($this->gomez->id);
         $this->assertSame([$this->gomez->id], CursoDocentePeriodo::where('curso_id', $nuevo->id)->pluck('docente_id')->all());
         $this->assertArrayNotHasKey($nuevo->id, app(PanelDocenteService::class)->aCargoAntes($this->rios));
+    }
+
+    /* ── Auditoría general (02-12-2026, HALLAZGOS §13, bajos) ── */
+
+    /** Ríos → Gómez → Ríos → Gómez: Ríos ve lo de sus dos periodos, no lo de cuando lo tenía Gómez; y sin celulares ni contactos. */
+    public function test_el_docente_anterior_ve_cada_periodo_por_separado_y_sin_contactos(): void
+    {
+        $e = $this->laura->estudiante;
+        Carbon::setTestNow('2026-11-18 08:00');
+        $this->grupo->asignarDocente($this->rios->id);
+        Asistencia::create(['curso_id' => $this->grupo->id, 'estudiante_id' => $e->id, 'fecha' => '2026-11-18', 'estado' => 'presente', 'registrado_por' => $this->rios->id]);
+        Carbon::setTestNow('2026-11-25 08:00');
+        $this->grupo->fresh()->asignarDocente($this->gomez->id);
+        Carbon::setTestNow('2026-11-26 12:00');
+
+        $d = app(PanelDocenteService::class)->datos($this->rios);
+        $g = $d['grupos'][0];
+        $this->assertSame([['2026-10-05', '2026-11-04'], ['2026-11-18', '2026-11-25']], $g['aCargo']['periodos']);
+        $fechas = array_keys((array) ((array) $d['registros'])[$this->grupo->id]);
+        $this->assertContains('2026-10-12', $fechas);
+        $this->assertContains('2026-11-18', $fechas);
+        $this->assertNotContains('2026-11-09', $fechas, 'Esa la tomó Gómez cuando el grupo era suyo');
+        // Sin celular ni contacto de emergencia de un grupo que ya no tiene
+        $fila = collect($g['estudiantes'])->firstWhere('id', $e->id);
+        $this->assertSame(['', null], [$fila['telefono'], $fila['contacto']]);
+    }
+
+    /** Un comunicado que publicó a un grupo que ya no tiene: no lo edita (lo leen estudiantes que ya no son suyos). */
+    public function test_el_docente_anterior_no_edita_lo_que_publico_a_ese_grupo(): void
+    {
+        $c = \App\Models\Comunicacion\Comunicado::create(['sede_id' => $this->sede->id, 'autor_id' => $this->rios->id, 'titulo' => 'Salida',
+            'mensaje' => 'Nos vemos el lunes.', 'categoria' => 'academico', 'destino' => 'grupo', 'curso_id' => $this->grupo->id,
+            'estado' => 'publicado', 'publicado_en' => '2026-10-20 08:00']);
+        $this->actingAs($this->rios)->putJson("/docente/comunicados/{$c->id}", ['accion' => 'publicar', 'grupos' => [$this->grupo->id],
+            'titulo' => 'Salida (cambiada)', 'categoria' => 'academico', 'mensaje' => 'Otro texto.'])
+            ->assertJsonValidationErrors(['grupos' => 'ya no está a tu cargo']);
+        $this->assertSame('Salida', $c->fresh()->titulo);
     }
 }

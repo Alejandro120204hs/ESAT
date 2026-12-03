@@ -14,6 +14,7 @@ use App\Services\General\PersonasService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Estudiantes de todas las sedes: consultar (matrícula, pagos y rendimiento) y registrar o editar a la persona en la sede
@@ -50,6 +51,11 @@ class EstudianteController extends Controller
     {
         $sedeId = $request->integer('sede_id');
         DB::transaction(function () use ($request, $estudiante, $sedeId) {
+            // Con el estudiante bloqueado (matricular bloquea la misma fila): la regla de la sede se revisa otra vez (M13)
+            $estudiante = User::whereKey($estudiante->id)->lockForUpdate()->firstOrFail();
+            if ($sedeId !== (int) $estudiante->sede_id && $error = EstudianteRequest::motivoNoCambiaSede($estudiante)) {
+                throw ValidationException::withMessages(['sede_id' => $error]);
+            }
             $estudiante->update($request->datosEstudiante() + ['sede_id' => $sedeId]);
             $this->estudiantes->guardarContacto($estudiante, $request->datosContacto());
         });

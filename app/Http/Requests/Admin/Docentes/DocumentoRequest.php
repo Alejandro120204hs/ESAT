@@ -23,7 +23,9 @@ class DocumentoRequest extends FormRequest
         return [
             'documento' => ['required', 'string', Rule::in(array_keys(DocenteDocumento::LISTA))],
             'estado'    => ['required', Rule::in(['recibido', 'pendiente', 'no_aplica'])],
-            'fecha'     => ['nullable', 'required_if:estado,recibido', 'date_format:Y-m-d', 'before_or_equal:today', 'after:'.now()->subYears(2)->toDateString()],
+            // Los que vencen al año no se reciben ya vencidos (auditoría general)
+            'fecha'     => ['nullable', 'required_if:estado,recibido', 'date_format:Y-m-d', 'before_or_equal:today',
+                'after:'.((DocenteDocumento::LISTA[$this->input('documento')][1] ?? false) ? now()->subYear() : now()->subYears(2))->toDateString()],
         ];
     }
 
@@ -35,7 +37,9 @@ class DocumentoRequest extends FormRequest
             'fecha.required_if'     => 'Escribe la fecha del documento.',
             'fecha.date_format'     => 'Escribe la fecha del documento.',
             'fecha.before_or_equal' => 'La fecha no puede ser futura.',
-            'fecha.after'           => 'La fecha debe ser de los últimos dos años.',
+            'fecha.after'           => DocenteDocumento::LISTA[$this->input('documento')][1] ?? false
+                ? 'Ese documento ya venció: tiene más de un año.'
+                : 'La fecha debe ser de los últimos dos años.',
         ];
     }
 

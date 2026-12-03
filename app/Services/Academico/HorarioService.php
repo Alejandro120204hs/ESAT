@@ -61,6 +61,20 @@ class HorarioService
      * Tope: el horario no puede sumar más horas que las del programa. $previas: horas que ya se dictaron con el horario
      * de antes, cuando el nuevo rige desde $inicio (HALLAZGOS A7). Devuelve el mensaje de error o null si cumple.
      */
+    /**
+     * El tope de horas de un grupo que ya tiene horario, con su historia (A7): si el horario vigente rige desde una fecha
+     * posterior al inicio, las horas de antes son las que ya se dictaron con el horario anterior. Lo usan Grupos (cambiar
+     * docente o fechas) y reabrir un grupo; antes sumaban el horario de hoy sobre toda la duración (auditoría general).
+     */
+    public function excedeTopeDelGrupo(Curso $curso, Programa $programa, iterable $sesiones, CarbonInterface $inicio, CarbonInterface $fin): ?string
+    {
+        $desde = $curso->sesiones->pluck('desde')->filter()->max();
+        $desde = $desde && $desde->gt($inicio) ? $desde->copy()->startOfDay() : $inicio;
+        $previas = $desde->gt($inicio) ? $this->horasDelGrupo($curso->loadMissing('historialSesiones'), $desde) : 0;
+
+        return $this->excedeTope($programa, $sesiones, $desde, $fin, $previas);
+    }
+
     public function excedeTope(Programa $programa, iterable $sesiones, CarbonInterface $inicio, CarbonInterface $fin, float $previas = 0): ?string
     {
         $horas = $previas + $this->horasProgramadas($sesiones, $inicio, $fin);

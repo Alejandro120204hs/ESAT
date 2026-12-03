@@ -137,11 +137,20 @@ class EstadoSistemaService
         $produccion = app()->environment('production');
         $https = str_starts_with((string) config('app.url'), 'https://');
         $subida = $this->bytes((string) ini_get('upload_max_filesize'));
+        $envio = $this->bytes((string) ini_get('post_max_size'));
+        $nivel = (string) (config('logging.channels.'.config('logging.default').'.level') ?? env('LOG_LEVEL', 'debug'));
+        // Lo de DESPLIEGUE.md §4 que antes no se revisaba: el envío completo, la clave de la app, las cookies y el registro
+        // (auditoría general). Con post_max_size en 8M, un archivo de 10 MB daba 413 y el panel decía "Bien"
         $puntos = [
             ['Entorno', (string) config('app.env'), $produccion],
             ['Errores técnicos ocultos', config('app.debug') ? 'No: APP_DEBUG está prendido' : 'Sí', ! config('app.debug')],
+            ['Clave de la aplicación (APP_KEY)', config('app.key') ? 'Sí' : 'Falta: php artisan key:generate', (bool) config('app.key')],
             ['Dirección con HTTPS', (string) config('app.url'), $https],
+            ['Cookie de sesión solo por HTTPS', config('session.secure') ? 'Sí' : 'No: SESSION_SECURE_COOKIE=true', (bool) config('session.secure')],
+            ['Sesiones cifradas', config('session.encrypt') ? 'Sí' : 'No: SESSION_ENCRYPT=true', (bool) config('session.encrypt')],
+            ['Registro sin detalle de depuración', 'LOG_LEVEL = '.$nivel, ! in_array(strtolower($nivel), ['debug', 'info'], true)],
             ['Archivos de hasta 10 MB', 'upload_max_filesize = '.ini_get('upload_max_filesize'), $subida >= 10 * 1024 ** 2],
+            ['Envío de formularios de hasta 11 MB', 'post_max_size = '.ini_get('post_max_size'), $envio === 0 || $envio >= 11 * 1024 ** 2],
             ['Versión de PHP', PHP_VERSION, version_compare(PHP_VERSION, '8.2.0', '>=')],
             ['Versión de Laravel', app()->version(), true],
             ['Zona horaria', (string) config('app.timezone'), config('app.timezone') === 'America/Bogota'],

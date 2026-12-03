@@ -70,8 +70,10 @@ class PanelDocenteService
 
         return CursoDocentePeriodo::where('docente_id', $docente->id)->whereNotNull('hasta')->whereNotIn('curso_id', $actuales)
             ->get()->groupBy('curso_id')
+            // periodos: cada vez que lo tuvo, por separado (Ríos → Gómez → Ríos no ve lo de cuando lo tenía Gómez, auditoría general)
             ->map(fn (Collection $ps) => ['desde' => $ps->min('desde')->toDateString(), 'hasta' => $ps->max('hasta')->toDateString(),
-                'ultimo' => $ps->max('hasta')->copy()->subDay()->toDateString()])
+                'ultimo' => $ps->max('hasta')->copy()->subDay()->toDateString(),
+                'periodos' => $ps->sortBy('desde')->map(fn ($p) => [$p->desde->toDateString(), $p->hasta->toDateString()])->values()->all()])
             ->sortByDesc('hasta')->all();
     }
 
@@ -124,7 +126,9 @@ class PanelDocenteService
             if ($periodo) {
                 // Solo quienes estuvieron en el grupo mientras lo tuvo a cargo
                 $estudiantes = $estudiantes->filter(fn (array $e) => collect($e['ventanas'])
-                    ->contains(fn ($v) => $v['desde'] < $periodo['hasta'] && (! $v['hasta'] || $v['hasta'] > $periodo['desde'])))->values();
+                    ->contains(fn ($v) => self::cruzaPeriodo($periodo, $v['desde'], $v['hasta'] ?: null)))
+                    // Un grupo que ya no tiene: no le llegan celulares ni contactos de emergencia (no le toca llamar, auditoría general)
+                    ->map(fn (array $e) => ['telefono' => '', 'contacto' => null, 'sinContacto' => true] + $e)->values();
             }
             $grupo = $this->grupo($curso, $estudiantes, $ahora, $periodo);
             $grupos[] = $grupo;
@@ -137,7 +141,7 @@ class PanelDocenteService
             'registros' => (object) $registros,
             'notas'     => (object) $notas,
             // Lo calificado en el Aula virtual por estudiante y módulo: Notas lo muestra como referencia (27-11-2026)
-            'aula'      => (object) app(AulaService::class)->notasPorModulo($cursos),
+            'aula'      => (object) $this->aulaEnSusFechas(app(AulaService::class)->notasPorModulo($cursos), $aCargo, $grupos),
             // Festivos de Colombia en las fechas de sus grupos: no son clase salvo que tome asistencia (Curso::claseEn)
             'festivos'  => (object) ($cursos->isEmpty() ? [] : Festivos::entre(
                 $cursos->min(fn (Curso $c) => $c->fecha_inicio->toDateString()),
@@ -396,6 +400,7 @@ class PanelDocenteService
                 ->whereHas('repeticiones')->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['notas' => 'Un estudiante ya repite este módulo en otro grupo: su nota de aquí no se cambia.']);
             }
+            $promedios = $peso ? app(AulaService::class)->promediosAula($curso, $modulo->id) : [];   // el Aula se lee una vez
             $existentes = Calificacion::where('programa_modulo_id', $modulo->id)
                 ->whereIn('matricula_id', $matriculas->values())->get()->keyBy('matricula_id');
             $puestas = 0;
@@ -417,7 +422,7 @@ class PanelDocenteService
                 if ($antes !== $x['n']) {
                     $c->fecha_nota = $hoy;
                 }
-                $aula = $peso ? app(AulaService::class)->promedioAula($curso, $estudianteId, $modulo->id) : null;
+                $aula = $peso ? ($promedios[$estudianteId] ?? null) : null;
                 $c->fill(['nota' => CursoModuloPeso::nota($x['n'], $aula, $peso), 'nota_docente' => $peso ? $x['n'] : null,
                     'nota_aula' => $peso ? $aula : null, 'peso_aula' => $peso ?: null]);
                 $hAntes = $c->habilitacion === null ? null : round($c->habilitacion, 1);
@@ -484,10 +489,49 @@ class PanelDocenteService
         }
     }
 
-    /** ¿La fecha cae en el periodo {desde, hasta} (hasta sin incluir)? */
+    /**
+     * Lo del Aula de un grupo que ya no tiene: solo lo publicado mientras lo tuvo y de quienes estaban (antes le llegaban los
+     * trabajos y las notas del docente nuevo, auditoría general). Los grupos que tiene hoy, todo.
+     */
+    private function aulaEnSusFechas(array $aula, array $aCargo, array $grupos): array
+    {
+        foreach ($aCargo as $cursoId => $periodo) {
+            if (! isset($aula[$cursoId])) {
+                continue;
+            }
+            $quienes = collect($grupos)->firstWhere('id', $cursoId)['estudiantes'] ?? collect();
+            $ids = collect($quienes)->pluck('id')->flip();
+            $aula[$cursoId] = collect($aula[$cursoId])->filter(fn ($mods, $estId) => $ids->has($estId))
+                ->map(fn ($mods) => collect($mods)->map(fn ($lista) => array_values(array_filter($lista, fn ($t) => self::enPeriodo($periodo, $t['abre'] ?? '0000-00-00'))))
+                    ->filter()->all())
+                ->filter()->all();
+        }
+
+        return $aula;
+    }
+
+    /** ¿La fecha cae en alguno de sus periodos a cargo ({desde, hasta, periodos}; hasta sin incluir)? */
     public static function enPeriodo(array $periodo, string $fecha): bool
     {
-        return $fecha >= $periodo['desde'] && $fecha < $periodo['hasta'];
+        foreach ($periodo['periodos'] ?? [[$periodo['desde'], $periodo['hasta']]] as [$desde, $hasta]) {
+            if ($fecha >= $desde && $fecha < $hasta) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** ¿El rango [desde, hasta) (hasta null = sin fin) se cruza con alguno de sus periodos a cargo? */
+    public static function cruzaPeriodo(array $periodo, string $desde, ?string $hasta): bool
+    {
+        foreach ($periodo['periodos'] ?? [[$periodo['desde'], $periodo['hasta']]] as [$d, $h]) {
+            if ($desde < $h && ($hasta === null || $hasta > $d)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** $aCargo = {desde, hasta} si es un grupo que ya no tiene: solo consulta y solo los módulos que pasaron en esas fechas. */
@@ -522,7 +566,7 @@ class PanelDocenteService
                 'desde' => $s->desde?->toDateString(), 'hasta' => $s->hasta?->toDateString(),
             ])->values(),
             'modulos'      => collect($this->calificaciones->fechasModulos($curso, $ahora))
-                ->filter(fn (array $m) => ! $aCargo || ($m['ini'] < $aCargo['hasta'] && $m['fin'] >= $aCargo['desde']))
+                ->filter(fn (array $m) => ! $aCargo || self::cruzaPeriodo($aCargo, $m['ini'], Carbon::parse($m['fin'])->addDay()->toDateString()))
                 ->map(fn (array $m) => array_intersect_key($m, array_flip(['id', 'nombre', 'horas', 'ini', 'fin', 'estado']))
                     // Cuánto vale el Aula en la nota de este módulo (01-12-2026)
                     + ['pesoAula' => $pesos[$m['id']] ?? 0])

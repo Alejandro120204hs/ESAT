@@ -178,7 +178,8 @@
         <div class="fin-modal-head">
             <div>
                 <h2 class="fin-modal-title" id="fin-rc-titulo"></h2>
-                <p class="fin-modal-sub">Escuela Nacional de Educación ESAT · NIT 900820764-1</p>
+                @php($inst = \App\Models\Institucional\Configuracion::institucion())
+                <p class="fin-modal-sub">{{ $inst['nombre'] }} · NIT {{ $inst['nit'] }}</p>
             </div>
             <button type="button" class="fin-close" data-cerrar-modal aria-label="Cerrar">
                 <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

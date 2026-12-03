@@ -25,6 +25,9 @@ class SistemaTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // El modo mantenimiento de las pruebas vive en memoria: si una prueba se corta a mitad, la app local no queda
+        // "en mantenimiento" (antes escribía storage/framework/down de verdad, auditoría general)
+        config(['app.maintenance.driver' => 'cache', 'app.maintenance.store' => 'array']);
         $this->superadmin = User::factory()->create(['role' => 'superadmin', 'email' => 'creador@esat.test']);
     }
 

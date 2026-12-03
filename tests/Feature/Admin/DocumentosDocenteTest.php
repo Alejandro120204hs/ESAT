@@ -45,9 +45,9 @@ class DocumentosDocenteTest extends TestCase
 
         $this->marcar(['documento' => 'Hoja de vida', 'estado' => 'recibido', 'fecha' => '2026-12-01'])->assertOk()
             ->assertJsonPath('documentos.faltan', $total - 1);
-        // Antecedentes de hace más de un año: vencidos
-        $this->marcar(['documento' => 'Antecedentes judiciales (Policía)', 'estado' => 'recibido', 'fecha' => '2025-11-20'])->assertOk()
-            ->assertJsonPath('documentos.vencidos', 1)->assertJsonPath('documentos.faltan', $total - 1);
+        // Un antecedente de hace más de un año ya está vencido: no se recibe (auditoría general)
+        $this->marcar(['documento' => 'Antecedentes judiciales (Policía)', 'estado' => 'recibido', 'fecha' => '2025-11-20'])
+            ->assertJsonValidationErrors(['fecha' => 'ya venció']);
         // La tarjeta profesional puede no aplicar; la hoja de vida no
         $this->marcar(['documento' => 'Tarjeta profesional', 'estado' => 'no_aplica'])->assertOk()->assertJsonPath('documentos.faltan', $total - 2);
         $this->marcar(['documento' => 'Hoja de vida', 'estado' => 'no_aplica'])->assertJsonValidationErrors('estado');
@@ -59,6 +59,13 @@ class DocumentosDocenteTest extends TestCase
 
         // El Inicio de la administración avisa
         $this->actingAs($this->admin)->get('/admin')->assertOk()->assertSee('docente con documentos pendientes');
+
+        // Uno vigente vence al año de su fecha
+        $this->marcar(['documento' => 'Antecedentes judiciales (Policía)', 'estado' => 'recibido', 'fecha' => '2026-11-20'])->assertOk()
+            ->assertJsonPath('documentos.vencidos', 0);
+        Carbon::setTestNow('2027-11-21 10:00:00');
+        $this->actingAs($this->admin)->get('/admin/docentes')->assertOk()
+            ->assertViewHas('docentes', fn ($ds) => $ds->first()['documentos']['vencidos'] === 1);
     }
 
     public function test_solo_la_administracion_de_su_sede(): void

@@ -81,6 +81,8 @@ class ComunicadoController extends Controller
     public function adjunto(Comunicado $comunicado): StreamedResponse
     {
         abort_unless($comunicado->sede_id === $this->sedeId() && $comunicado->adjunto_ruta, 404);
+        // El borrador de un docente no le sale a nadie más: tampoco su adjunto (auditoría general)
+        abort_if($comunicado->destino === 'grupo' && $comunicado->estado === 'borrador', 404);
         $disco = Storage::disk(ComunicadoService::disco());
         abort_unless($disco->exists($comunicado->adjunto_ruta), 404);
 

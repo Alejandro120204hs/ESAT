@@ -14,6 +14,12 @@ use Illuminate\Validation\Validator;
  */
 class DocenteRequest extends DocenteSedeRequest
 {
+    /** El Admin edita docentes de cualquier sede (el controlador revisa que sea un docente). */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
     public function rules(): array
     {
         $reglas = parent::rules();

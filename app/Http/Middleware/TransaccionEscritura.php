@@ -11,7 +11,8 @@ use Throwable;
 /**
  * Cada petición que escribe (paneles de la secretaría, del Admin y del docente) es una sola transacción: el cambio y su
  * línea en la auditoría quedan juntos o no queda ninguno. Laravel convierte las excepciones del controlador en respuesta
- * antes de volver aquí, así que se confirma solo si la respuesta salió bien (2xx/3xx); un 4xx o 5xx deshace todo.
+ * antes de volver aquí, así que se confirma solo si la respuesta salió bien (2xx/3xx); un 4xx o 5xx deshace todo. Una
+ * redirección que viene de una excepción (una ValidationException en un formulario normal se vuelve 302) también deshace.
  */
 class TransaccionEscritura
 {
@@ -28,7 +29,8 @@ class TransaccionEscritura
             DB::rollBack();
             throw $e;
         }
-        $respuesta->isSuccessful() || $respuesta->isRedirection() ? DB::commit() : DB::rollBack();
+        $bien = ($respuesta->isSuccessful() || $respuesta->isRedirection()) && empty($respuesta->exception);
+        $bien ? DB::commit() : DB::rollBack();
 
         return $respuesta;
     }

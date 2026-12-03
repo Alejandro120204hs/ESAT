@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 use App\Support\EstadoEsperado;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Docentes de todas las sedes: registrar y editar en la sede elegida (reglas de la secretaría), activar o desactivar
@@ -61,6 +62,12 @@ class DocenteController extends Controller
         $this->asegurarDocente($docente);
         $datos = $request->validated();
         DB::transaction(function () use ($docente, $datos) {
+            // Con su fila bloqueada: si cambia de sede, sus grupos vigentes allá se cuentan con lo que hay ahora (M13)
+            $docente = User::whereKey($docente->id)->lockForUpdate()->firstOrFail();
+            if ((int) ($datos['sede_id'] ?? $docente->sede_id) !== (int) $docente->sede_id
+                && $docente->cursosComoDocente()->where('cursos.sede_id', $docente->sede_id)->where('estado', '!=', 'finalizado')->exists()) {
+                throw ValidationException::withMessages(['sede_id' => 'Tiene grupos vigentes en su sede: no se puede cambiar de sede todavía.']);
+            }
             $docente->update($this->datosUsuario($datos));
             $docente->docentePerfil()->update($this->datosPerfil($datos));
         });
@@ -74,6 +81,8 @@ class DocenteController extends Controller
     {
         $this->asegurarDocente($docente);
         EstadoEsperado::revisar($request, (string) $docente->docentePerfil?->estado);   // AG11
+        // Con su fila bloqueada (asignarle un grupo bloquea la misma): los grupos se revisan con lo que hay ahora (M13)
+        $docente = User::whereKey($docente->id)->lockForUpdate()->with('docentePerfil')->firstOrFail();
         $nuevo = $docente->docentePerfil->estado === 'activo' ? 'inactivo' : 'activo';
         if ($nuevo === 'inactivo' && $error = DocenteSedeRequest::gruposACargo($docente)) {
             return response()->json(['message' => $error], 422);

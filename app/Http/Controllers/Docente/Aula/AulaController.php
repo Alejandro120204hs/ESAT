@@ -130,6 +130,11 @@ class AulaController extends Controller
     {
         $entrega->loadMissing('actividad');
         abort_unless($entrega->archivo_path && $entrega->actividad && $this->puedeVer($entrega->actividad), 404);
+        // De un grupo que ya no tiene: solo lo que se entregó mientras lo tenía a cargo (auditoría general)
+        if (! $this->panel->curso(auth()->user(), (int) $entrega->actividad->curso_id)) {
+            $periodo = $this->panel->aCargoAntes(auth()->user())[$entrega->actividad->curso_id] ?? null;
+            abort_unless($periodo && PanelDocenteService::enPeriodo($periodo, ($entrega->fecha_entrega ?? $entrega->created_at)->toDateString()), 404);
+        }
         $disco = Storage::disk(AulaService::DISCO);
         abort_unless($disco->exists($entrega->archivo_path), 404);
 

@@ -2,7 +2,6 @@
 
 namespace App\Services\Academico;
 
-use App\Models\Academico\Asistencia;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
 use App\Models\Academico\CursoModuloCorte;
@@ -296,13 +295,11 @@ class CalificacionService
             ->whereHas('programa.modulos')
             ->with([
                 'programa.escuela', 'programa.modulos', 'sesiones', 'historialSesiones', 'docentes',
-                'matriculas' => fn ($q) => $q->whereIn('estado', ['activo', 'graduado'])->with(['estudiante', 'calificaciones', 'grupos']),
+                'matriculas' => fn ($q) => $q->whereIn('estado', ['activo', 'graduado'])->with(['estudiante.asistencias', 'calificaciones', 'grupos']),
             ])
             ->get()
             ->sortBy(fn (Curso $c) => [$c->programa->nombre, $c->nombre])
             ->values();
-
-        $asistencia = $this->asistenciaPorEstudiante($cursos->pluck('id')->all());
 
         $grupos = [];
         $estudiantes = [];
@@ -315,7 +312,7 @@ class CalificacionService
             $terminado = $curso->estado === 'finalizado' || $fin->lte($hoy);
 
             $suyos = $curso->matriculas
-                ->map(fn (Matricula $m) => $this->filaEstudiante($m, $curso, $modulos, $terminado, $asistencia))
+                ->map(fn (Matricula $m) => $this->filaEstudiante($m, $curso, $modulos, $terminado))
                 ->sortBy('apellidos')->values();
 
             // Promedio y pendientes de cada módulo, con los estudiantes del grupo
@@ -386,7 +383,7 @@ class CalificacionService
      * su grupo y su nota; opciones = grupos donde puede repetirlo, si lo perdió); estados[i] = aprobado · habilito ·
      * por_habilitar · reprobado · repite · repitio · sin_nota · no_cursado · en_curso · por_iniciar.
      */
-    private function filaEstudiante(Matricula $m, Curso $curso, array $modulos, bool $terminado, array $asistencia): array
+    private function filaEstudiante(Matricula $m, Curso $curso, array $modulos, bool $terminado): array
     {
         $e = $m->estudiante;
         $porModulo = $m->calificaciones->keyBy('programa_modulo_id');
@@ -417,7 +414,6 @@ class CalificacionService
             $estados[] = $estado;
         }
         $total = count($modulos);
-        $a = $asistencia[$curso->id][$e->id] ?? ['si' => 0, 'no' => 0];
 
         return [
             'id'            => $m->id,
@@ -428,7 +424,8 @@ class CalificacionService
             'tipo_doc'      => $e->tipo_documento,
             'documento'     => $e->numero_documento,
             'telefono'      => preg_replace('/\D/', '', (string) $e->telefono),
-            'asistencia'    => AsistenciaService::porcentaje($a['si'], $a['no']),
+            // La regla de las fichas: solo en las fechas en que contaba en cada grupo, y la clase de hoy cuando termina (M14)
+            'asistencia'    => app(EstudianteService::class)->porcentajeAsistencia($e, $curso, $m),
             'notas'         => $notas,
             'estados'       => $estados,
             'prom'          => $finales ? round(array_sum($finales) / count($finales), 1) : null,
@@ -447,26 +444,6 @@ class CalificacionService
                 default                            => 'sin_notas',
             },
         ];
-    }
-
-    /** curso_id => estudiante_id => {si: presente + tarde, no: ausente} (misma regla que Asistencia). */
-    private function asistenciaPorEstudiante(array $cursoIds): array
-    {
-        $out = [];
-        Asistencia::whereIn('curso_id', $cursoIds)
-            ->selectRaw('curso_id, estudiante_id, estado, count(*) as total')
-            ->groupBy('curso_id', 'estudiante_id', 'estado')
-            ->get()
-            ->each(function ($r) use (&$out) {
-                $out[$r->curso_id][$r->estudiante_id] ??= ['si' => 0, 'no' => 0];
-                if (in_array($r->estado, ['presente', 'tarde'], true)) {
-                    $out[$r->curso_id][$r->estudiante_id]['si'] += (int) $r->total;
-                } elseif ($r->estado === 'ausente') {
-                    $out[$r->curso_id][$r->estudiante_id]['no'] += (int) $r->total;
-                }
-            });
-
-        return $out;
     }
 
     /** "Lun, Mié, Vie · 08:00–12:00", una línea por rango de horas (espera cargadas las sesiones). */

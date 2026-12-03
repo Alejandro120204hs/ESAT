@@ -1428,7 +1428,7 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
 - **AG20 ✓ código · corregido — La instalación nueva crea la sede "Bogotá" y no "Marquetalia"** (`DatabaseSeeder.php:21`, fijada en
   `InstalacionTest`). En producción quedaría una sede que no existe y que no se puede eliminar.
 
-### Bajos
+### Bajos (todos corregidos el 03-12-2026, ver "Corrección de los bajos")
 - **Cuentas y sesiones:**
   - `POST /confirm-password` no tiene límite ni cuenta fallos: anula el límite de `/profile` y `/password`. Quitar las rutas
     de Breeze que no se usan (confirm-password, verify-email) o limitarlas;
@@ -1535,6 +1535,64 @@ AG1–AG20 corregidos el mismo día, y uno nuevo que salió al verificar en el n
 - lo de "Para decidir con el usuario";
 - el pendiente de antes de publicar: CSP, HSTS, `'serve' => false`, quitar confirm-password y el correo en cola.
 
+### Corrección de los bajos (03-12-2026)
+
+Todos los bajos de §13 corregidos.
+- **Pruebas:** 17 nuevas (`AuditoriaGeneralTest`, `DocenteAnteriorTest`), que fallan sin el arreglo, más 4 ajustadas a las
+  reglas nuevas.
+- **Suite completa:** 493 OK. Detector de diseño: 0 en paneles y sitio.
+- **Navegador** (copia de la BD, ya borrada):
+  - Excel, Word y PDF se exportan bien con jsPDF 4.2.0 y AutoTable 5.0.9;
+  - la hoja de Reportes sale con los datos de Configuración;
+  - el aviso del panel general se ve;
+  - Estado del sistema muestra las revisiones nuevas;
+  - las pantallas del docente y el sitio, sin errores de JS;
+  - el formulario de Novedades no pone el correo en la URL.
+
+- **Cuentas y sesiones:**
+  - `POST /confirm-password` con `throttle:6,1`;
+  - cambiar la clave cierra las otras sesiones y recuperarla cierra todas (`SesionesService::cerrarSesiones`);
+  - el último Admin activo ya era atómico desde AG11 (filas bloqueadas).
+- **Superadmin y publicación:**
+  - el modo mantenimiento responde 422 si `down`/`up` fallan, y `DESPLIEGUE.md` explica la salida por SSH y `composer audit`;
+  - Estado del sistema revisa `APP_KEY`, `SESSION_SECURE_COOKIE`, `SESSION_ENCRYPT`, `LOG_LEVEL` y `post_max_size`;
+  - `'serve' => false`;
+  - HSTS en producción con HTTPS;
+  - jsPDF 4.2.0 + AutoTable 5.0.9, con SRI calculado;
+  - `SistemaTest` usa el modo mantenimiento en memoria.
+- **Sitio:**
+  - el contrato de diseño pasó a comentario Blade;
+  - el campo de Novedades ya no tiene `name`;
+  - `TransaccionEscritura` deshace también una redirección que viene de una excepción.
+- **Grupos y académico:**
+  - reabrir o activar un grupo exige la carrera activa, ofrecida en la sede y con malla;
+  - el tope de horas de Grupos usa el historial (`HorarioService::excedeTopeDelGrupo`, también al reabrir);
+  - el % de asistencia de Calificaciones es el de las fichas (`EstudianteService::porcentajeAsistencia`);
+  - M12: `GrupoRequest` y `DocenteRequest` responden 403 con un grupo o un docente de otra sede (el panel general conserva su
+    `authorize`);
+  - un antecedente del docente con más de un año ya no se recibe.
+- **Concurrencia (M13):**
+  - los dos lados de cada carrera bloquean la misma fila (docente, carrera, estudiante, grupo);
+  - egresos y comunicados se vuelven a leer bloqueados;
+  - Horarios vuelve a revisar los cruces con el docente bloqueado (ver CLAUDE.md "Concurrencia").
+- **Comunicados:**
+  - la administración ya no descarga el adjunto del borrador de un docente;
+  - las copias archivadas por una sede no se borran con el envío del Admin;
+  - cada Admin elimina sus borradores (o los de un Admin inactivo).
+- **Documentos impresos:** la hoja de Reportes y el recibo de Admin › Finanzas usan `Configuracion::institucion()`.
+- **Panel Docente:**
+  - periodos a cargo por separado;
+  - sin celulares ni contactos de un grupo que ya no tiene;
+  - Aula, respuestas, entregas y descargas solo de sus fechas;
+  - no edita lo que publicó a un grupo que ya no tiene;
+  - la lista para firmar incluye a quien repite allí;
+  - `AulaService::promediosAula` lee el Aula una vez por grupo y módulo (antes una vez por estudiante).
+- **Admin general:** el aviso de "Entrar a la sede" se muestra en el panel general.
+
+**Sigue abierto de §13:**
+- lo de "Para decidir con el usuario";
+- la CSP (necesita nonces en los `<script>` en línea de los paneles).
+
 ## Orden sugerido
 
 1. ~~**C1–C5**, cada uno con su prueba.~~ Hecho y fusionado en `develop` (PR #42). **Falta pasarlo a `main`.**
@@ -1554,5 +1612,5 @@ AG1–AG20 corregidos el mismo día, y uno nuevo que salió al verificar en el n
 8. Resto de medios, luego bajos, sitio público, limpieza del repo y **R7** antes de desplegar.
 9. ~~Panel Estudiante (§11): ES1–ES29~~ corregidos el 27-11-2026 (ES1–ES16 reauditados). Queda lo pendiente que dice
    "Corrección y reauditoría" y la CSP (ES20).
-10. ~~**Auditoría general (§13, 02-12-2026):** AG1–AG21~~ corregidos el mismo día. Quedan los bajos de §13 (sobre todo los
-    de cuentas, publicación y sitio, antes de publicar) y lo que dice "Para decidir con el usuario".
+10. ~~**Auditoría general (§13, 02-12-2026):** AG1–AG21 y los bajos~~ corregidos (02 y 03-12-2026). Queda lo que dice
+    "Para decidir con el usuario" y la CSP.
