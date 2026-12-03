@@ -283,11 +283,11 @@
             var gv = gruposDe(d, true);
             if (gv.length) { toast('No se puede desactivar: tiene ' + gv.length + ' grupo(s) vigente(s). Asígnales otro docente en Grupos de la sede primero.'); return; }
             confirmar('¿Desactivar a ' + nombre(d) + '?', 'No podrá entrar a la plataforma y no se le podrán asignar grupos. Su historial se conserva.', 'Desactivar', function () {
-                return enviar('PATCH', '/general/docentes/' + d.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                return enviar('PATCH', '/general/docentes/' + d.id + '/estado', { desde: d.estado }).then(function (r) { recargarConAviso(r.mensaje); });
             });
         } else {
             confirmar('¿Activar a ' + nombre(d) + '?', 'Podrá entrar otra vez y recibir grupos.', 'Activar', function () {
-                return enviar('PATCH', '/general/docentes/' + d.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                return enviar('PATCH', '/general/docentes/' + d.id + '/estado', { desde: d.estado }).then(function (r) { recargarConAviso(r.mensaje); });
             });
         }
     });

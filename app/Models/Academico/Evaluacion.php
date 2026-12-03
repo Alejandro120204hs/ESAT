@@ -61,7 +61,17 @@ class Evaluacion extends Model
      */
     public function correctasVisibles(?DateTimeInterface $ahora = null): bool
     {
-        return Carbon::instance($ahora ?? now())->gt($this->fecha_limite->copy()->addSeconds(self::GRACIA_SEGUNDOS));
+        // Tampoco mientras alguien tenga otro intento abierto: las correctas se publican después del último (auditoría
+        // general, AG13). `oportunidades_max_hasta` viene de withMax; si no se cargó, se consulta
+        $fin = $this->fecha_limite->copy();
+        $otro = array_key_exists('oportunidades_max_hasta', $this->getAttributes())
+            ? $this->getAttributes()['oportunidades_max_hasta']
+            : Oportunidad::where('evaluacion_id', $this->id)->max('hasta');
+        if ($otro && ($otro = Carbon::parse($otro))->gt($fin)) {
+            $fin = $otro;
+        }
+
+        return Carbon::instance($ahora ?? now())->gt($fin->addSeconds(self::GRACIA_SEGUNDOS));
     }
 
     /** Nota de una evaluación de selección múltiple: 5,0 × aciertos ÷ preguntas, con un decimal y mínimo 1,0 (24-11-2026). */

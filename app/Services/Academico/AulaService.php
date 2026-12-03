@@ -145,6 +145,7 @@ class AulaService
     {
         $leToco = fn ($abre, $cierra) => $ventanas === null || Matricula::cruzaVentanas($ventanas, $abre->toDateString(), $cierra->toDateString());
         $evaluaciones = Evaluacion::where('curso_id', $curso->id)->when($soloModulo, fn ($q) => $q->where('programa_modulo_id', $soloModulo))
+            ->withMax('oportunidades', 'hasta')   // el último otro intento de cualquiera (Evaluacion::correctasVisibles, AG13)
             ->with(['preguntas.opciones', 'respuestasEstudiante' => fn ($q) => $q->where('estudiante_id', $estudiante->id),
                     'intentos' => fn ($q) => $q->where('estudiante_id', $estudiante->id),
                     'oportunidades' => fn ($q) => $q->where('estudiante_id', $estudiante->id)])
@@ -924,7 +925,7 @@ class AulaService
     {
         $lista = $this->notasPorModulo(collect([$curso]), $ahora)[$curso->id][$estudianteId][$moduloId] ?? [];
 
-        return $lista ? round(collect($lista)->avg('nota'), 1) : null;
+        return $lista ? CursoModuloPeso::promedio(array_column($lista, 'nota')) : null;
     }
 
     /**
@@ -938,11 +939,21 @@ class AulaService
             return;
         }
         $curso = Curso::find($cursoId);
+        // Un grupo finalizado es historia: sus notas ya no cambian (auditoría general, AG4)
+        if (! $curso || $curso->estado === 'finalizado') {
+            return;
+        }
         $peso = CursoModuloPeso::de($cursoId, $moduloId);
         $notas = Calificacion::where('curso_id', $cursoId)->where('programa_modulo_id', $moduloId)
             ->when($estudianteId, fn ($q) => $q->whereHas('matricula', fn ($m) => $m->where('estudiante_id', $estudianteId)))
             ->with('matricula')->lockForUpdate()->get();
         foreach ($notas as $c) {
+            // Solo la nota viva: matrícula activa, sin habilitación (la reemplaza sin mezclarse) y sin repetición asignada
+            // (perdió también la habilitación). Antes, subir el peso del Aula aprobaba a quien ya repite, y cambiaba la nota
+            // de retirados y graduados (AG4)
+            if ($c->matricula->estado !== 'activo' || $c->habilitacion !== null || $c->repeticion) {
+                continue;
+            }
             $docente = $c->nota_docente ?? $c->nota;
             $aula = $peso ? $this->promedioAula($curso, $c->matricula->estudiante_id, $moduloId) : null;
             $c->fill(['nota' => CursoModuloPeso::nota($docente, $aula, $peso), 'nota_docente' => $peso ? $docente : null,

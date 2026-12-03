@@ -13,6 +13,8 @@ use App\Services\Sistema\SesionesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
+use Illuminate\Http\Request;
 
 /** Cuentas de secretaría (rol admin) de todas las sedes. La clave inicial es el número de documento. */
 class SecretariaController extends Controller
@@ -57,9 +59,10 @@ class SecretariaController extends Controller
     }
 
     /** Activa o desactiva la cuenta. Una desactivada pierde la sesión en su siguiente petición (EnsureAccountIsEnabled). */
-    public function estado(User $secretaria): JsonResponse
+    public function estado(Request $request, User $secretaria): JsonResponse
     {
         $this->asegurarSecretaria($secretaria);
+        EstadoEsperado::revisar($request, $secretaria->activo ? 'activo' : 'inactivo');   // AG11
         $secretaria->update(['activo' => ! $secretaria->activo]);
         $accion = $secretaria->activo ? 'activar' : 'desactivar';
         $sede = $secretaria->sede;

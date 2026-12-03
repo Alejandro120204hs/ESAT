@@ -1335,7 +1335,7 @@ anteriores, boletines, documentos escaneados).
 
 ### Altos
 
-#### AG1 ✓ código · Alto — Regresión de hoy: el docente ve "sin nota" en todo módulo terminado que ya tiene nota
+#### AG1 ✓ código · Alto · corregido — Regresión de hoy: el docente ve "sin nota" en todo módulo terminado que ya tiene nota
 `public/assets/js/docente/datos.js:156` (commit 063c26b): la línea del estado `parcial` quedó en medio de la cadena
 `if / else if`, y los `else` pisan el estado aunque haya nota.
 - **El caso:** un módulo terminado con Ana en 4,0 y Beto en 2,0 sale "sin nota" para los dos; no hay habilitaciones y
@@ -1345,7 +1345,7 @@ anteriores, boletines, documentos escaneados).
   repite o la que viene de otro grupo sale mal.
 - **Arreglo:** el `parcial` va dentro del `if (tiene)`.
 
-#### AG2 ✓ comprobado · Alto — Dependencias con vulnerabilidades conocidas
+#### AG2 ✓ comprobado · Alto · corregido — Dependencias con vulnerabilidades conocidas
 `composer audit`: 20 avisos en 8 paquetes. Los que cualquiera alcanza sin iniciar sesión:
 - `laravel/framework` 12.69.1: denegación de servicio con un cuerpo JSON armado (alta; `POST /login` acepta JSON) y un
   salto de validación con claves vacías (media);
@@ -1355,7 +1355,7 @@ anteriores, boletines, documentos escaneados).
 `league/commonmark` también sale, pero la app no usa markdown. **Arreglo:** `composer update` dentro de las restricciones
 actuales y correr la suite; agregar `composer audit` a `DESPLIEGUE.md`.
 
-#### AG3 ✓ reproducido · Alto — El saldo a favor de un cambio de carrera queda atrapado
+#### AG3 ✓ reproducido · Alto · corregido — El saldo a favor de un cambio de carrera queda atrapado
 `PagoService::adelantado`, `totalAdelantado`, `liberarAdelantado` y `trasladarAdelantado` solo miran los cobros anulados
 con abono; nunca `matriculas.saldo_favor`.
 - **Caso:** pagó el derecho y las cuotas de A hasta febrero y se cambia a B, que queda con $ 906.000 de saldo a favor. Si
@@ -1364,7 +1364,7 @@ con abono; nunca `matriculas.saldo_favor`.
 - **Por qué importa:** el dinero sale como "Ya pagó" en la ficha y no hay forma de sacarlo (la misma clase de pérdida que A6).
 - **Arreglo:** que devolver y trasladar incluyan `saldo_favor` y lo dejen en 0.
 
-#### AG4 ✓ reproducido · Alto — El Aula cambia notas que ya no se deben tocar
+#### AG4 ✓ reproducido · Alto · corregido — El Aula cambia notas que ya no se deben tocar
 `AulaService::recalcularModulo` (`:935-954`) recalcula todas las calificaciones del grupo y el módulo: la usan cambiar el
 peso del Aula, calificar, responder, otro intento, pedir corrección y editar una evaluación.
 - **Repetición:** quien perdió también la habilitación y ya tiene la repetición asignada pasa de 2,0 a 3,5 cuando el docente
@@ -1375,7 +1375,7 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
 
 ### Medios
 
-- **AG5 ✓ reproducido — El enlace de "¿Olvidaste tu contraseña?" usa el Host de la petición.**
+- **AG5 ✓ reproducido · corregido — El enlace de "¿Olvidaste tu contraseña?" usa el Host de la petición.**
   - **Dónde:** no hay `forceRootUrl`, `forceScheme` ni `trustHosts`.
   - **Caso:** un `POST` con un Host falso y el correo del Admin le manda un correo legítimo de ESAT con el enlace al sitio
     del atacante; un clic le entrega el token.
@@ -1383,49 +1383,49 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
     probablemente no).
   - **Arreglo:** `URL::forceRootUrl(config('app.url'))` y `forceScheme('https')` en producción, o `trustHosts`.
   - **Además:** el README dice que `APP_URL` define los enlaces, y no es así.
-- **AG6 ✓ reproducido — ES18 incompleto: administrativo, Admin y Superadmin cambian su correo sin la contraseña.** Con una
+- **AG6 ✓ reproducido · corregido — ES18 incompleto: administrativo, Admin y Superadmin cambian su correo sin la contraseña.** Con una
   sesión del Admin abierta en un computador de la sede, otra persona pone su correo y recupera la clave. **Arreglo:**
   `clave_actual` para todos los roles y el campo en sus tres perfiles.
-- **AG7 ✓ reproducido — Con dos cambios de carrera el derecho se cobra otra vez** (`MatriculaService:194, 213-215`). B no
+- **AG7 ✓ reproducido · corregido — Con dos cambios de carrera el derecho se cobra otra vez** (`MatriculaService:194, 213-215`). B no
   tiene cobro de derecho (se pagó en A), así que B → C cobra otros $ 200.000.
-- **AG8 ✓ reproducido — Anular el recibo del derecho después de un cambio de carrera deja el derecho sin cobrar en ninguna
+- **AG8 ✓ reproducido · corregido — Anular el recibo del derecho después de un cambio de carrera deja el derecho sin cobrar en ninguna
   matrícula** (`PagoService::motivoNoAnulable`): A queda sin deuda y B nunca lo cobró.
-- **AG9 ✓ simulado — Cambiar de grupo no bloquea la matrícula (M13 incompleto, `MatriculaService:75-99`).** Si otra
+- **AG9 ✓ simulado · corregido — Cambiar de grupo no bloquea la matrícula (M13 incompleto, `MatriculaService:75-99`).** Si otra
   persona la aplaza al mismo tiempo, queda aplazada con el grupo nuevo y un paso abierto en `matricula_grupos`.
-- **AG10 ✓ reproducido — Un grupo que ya dictó clases puede cambiar de carrera** (`GrupoRequest:68` solo mira
+- **AG10 ✓ reproducido · corregido — Un grupo que ya dictó clases puede cambiar de carrera** (`GrupoRequest:68` solo mira
   `curso_estudiante`). Basta con que todos se cambiaran de grupo. Después el docente guarda notas de módulos de la carrera
   nueva en matrículas de la anterior.
-- **AG11 ✓ reproducido — Los botones de estado alternan.** No dicen cómo debe quedar el estado.
+- **AG11 ✓ reproducido · corregido — Los botones de estado alternan.** No dicen cómo debe quedar el estado.
   - **Grupos:** "Cerrar sin abrir" o "Finalizar" desde una página vieja reabren el grupo y lo dejan activo, en clases y sin
     estudiantes.
   - **Mismo patrón:** las cuentas de docentes, estudiantes y administrativos, y el estado y la oferta de las carreras.
   - **Arreglo:** mandar la acción o el estado esperado y responder 409.
-- **AG12 ✓ reproducido — Finalizar el grupo donde alguien repite un módulo deja la repetición atascada**
+- **AG12 ✓ reproducido · corregido — Finalizar el grupo donde alguien repite un módulo deja la repetición atascada**
   (`Curso::impedimentoParaFinalizar` no cuenta las repeticiones). No se puede quitar, el docente ya no califica y el
   estudiante no se gradúa.
-- **AG13 ✓ reproducido — "Dar otro intento" con las correctas ya publicadas.** Las correctas se publican con el cierre
+- **AG13 ✓ reproducido · corregido — "Dar otro intento" con las correctas ya publicadas.** Las correctas se publican con el cierre
   general (`Evaluacion::correctasVisibles`). Mientras X tiene su otro intento abierto, sus compañeros ya ven las correctas.
-- **AG14 ✓ reproducido — Si al estudiante lo cambian al grupo donde repite el módulo, nadie puede calificar la
+- **AG14 ✓ reproducido · corregido — Si al estudiante lo cambian al grupo donde repite el módulo, nadie puede calificar la
   repetición.** `PanelDocenteService::estudiantes` pierde la marca de que repite y `NotasRequest` la rechaza.
-- **AG15 ✓ reproducido — El navegador y el servidor redondean distinto la nota con el Aula** (`datos.js:218-225` contra
+- **AG15 ✓ reproducido · corregido — El navegador y el servidor redondean distinto la nota con el Aula** (`datos.js:218-225` contra
   `CursoModuloPeso::nota`).
   - **Ejemplo:** peso 10 %, Aula 1,2 y 1,9 y docente 3,1 dan 3,0 (aprueba) en el servidor y 2,9 (pierde) en el navegador.
   - **Efectos:** se ofrece una habilitación que el servidor rechaza, y la fila queda siempre "sin guardar".
-- **AG16 ✓ reproducido — Quien repite y se retira o aplaza sigue en la lista de cada clase de ese módulo**
+- **AG16 ✓ reproducido · corregido — Quien repite y se retira o aplaza sigue en la lista de cada clase de ese módulo**
   (`PanelDocenteService::repitentes`). La asistencia exige marcarlo.
-- **AG17 ✓ reproducido — Lo que el Admin hace en el panel general queda en la auditoría de la última sede a la que entró**
+- **AG17 ✓ reproducido · corregido — Lo que el Admin hace en el panel general queda en la auditoría de la última sede a la que entró**
   (`Auditoria::registrar` usa `sedeTrabajoId()`).
   - **Qué registros:** cuota del sistema, reglas de acceso, carreras, escuelas y comunicados.
   - **Dónde se ve:** salen en el Inicio de esa sede y no en "Todo ESAT".
-- **AG18 ✓ reproducido — Cambiar la malla mueve módulos ya dictados (DC1)** (`AdminGeneral/ProgramaController:82-89`).
+- **AG18 ✓ reproducido · corregido — Cambiar la malla mueve módulos ya dictados (DC1)** (`AdminGeneral/ProgramaController:82-89`).
   - **Cuándo:** solo se congela si cambia la duración. Pasa mientras la carrera no tenga notas ni Aula: la primera cohorte de
     una carrera nueva.
   - **Efecto:** un módulo terminado vuelve a "en curso".
-- **AG19 ✓ código — Admin › Finanzas cuenta lo del día 1 en el mes anterior** (`finanzas.js:149`: `new Date('2026-11-01')`
+- **AG19 ✓ código · corregido — Admin › Finanzas cuenta lo del día 1 en el mes anterior** (`finanzas.js:149`: `new Date('2026-11-01')`
   es el 31-10 en Colombia).
   - **Efecto:** Finanzas y Reportes no cuadran en el mismo mes, y el recibo muestra una hora inventada.
   - **Arreglo:** `f + 'T12:00:00'`, como en `reportes.js`.
-- **AG20 ✓ código — La instalación nueva crea la sede "Bogotá" y no "Marquetalia"** (`DatabaseSeeder.php:21`, fijada en
+- **AG20 ✓ código · corregido — La instalación nueva crea la sede "Bogotá" y no "Marquetalia"** (`DatabaseSeeder.php:21`, fijada en
   `InstalacionTest`). En producción quedaría una sede que no existe y que no se puede eliminar.
 
 ### Bajos
@@ -1475,6 +1475,66 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
 - la cuota del sistema no queda pactada como el precio: quien elige el plan después de un cambio paga la nueva (la
   pantalla lo dice así).
 
+### Corrección de los altos y medios (02-12-2026)
+
+AG1–AG20 corregidos el mismo día, y uno nuevo que salió al verificar en el navegador (AG21).
+- **Pruebas:** 16 nuevas, que fallan sin el arreglo:
+  - `tests/Feature/Admin/AuditoriaGeneralTest.php`: dinero, grupos, malla, cuentas y auditoría;
+  - en `PesoAulaTest` y `RepeticionTest`: notas, Aula y repeticiones.
+- **Suite completa:** 476 OK. Detector de diseño: 0.
+- **Navegador** (copia de la BD, ya borrada): las notas del docente, los tres perfiles, el botón de estado con el aviso 409,
+  Finanzas y su recibo, y el Superadmin, sin errores de JS.
+- **En modo producción:** una petición con otro Host responde 400.
+
+- **AG1:** el `parcial` quedó dentro del `if (tiene)` en `docente/datos.js`. En la copia, 22 notas de módulos terminados que
+  salían "sin nota" salen "aprobado".
+- **AG2:** `composer update laravel/framework league/commonmark "symfony/*" -W`, sin salir de las versiones mayores (Laravel
+  12.75, Symfony 7.4.2x). `composer audit` ya no reporta nada.
+- **AG3:** el saldo a favor entra en `totalAdelantado` y en `liberarAdelantado` (una fuente sin cobro), y queda en 0 al
+  devolverlo o trasladarlo. El comprobante lo muestra como "Saldo a favor (de la carrera anterior)".
+- **AG4:** `AulaService::recalcularModulo` no toca un grupo finalizado ni una nota con habilitación, con repetición o de una
+  matrícula que no está activa.
+- **AG5:**
+  - `$middleware->trustHosts()`: fuera de local y de las pruebas solo se atiende el dominio de `APP_URL`;
+  - en producción, `URL::forceRootUrl(APP_URL)` y `forceScheme('https')`.
+- **AG6:** `clave_actual` para cambiar el correo en todos los roles, con el campo en los perfiles del administrativo, del Admin
+  y del Superadmin.
+- **AG7:** `PagoService::derechoPagado` sigue la cadena de `origen_id`, así que el derecho tampoco se cobra con dos cambios de
+  carrera.
+- **AG8:** `motivoNoAnulable` no deja anular el recibo del derecho si la carrera nueva lo dio por pagado.
+- **AG9:** `cambiarGrupo` bloquea estudiante → matrícula y vuelve a revisar que siga activa y en el mismo grupo.
+- **AG10:** `Curso::impedimentoParaCambiarCarrera`: no cambia de carrera un grupo con estudiantes o con historia (clases,
+  historial de grupos, asistencia, notas, repeticiones o Aula).
+- **AG11:** `App\Support\EstadoEsperado`: los botones de estado mandan el que vieron (`desde`) y el servidor responde 409 si ya
+  cambió. Lo usan:
+  - grupos, docentes, estudiantes y la oferta de carreras de la sede;
+  - administrativos, docentes, estado y sedes de las carreras del panel general;
+  - el Admin del Superadmin, que además cuenta los Admin activos con las filas bloqueadas.
+- **AG12:** `Curso::impedimentoParaFinalizar` cuenta las repeticiones vigentes sin nota.
+- **AG13:** `Evaluacion::correctasVisibles` espera el último otro intento de cualquiera (`withMax`). Al dar otro intento con
+  las correctas ya publicadas, el docente recibe un aviso.
+- **AG14:** `MatriculaService::noAlcanza` no ofrece ni acepta el grupo donde repite un módulo sin nota.
+- **AG15:** `CursoModuloPeso::nota` y `promedio`, y `datos.js` (`notaModulo`, `promedioNotas`), cuentan en décimas enteras con
+  mitad hacia arriba. Iguales en las 13.448 combinaciones probadas.
+- **AG16:** la ventana del repitente se corta en `estado_fecha` si la matrícula no está activa.
+- **AG17:** `Auditoria::registrar` sin sede en las rutas `general.*` deja la sede vacía (todo ESAT).
+- **AG18:**
+  - el panel general no deja cambiar, quitar ni mover un módulo que ya empezó en algún grupo vigente;
+  - si la malla cambia, congela antes los módulos pasados (`congelarModulos`).
+- **AG19:** Finanzas lee "AAAA-MM-DD" a mediodía y el recibo no inventa una hora.
+- **AG20:** el seeder crea Sasaima, Guaduas, La Dorada y Marquetalia ("Marquetalia, Caldas", como el sitio).
+- **AG21 ✓ reproducido · Medio · corregido — El recibo de Admin › Finanzas mostraba a otra persona.**
+  - **El problema:** `finanzas.js` buscaba al estudiante con `D.estudiantes[id - 1]`, como si el id fuera la posición en la
+    lista. El recibo, el buscador y el Excel de recibos salían con el nombre y el documento de otro estudiante, o la página se
+    rompía.
+  - **El arreglo:** se busca por id.
+  - **Comprobado:** el recibo RC-2026-00180 sale con su dueño.
+
+**Siguen abiertos de §13:**
+- los bajos;
+- lo de "Para decidir con el usuario";
+- el pendiente de antes de publicar: CSP, HSTS, `'serve' => false`, quitar confirm-password y el correo en cola.
+
 ## Orden sugerido
 
 1. ~~**C1–C5**, cada uno con su prueba.~~ Hecho y fusionado en `develop` (PR #42). **Falta pasarlo a `main`.**
@@ -1494,5 +1554,5 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
 8. Resto de medios, luego bajos, sitio público, limpieza del repo y **R7** antes de desplegar.
 9. ~~Panel Estudiante (§11): ES1–ES29~~ corregidos el 27-11-2026 (ES1–ES16 reauditados). Queda lo pendiente que dice
    "Corrección y reauditoría" y la CSP (ES20).
-10. **Auditoría general (§13, 02-12-2026):** primero AG1 (regresión del Docente), AG2 (dependencias) y AG3–AG4
-    (dinero y notas); luego los medios AG5–AG20 y, antes de publicar, los bajos de cuentas, publicación y sitio.
+10. ~~**Auditoría general (§13, 02-12-2026):** AG1–AG21~~ corregidos el mismo día. Quedan los bajos de §13 (sobre todo los
+    de cuentas, publicación y sitio, antes de publicar) y lo que dice "Para decidir con el usuario".

@@ -104,9 +104,9 @@ tienen panel (ver "Panel Docente" y "Panel Estudiante"). La secretaría, el Admi
 el estudiante y el docente tienen su propio perfil (`estudiante/perfil` y `docente/perfil`, desde `ProfileController@edit`; ninguno de los dos cambia su nombre). **Nadie elimina su propia
 cuenta** (no hay `DELETE /profile`: borraría en cascada matrículas, pagos y recibos).
 El teléfono, también el de `/profile`, se guarda solo con dígitos y debe ser un celular
-(`^3\d{9}$`). En el perfil del estudiante y del docente, **cambiar el correo pide la contraseña actual** (`clave_actual`,
-el campo aparece al editar el correo), lo que cambia va a la auditoría y el celular del estudiante no puede ser el de su
-contacto de emergencia (`ProfileUpdateRequest`, ES18).
+(`^3\d{9}$`). En el perfil de **cualquier rol**, **cambiar el correo pide la contraseña actual** (`clave_actual`, el campo
+aparece al editar el correo; ES18 para estudiante y docente, AG6 para administrativo, Admin y Superadmin), lo que cambia va a la
+auditoría y el celular del estudiante no puede ser el de su contacto de emergencia (`ProfileUpdateRequest`).
 
 **Convención de contraseña**: la clave inicial de cualquier cuenta creada
 (admin, estudiante, etc.) es su número de documento/cédula — no se pide
@@ -189,6 +189,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   no por programa.
 - Toda acción de crear/editar/eliminar/activar/desactivar se registra con
   `Auditoria::registrar()`.
+- **Botones que alternan un estado** (activar/desactivar, finalizar/reabrir, ofrecer/dejar de ofrecer; auditoría general,
+  AG11): la pantalla manda el estado que vio (`desde`) y el controlador llama `App\Support\EstadoEsperado::revisar($request,
+  $actual)`, que responde 409 si otra persona ya lo cambió (desde una página vieja el clic hacía lo contrario: "Cerrar sin abrir"
+  reabría el grupo). Al agregar un botón así, mandar `desde` y revisarlo.
 - **Concurrencia (M13)**: cada petición que escribe en `/admin`, `/general` y `/docente` es una transacción
   (`TransaccionEscritura`; un 4xx/5xx deshace todo, auditoría incluida) y la conexión MySQL usa `READ COMMITTED`. Toda
   regla que dependa de datos que otra persona puede cambiar a la vez se **vuelve a revisar dentro del servicio con la
@@ -329,11 +333,15 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     - **Devolución** (`registrarDevolucion`, tabla `devoluciones`, comprobante `DV-AAAA-NNNNN`).
     - **Cambio de programa** (`MatriculaService::cambiarPrograma`, opción de "Cambiar estado"): la vieja
       queda retirada ("Cambio de programa a…"), la nueva guarda `origen_id`; el derecho no se cobra otra
-      vez si ya lo pagó; lo adelantado pasa a `matriculas.saldo_favor` de la nueva.
+      vez si ya lo pagó, aquí o en la carrera de un cambio anterior (`PagoService::derechoPagado` sigue `origen_id`, AG7); lo
+      adelantado pasa a `matriculas.saldo_favor` de la nueva. El recibo del derecho que la nueva dio por pagado ya no se anula
+      (`motivoNoAnulable`, AG8).
     - **Reintegro**: lo abonado a cuotas anuladas vuelve como saldo a favor.
     El saldo a favor se aplica solo, en orden, cuando hay cobros (`aplicarSaldoFavor`, también al generar
     cuotas). `pagos.reembolsado` = lo que salió de ese cobro; lo que realmente queda pagado es
     `Pago::disponible()` (abonado − reembolsado − retenido). Un recaudo con dinero ya devuelto/trasladado no se anula.
+    **El saldo a favor que no alcanzó a usarse también es dinero adelantado**: se devuelve o se traslada con lo demás
+    (`totalAdelantado`/`liberarAdelantado`, que lo dejan en 0; el comprobante lo muestra como "Saldo a favor", AG3).
     Lo cubierto con saldo a favor **no tiene recibo**: lo que se debía en una fecha pasada (mora del Inicio, Reportes) se
     calcula con `Pago::pagosFechados()` (recibos sin anular + lo cubierto sin recibo), nunca sumando solo los recaudos. La
     cartera de un estudiante suma lo vencido de **todas** sus matrículas (también una retirada que quedó debiendo).
@@ -365,7 +373,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   ese módulo** (`PanelDocenteService::repitentes`, matrícula "repite"): le toma asistencia y le pone **una sola nota, sin
   habilitación** (`NotasRequest` / `guardarNotas` la guardan en la repetición). Si la pierde se le asigna otra (cada fila
   es un intento; cuenta la última: `Calificacion::repeticion`, cargada siempre con `$with`). La nota del grupo donde lo
-  perdió ya no se cambia. `notaFinal()` = repetición ?? habilitación ?? nota; `aprobada()` incluye `repitio`. Lo ven
+  perdió ya no se cambia. `notaFinal()` = repetición ?? habilitación ?? nota; `aprobada()` incluye `repitio`. El grupo de
+  una repetición sin nota no se le ofrece al cambiar de grupo ni al reintegrarse (`MatriculaService::noAlcanza`, AG14), no se
+  cierra ni se finaliza mientras tanto (`Curso::impedimentoParaFinalizar`, AG12) y, si se aplaza o se retira, sale de las listas
+  de ese módulo desde ese día (AG16). Lo ven
   Calificaciones (estado, certificado "(R)"), el panel del estudiante (sus clases allá cuentan) y Reportes (ER / AR).
   **En el Aula del otro grupo** (revisión del panel Estudiante, 02-12-2026): ve, responde y entrega lo de **ese módulo**
   (`AulaService::paraMatricula` + `repeticionesDe`; la regla única es `matriculaActivaEn($estudiante, $curso, moduloId: …)`,
@@ -496,6 +507,10 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
     su correo sale en español con las traducciones de `lang/es.json` (02-12-2026: antes salía en inglés y firmado "Laravel";
     la firma es `APP_NAME`, que en producción es "ESAT");
   - `PATCH /profile` y `PUT /password` tienen `throttle:10,1`;
+  - solo se atiende el dominio de `APP_URL` (`$middleware->trustHosts()`; Laravel no lo aplica en local ni en las pruebas) y en
+    producción todo enlace sale de `APP_URL` (`URL::forceRootUrl` y `forceScheme('https')` en `AppServiceProvider`): con
+    otro Host, el enlace de recuperar la clave apuntaba a ese sitio (AG5);
+  - `composer audit` debe dar 0 antes de publicar (02-12-2026: se actualizó Laravel a 12.75 y Symfony a 7.4.2x, AG2);
   - sin CSP todavía: los paneles pasan sus datos en `<script>` en línea y haría falta un nonce.
 - **Login** (`LoginRequest`): una cuenta con `activo=0` no puede ingresar, y cada ingreso
   guarda `users.ultimo_acceso` (también el de la cookie "Recordarme": listener de `Login` en `AppServiceProvider`, B22). El middleware `EnsureAccountIsEnabled` (agregado al grupo `web` en
@@ -567,8 +582,9 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   (retirado, graduado o nunca matriculado); matricularlo de nuevo la reactiva. Marcar un documento recibe cómo debe quedar
   (`entregado`), no "cambiar". Quien se registró con TI y cumplió 18 se sigue pudiendo editar.
 - **Cupos**: solo las matrículas activas ocupan cupo → usar `Curso::estudiantesActivos()`
-  / `cuposLibres()`, nunca `estudiantes()->count()`. Un grupo con estudiantes no
-  puede cambiar de programa.
+  / `cuposLibres()`, nunca `estudiantes()->count()`. Un grupo con estudiantes, o con historia en su carrera (ya dictó clases,
+  historial de grupos, asistencia, notas, repeticiones o Aula), no puede cambiar de programa (`Curso::impedimentoParaCambiarCarrera`,
+  AG10).
 - Horarios (`Admin/Horarios/HorarioController`): `PUT /admin/horarios/{curso}`
   guarda las sesiones del grupo y su docente. **Lo ya dictado no cambia (A7)**: si el grupo ya empezó y tiene asistencia
   o notas, el horario de antes queda con `hasta` = hoy y el nuevo con `desde` = mañana (`curso_sesiones.desde/hasta`);
@@ -607,6 +623,9 @@ Instalación nueva y protección de migraciones (A11, A12): `tests/Feature/Insta
 Auditoría de lógica de Secretaría y Admin (24-11-2026: grupo cerrado por fecha, cuotas que siguen al grupo, sacar un programa
 de activo, bloqueo temporal, cuenta del estudiante y foro, malla con Aula, beca completa, paz y salvo de todas las sedes,
 envíos del panel general, pasaporte, TI a los 18, documentos): `tests/Feature/Admin/AuditoriaLogicaTest.php`.
+La auditoría general del 02-12-2026 (HALLAZGOS §13: dinero en cambios de carrera, grupos con historia, botones de estado,
+malla, contraseña para el correo, auditoría del Admin): `tests/Feature/Admin/AuditoriaGeneralTest.php` (las de notas y Aula en
+`PesoAulaTest` y `RepeticionTest`).
 Panel Admin general: `tests/Feature/AdminGeneral/`. Panel Docente: acceso por rol y redirección en `tests/Feature/Docente/PanelDocenteTest.php`; lo que ve y lo que
 guarda (asistencia y notas, con sus reglas y lo que luego consulta el Admin) en `tests/Feature/Docente/RegistroDocenteTest.php`;
 sus comunicados, foro y perfil en `tests/Feature/Docente/ComunicacionDocenteTest.php`; guía de actividades, material de clase,
@@ -621,7 +640,7 @@ Sitio público (una página por programa y escuela, rutas de siempre, cierre del
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 460 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 476 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -789,9 +808,12 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
   terminar `recargarConAviso()` (los datos y cifras vuelven del servidor). **Las reglas son las de la secretaría**: las Form
   Requests del panel general **extienden** las de `Admin/` y solo cambian la sede (las de personas leen la sede de
   `sedeId()`, que el general sobrescribe con la elegida) o agregan lo propio (malla del programa, sedes de un comunicado).
-  Todo queda en la auditoría con la sede afectada (`Auditoria::registrar(..., $sedeId)`).
+  Todo queda en la auditoría con la sede afectada (`Auditoria::registrar(..., $sedeId)`); sin sede, lo que se hace en las
+  rutas `general.*` queda de todo ESAT (no en la última sede a la que entró el Admin, AG17).
   - Programas: la malla se guarda en orden (conserva ids), las horas del programa = suma de módulos, y con notas **o
-    evaluaciones/actividades/material del Aula virtual** en sus módulos la malla no cambia (`Programa::mallaEnUso`). Un programa no
+    evaluaciones/actividades/material del Aula virtual** en sus módulos la malla no cambia (`Programa::mallaEnUso`); sin eso, un
+    módulo que ya empezó en algún grupo vigente no se cambia, no se quita ni se mueve, y cambiar la malla congela antes los
+    módulos ya pasados (`congelarModulos`, AG18). Un programa no
     se desactiva, ni sale de "activo" desde el formulario, ni deja de ofrecerse en una sede (Admin o secretaría) con
     grupos vigentes **o estudiantes aplazados** (`Programa::impedimentoParaRetirar`). **La duración (meses y división) no cambia con matrículas vigentes** (activas o aplazadas) en el
     programa: sus cuotas y su grado dependen de ella; el formulario la muestra bloqueada (`vigentes`) y lo valida
@@ -850,7 +872,10 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
     01-12-2026; tabla `curso_modulo_pesos`, `CursoModuloPeso`): en cada módulo el docente elige "El Aula vale" 0, 10, 20, 30,
     40 o 50 % (`PATCH docente/notas/{curso}/{modulo}/peso`, `PesoAulaRequest`, `cambiarPeso`). Con más de 0 % lo que escribe
     es su parte (`calificaciones.nota_docente`) y la nota del módulo (`nota`) = Aula × % + la suya × el resto
-    (`CursoModuloPeso::nota`, la misma cuenta en `datos.js`; sin nada en el Aula cuenta solo la suya); `nota_aula` y
+    (`CursoModuloPeso::nota` y `promedio`, la misma cuenta en `datos.js` —`notaModulo`, `promedioNotas`—, **en décimas
+    enteras con mitad hacia arriba**: con flotantes el servidor y el navegador redondeaban distinto, AG15; sin nada en el Aula
+    cuenta solo la suya). El Aula ya no cambia la nota de un grupo finalizado, una con habilitación o repetición, ni la de una
+    matrícula que no está activa (`recalcularModulo`, AG4); `nota_aula` y
     `peso_aula` guardan con qué se calculó. Se recalcula al guardar notas, al cambiar el % y cada vez que cambia algo del
     Aula (`AulaService::recalcularModulo`: responder, calificar, otro intento, corrección, cambiar la correcta). La
     habilitación es para quien pierde con la nota calculada y la reemplaza sin mezclarse; la repetición no se mezcla. Si el
@@ -897,6 +922,8 @@ Configuración) se borraron: todo eso lo tiene el Admin con datos reales (`/supe
     archivo hasta su nueva fecha; la nueva calificación reemplaza a la anterior (mientras tanto cuenta la anterior). Motivo y
     fecha (futura, hasta 60 días) obligatorios (`OportunidadRequest`); a cada estudiante le rige su propio cierre
     (`AulaService::cierreDe`: el de la oportunidad si es después) para comenzar, responder, entregar y ver las correctas.
+    **Nadie ve las correctas mientras alguien tenga otro intento abierto** (`Evaluacion::correctasVisibles` espera el último
+    `hasta`; si ya se veían, el docente recibe un aviso al darlo, AG13).
     Una evaluación con intentos guardados cuenta como usada. Pruebas en `tests/Feature/Docente/OportunidadTest.php`.
   - **Comunicados** (`comunicados/index`, `com-`, `Docente/Comunicados/ComunicadoController` +
     `Comunicacion/ComunicadoDocenteService`, decidido con el usuario el 24-11-2026): pestaña Recibidos (lo que la

@@ -69,7 +69,7 @@ valores para trabajar en local):
 |---|---|---|
 | `APP_ENV` | `production` | Con este valor el sistema **no permite** `migrate:fresh`, `migrate:refresh`, `migrate:reset` ni `db:wipe`. |
 | `APP_DEBUG` | `false` | Con `true`, un error muestra código, consultas y variables del servidor a cualquiera. |
-| `APP_URL` | `https://` + el dominio | Enlaces de los correos y de los documentos. |
+| `APP_URL` | `https://` + el dominio | Enlaces de los correos y de los documentos (en producción salen siempre de aquí), y el único dominio que la app atiende. |
 | `APP_KEY` | una propia (`php artisan key:generate`) | Nunca la del equipo de desarrollo. |
 | `SESSION_ENCRYPT` | `true` | Las sesiones se guardan en la base de datos; sin cifrar quedan legibles en un respaldo. |
 | `SESSION_SECURE_COOKIE` | `true` | La cookie de sesión solo viaja por HTTPS. |

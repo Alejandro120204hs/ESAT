@@ -33,8 +33,10 @@ class Auditoria extends Model
     {
         return static::create([
             'user_id'      => auth()->id(),
-            // La sede de lo que se cambió cuando el Admin actúa desde el panel general; si no, la de quien actúa
-            'sede_id'      => $sedeId ?? auth()->user()?->sedeTrabajoId(),   // la sede del administrativo o la que eligió el Admin
+            // La sede de lo que se cambió cuando el Admin actúa desde el panel general; si no, la de quien actúa (la del
+            // administrativo o la que eligió el Admin con "Entrar a la sede"). En el panel general sin sede: de todo ESAT. Antes
+            // la cuota del sistema o una carrera quedaban en la última sede a la que entró el Admin (auditoría general, AG17)
+            'sede_id'      => $sedeId ?? (request()->routeIs('general.*') ? null : auth()->user()?->sedeTrabajoId()),
             'accion'       => $accion,
             'entidad_tipo' => class_basename($entidad),
             'entidad_id'   => $entidad->getKey(),

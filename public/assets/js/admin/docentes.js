@@ -424,7 +424,7 @@
     toggleEstadoBtn.addEventListener('click', function () {
         if (!currentDoc) return;
         toggleEstadoBtn.disabled = true;
-        enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/estado')
+        enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/estado', { desde: currentDoc.estado })
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { toggleEstadoBtn.disabled = false; toast(err.message); });
     });

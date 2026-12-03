@@ -418,7 +418,7 @@ document.addEventListener('DOMContentLoaded', function () {
     confOk.addEventListener('click', function () {
         var url = '/superadmin/administradores/' + cuenta.dataset.id + (accion === 'clave' ? '/clave' : '/toggle');
         confOk.disabled = true;
-        enviar('PATCH', url)
+        enviar('PATCH', url, accion === 'clave' ? null : { desde: cuenta.dataset.activo === '1' ? 'activo' : 'inactivo' })
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { confOk.disabled = false; confError.textContent = mensajeError(err); });
     });

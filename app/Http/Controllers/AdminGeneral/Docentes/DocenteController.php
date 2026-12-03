@@ -16,6 +16,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
+use Illuminate\Http\Request;
 
 /**
  * Docentes de todas las sedes: registrar y editar en la sede elegida (reglas de la secretaría), activar o desactivar
@@ -68,9 +70,10 @@ class DocenteController extends Controller
     }
 
     /** Activo ⇄ inactivo (uno en proceso pasa a activo). No se desactiva con grupos vigentes. */
-    public function estado(User $docente): JsonResponse
+    public function estado(Request $request, User $docente): JsonResponse
     {
         $this->asegurarDocente($docente);
+        EstadoEsperado::revisar($request, (string) $docente->docentePerfil?->estado);   // AG11
         $nuevo = $docente->docentePerfil->estado === 'activo' ? 'inactivo' : 'activo';
         if ($nuevo === 'inactivo' && $error = DocenteSedeRequest::gruposACargo($docente)) {
             return response()->json(['message' => $error], 422);

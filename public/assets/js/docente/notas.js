@@ -407,7 +407,7 @@
         var A = (window.DOC_SERVIDOR || {}).aula || {};
         var lista = ((A[st.g.id] || {})[e.id] || {})[st.m.id] || [];
         if (!lista.length) return '';
-        var prom = Math.round(lista.reduce(function (s, x) { return s + x.nota; }, 0) / lista.length * 10) / 10;
+        var prom = D.promedioNotas(lista.map(function (x) { return x.nota; }));
         var sin = lista.filter(function (x) { return x.sinHacer; }).length, peso = st.m.pesoAula || 0;
         var detalle = lista.map(function (x) { return (x.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' «' + x.titulo + '»: ' + (x.sinHacer ? 'sin hacer (1,0)' : fmt(x.nota)); }).join(' · ');
         return '<div class="not-aula" title="' + esc(detalle) + '">En el Aula: <b class="not-tono-' + tono(prom) + '">' + esc(fmt(prom)) + '</b> · ' +

@@ -96,7 +96,7 @@
             <div class="prf-row">
                 <div class="prf-field">
                     <label for="email">Correo electrónico</label>
-                    <input id="email" name="email" type="email"
+                    <input id="email" name="email" type="email" data-actual="{{ $user->email }}"
                            value="{{ old('email', $user->email) }}" required>
                     @error('email') <span class="prf-err">{{ $message }}</span> @enderror
                 </div>
@@ -107,6 +107,15 @@
                            placeholder="Ej: 3001234567">
                     @error('telefono') <span class="prf-err">{{ $message }}</span> @enderror
                 </div>
+            </div>
+
+            {{-- Cambiar el correo (que es el usuario) pide la contraseña actual: una sesión abierta en otro computador no basta (AG6) --}}
+            <div class="prf-field" id="prf-clave-correo" @unless ($errors->has('clave_actual') || old('email', $user->email) !== $user->email) hidden @endunless>
+                <label for="clave_actual">Tu contraseña actual</label>
+                <input id="clave_actual" name="clave_actual" type="password" autocomplete="current-password"
+                       aria-describedby="clave-actual-ayuda @error('clave_actual') clave-actual-err @enderror" @error('clave_actual') aria-invalid="true" @enderror>
+                <span class="prf-ayuda" id="clave-actual-ayuda">Para cambiar tu correo, confirma que eres tú.</span>
+                @error('clave_actual') <span class="prf-err" id="clave-actual-err">{{ $message }}</span> @enderror
             </div>
 
             <div class="prf-field">
@@ -194,3 +203,17 @@
 
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    // La contraseña actual se pide solo si cambia el correo (ProfileUpdateRequest, AG6)
+    (function () {
+        var correo = document.getElementById('email'), caja = document.getElementById('prf-clave-correo');
+        if (!correo || !caja) return;
+        correo.addEventListener('input', function () {
+            caja.hidden = correo.value.trim().toLowerCase() === String(correo.dataset.actual).toLowerCase() && !caja.querySelector('.prf-err');
+        });
+    })();
+</script>
+@endpush
+

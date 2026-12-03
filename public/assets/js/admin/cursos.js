@@ -299,7 +299,7 @@
     toggleEstadoBtn.addEventListener('click', function () {
         if (!currentCur) return;
         toggleEstadoBtn.disabled = true;
-        enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado')
+        enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado', { desde: currentCur.estado })
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { toggleEstadoBtn.disabled = false; toast(err.message); });
     });
@@ -308,7 +308,7 @@
     cerrarSinAbrirBtn.addEventListener('click', function () {
         if (!currentCur) return;
         cerrarSinAbrirBtn.disabled = true;
-        enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado', { cerrar: true })
+        enviar('PATCH', '/admin/cursos/' + currentCur.id + '/estado', { cerrar: true, desde: currentCur.estado })
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { cerrarSinAbrirBtn.disabled = false; toast(err.message); });
     });

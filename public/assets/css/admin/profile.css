@@ -115,6 +115,8 @@
 }
 .prf-field input::placeholder { color: var(--muted); font-size: 0.875rem; }
 .prf-err { font-size: 0.76rem; color: #B3261E; font-weight: 600; }
+.prf-ayuda { font-size: 0.76rem; color: var(--muted); }
+.prf-field[hidden] { display: none; }
 
 /* Input con ícono */
 .prf-input-wrap { position: relative; }

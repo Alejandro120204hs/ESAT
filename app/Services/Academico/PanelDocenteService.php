@@ -216,12 +216,20 @@ class PanelDocenteService
                 $e = $m->estudiante;
                 $ventanas = [];
                 $repite = [];
+                // Si se aplazó, retiró o graduó, desde ese día ya no está en las listas (antes la asistencia exigía marcarlo, AG16)
+                $corte = $m->estado !== 'activo' && $m->estado_fecha ? $m->estado_fecha->toDateString() : null;
                 foreach ($rs as $r) {
                     $mod = $mods->get($r->calificacion->programa_modulo_id);
                     if (! $mod) {
                         continue;
                     }
-                    $ventanas[] = ['desde' => $mod['ini'], 'hasta' => Carbon::parse($mod['fin'])->addDay()->toDateString()];
+                    $hasta = Carbon::parse($mod['fin'])->addDay()->toDateString();
+                    if ($corte && $corte < $hasta) {
+                        $hasta = $corte;
+                    }
+                    if ($hasta > $mod['ini']) {
+                        $ventanas[] = ['desde' => $mod['ini'], 'hasta' => $hasta];
+                    }
                     $repite[$mod['id']] = ['id' => $r->id, 'nombre' => $mod['nombre'], 'nota' => $r->nota,
                         'vigente' => $m->estado === 'activo' && $r->calificacion->repeticion?->id === $r->id];
                 }

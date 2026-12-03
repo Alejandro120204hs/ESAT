@@ -288,7 +288,7 @@
         var s = D.sedes.find(function (x) { return x.id === +b.dataset.sede; }), p = actual, on = (s.programas || []).indexOf(p.id) >= 0;
         if (on && vigentes(p, s.id).length) { toast('No se puede quitar de ' + s.nombre + ': tiene ' + vigentes(p, s.id).length + ' grupo(s) vigente(s). Se quita cuando terminen.'); return; }
         b.disabled = true;
-        enviar('PATCH', '/general/programas/' + p.id + '/sedes/' + s.id)
+        enviar('PATCH', '/general/programas/' + p.id + '/sedes/' + s.id, { desde: on ? 'ofrecida' : 'no_ofrecida' })
             .then(function (r) { recargarConAviso(r.mensaje); })
             .catch(function (err) { b.disabled = false; toast(err.message); });
     });
@@ -328,11 +328,11 @@
             var gv = vigentes(p).length;
             if (gv) { toast('No se puede desactivar: tiene ' + gv + ' grupo(s) vigente(s) en las sedes. Se desactiva cuando terminen.'); return; }
             confirmar('¿Desactivar ' + p.nombre + '?', 'Ninguna sede podrá abrir grupos nuevos de esta carrera. Los estudiantes que ya la terminaron conservan su historial.', 'Desactivar', function () {
-                return enviar('PATCH', '/general/programas/' + p.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                return enviar('PATCH', '/general/programas/' + p.id + '/estado', { desde: p.estado }).then(function (r) { recargarConAviso(r.mensaje); });
             });
         } else {
             confirmar('¿Activar ' + p.nombre + '?', 'Las sedes que la ofrecen podrán volver a abrir grupos.', 'Activar', function () {
-                return enviar('PATCH', '/general/programas/' + p.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                return enviar('PATCH', '/general/programas/' + p.id + '/estado', { desde: p.estado }).then(function (r) { recargarConAviso(r.mensaje); });
             });
         }
     });

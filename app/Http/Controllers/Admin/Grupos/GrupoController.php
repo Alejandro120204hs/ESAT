@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
 
 class GrupoController extends Controller
 {
@@ -147,6 +148,7 @@ class GrupoController extends Controller
     public function cambiarEstado(Request $request, Curso $curso): JsonResponse
     {
         $this->asegurarSede($curso);
+        EstadoEsperado::revisar($request, $curso->estado);   // la página vieja no reabre un grupo (AG11)
 
         $cerrarSinAbrir = $curso->estado === 'planificacion' && $request->boolean('cerrar');
         $nuevo = $curso->estado === 'activo' || $cerrarSinAbrir ? 'finalizado' : 'activo';

@@ -32,6 +32,7 @@ class ProfileTest extends TestCase
                 'nombres' => 'Laura Andrea',
                 'apellidos' => 'Gómez Pérez',
                 'email' => 'test@example.com',
+                'clave_actual' => 'password',   // cambiar el correo pide la contraseña en todos los roles (AG6)
             ]);
 
         $response

@@ -5,11 +5,13 @@ namespace Tests\Feature\Docente;
 use App\Models\Academico\Actividad;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\Entrega;
 use App\Models\Academico\Evaluacion;
 use App\Models\Academico\Programa;
 use App\Models\Finanzas\Matricula;
 use App\Models\User;
+use App\Services\Academico\AulaService;
 use App\Services\Academico\PanelEstudianteService;
 use App\Services\Reportes\ReporteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -128,5 +130,60 @@ class PesoAulaTest extends TestCase
         $this->assertSame(['habilito', 2.9, 2.8], [$this->nota()->estado(), $this->nota()->nota, $this->nota()->nota_docente]);
         // Otro docente no cambia el peso
         $this->actingAs($this->docente())->patchJson("$url/peso", ['peso' => 10])->assertForbidden();
+    }
+
+    /* ── Auditoría general (02-12-2026, HALLAZGOS §13) ── */
+
+    /** AG4: el Aula ya no cambia una nota con habilitación, la de una matrícula que no está activa ni la de un grupo finalizado. */
+    public function test_ag4_el_aula_no_cambia_notas_que_ya_no_se_tocan(): void
+    {
+        $c = Calificacion::create(['matricula_id' => $this->laura->id, 'programa_modulo_id' => $this->modulo, 'curso_id' => $this->grupo->id,
+            'nota' => 2.0, 'fecha_nota' => '2026-09-01', 'habilitacion' => 2.4, 'fecha_habilitacion' => '2026-09-05', 'registrado_por' => $this->docente->id]);
+        // El Aula promedia 3,0: con el 50 % la nota sería 2,5
+        $this->actingAs($this->docente)->patchJson("/docente/notas/{$this->grupo->id}/{$this->modulo}/peso", ['peso' => 50])->assertOk();
+        $this->assertSame(2.0, $c->fresh()->nota, 'Con habilitación la nota no se mezcla con el Aula');
+
+        $c->update(['habilitacion' => null, 'fecha_habilitacion' => null, 'nota' => 4.0]);
+        $this->laura->update(['estado' => 'retirado', 'estado_fecha' => '2026-10-01']);
+        app(AulaService::class)->recalcularModulo($this->grupo->id, null, $this->modulo);
+        $this->assertSame(4.0, $c->fresh()->nota, 'Retirada: su nota ya no cambia');
+
+        $this->laura->update(['estado' => 'activo']);
+        Curso::whereKey($this->grupo->id)->update(['estado' => 'finalizado']);
+        app(AulaService::class)->recalcularModulo($this->grupo->id, null, $this->modulo);
+        $this->assertSame(4.0, $c->fresh()->nota, 'Grupo finalizado: su nota ya no cambia');
+    }
+
+    /** AG13: con otro intento abierto, nadie ve las correctas (ni quien ya la respondió); el docente sabe si ya se veían. */
+    public function test_ag13_las_correctas_se_ocultan_mientras_alguien_tenga_otro_intento(): void
+    {
+        $otra = User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id]);
+        $this->grupo->estudiantes()->attach($otra->id);
+        Matricula::create([
+            'codigo' => 'MAT-'.$otra->id, 'estudiante_id' => $otra->id, 'programa_id' => $this->programa->id, 'curso_id' => $this->grupo->id,
+            'sede_id' => $this->sede->id, 'estado' => 'activo', 'estado_fecha' => '2026-08-01', 'fecha_inicio' => '2026-08-01',
+            'precio_programa' => $this->programa->precio_total,
+        ]);
+        $ev = Evaluacion::firstOrFail();
+        $ver = fn (User $u) => $this->actingAs($u)->get('/estudiante/aula')->viewData('datos')['evaluaciones'][0]['verCorrectas'];
+
+        Carbon::setTestNow('2026-10-26 09:00:00');   // cerró el 25: ya se ven
+        $this->assertTrue($ver($this->laura->estudiante));
+        $r = $this->actingAs($this->docente)->postJson("/docente/aula/evaluaciones/{$ev->id}/otro-intento",
+            ['estudiante_id' => $otra->id, 'motivo' => 'Estuvo incapacitada', 'hasta' => '2026-10-30 18:00'])->assertOk();
+        $this->assertStringContainsString('ya se habían publicado', $r->json('mensaje'));
+
+        $this->assertFalse($ver($this->laura->estudiante), 'Mientras la otra tiene su intento, nadie ve las correctas');
+        Carbon::setTestNow('2026-10-30 18:01:00');
+        $this->assertTrue($ver($this->laura->estudiante));
+    }
+
+    /** AG15: la nota con el Aula se redondea en décimas enteras, igual que en el navegador. */
+    public function test_ag15_la_nota_con_el_aula_se_redondea_igual_que_en_el_navegador(): void
+    {
+        $this->assertSame(1.6, CursoModuloPeso::promedio([1.2, 1.9]));
+        $this->assertSame(3.0, CursoModuloPeso::nota(3.1, 1.6, 10));
+        $this->assertSame(2.5, CursoModuloPeso::nota(2.0, 3.0, 50));
+        $this->assertNull(CursoModuloPeso::promedio([]));
     }
 }

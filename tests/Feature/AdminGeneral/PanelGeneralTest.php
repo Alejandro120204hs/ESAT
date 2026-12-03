@@ -74,6 +74,7 @@ class PanelGeneralTest extends TestCase
 
         $this->actingAs($admin)->patch('/profile', [
             'nombres' => 'Diana', 'apellidos' => 'Castillo', 'email' => 'diana@esat.edu.co', 'telefono' => '310 555 1234',
+            'clave_actual' => 'password',   // cambiar el correo pide la contraseña en todos los roles (AG6)
         ])->assertRedirect('/profile')->assertSessionHasNoErrors();
 
         $admin->refresh();

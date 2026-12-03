@@ -52,7 +52,7 @@ class InstalacionTest extends TestCase
     {
         $this->sembrar();
 
-        $this->assertSame(['Bogotá', 'Guaduas', 'La Dorada', 'Sasaima'], Sede::orderBy('nombre')->pluck('nombre')->all());
+        $this->assertSame(['Guaduas', 'La Dorada', 'Marquetalia', 'Sasaima'], Sede::orderBy('nombre')->pluck('nombre')->all());
         $super = User::where('role', 'superadmin')->first();
         $this->assertSame('super@esat.test', $super->email);
         $this->assertSame('10101010', $super->numero_documento);

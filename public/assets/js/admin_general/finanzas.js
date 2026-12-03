@@ -143,10 +143,16 @@
     function colorDe(s) { return s ? 'fin-c' + ((D.sedes.indexOf(s) % 8) + 1) : 'fin-c0'; }
     function enSede(x) { return !sel || String(x.sede_id) === sel; }
     function sedesVisibles() { return sel ? [sedePorId(sel)] : D.sedes; }
-    function estudiante(id) { return D.estudiantes[id - 1]; }
+    // Por su id (no por la posición en la lista): antes el recibo salía con el nombre y el documento de otra persona, o se
+    // rompía (auditoría general). Sin el estudiante en los datos, una ficha vacía
+    var EST = {};
+    D.estudiantes.forEach(function (e) { EST[e.id] = e; });
+    function estudiante(id) { return EST[id] || { nombres: '—', apellidos: '', tipo_documento: '', numero_documento: '', programa: null }; }
     function nombreEst(e) { return e ? e.nombres + ' ' + e.apellidos : ''; }
     function inicioMes(i) { return new Date(HOY.getFullYear(), HOY.getMonth() - (5 - i), 1); }
-    function enMes(f, i) { var d = new Date(f), a = inicioMes(i); return d.getFullYear() === a.getFullYear() && d.getMonth() === a.getMonth(); }
+    // Una fecha "AAAA-MM-DD" se lee a mediodía: sola, el navegador la toma en UTC y en Colombia lo del día 1 caía en el mes
+    // anterior (Finanzas y Reportes no cuadraban, AG19)
+    function enMes(f, i) { var d = new Date(f.length === 10 ? f + 'T12:00:00' : f), a = inicioMes(i); return d.getFullYear() === a.getFullYear() && d.getMonth() === a.getMonth(); }
     function nombreMes(i) { var a = inicioMes(i); return MESES[a.getMonth()] + ' de ' + a.getFullYear(); }
     function sum(lista, k) { return lista.reduce(function (t, x) { return t + (k ? x[k] : x); }, 0); }
     function kpis(id, lista) {
@@ -251,7 +257,8 @@
         var s = sedePorId(r.sede_id), e = estudiante(r.est_id);
         volver = document.activeElement;
         $('fin-rc-titulo').textContent = 'Recibo de caja ' + r.numero;
-        var filas = [['Fecha', fechaLarga(r.fecha) + ', ' + new Date(r.fecha).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })], ['Sede', s.nombre + ' · ' + s.direccion],
+        // El recibo tiene fecha de pago, no hora (antes salía una hora inventada, AG19)
+        var filas = [['Fecha', fechaLarga(r.fecha)], ['Sede', s.nombre + ' · ' + s.direccion],
             ['Estudiante', nombreEst(e)], ['Documento', e.tipo_documento + ' ' + e.numero_documento], ['Carrera', e.programa || '—'], ['Concepto', r.concepto],
             ['Medio de pago', r.medio + (r.referencia ? ' · Ref. ' + r.referencia : '')], ['Registró', r.quien.nombre + (r.quien.rol === 'admin' ? ' (Admin)' : '')]];
         $('fin-rc-cuerpo').innerHTML = '<p class="fin-sello"' + (r.anulado ? '' : ' hidden') + '>Recibo anulado: ' + esc(r.motivo || '') + '</p>' +

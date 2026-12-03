@@ -151,10 +151,12 @@
                     // Con nota (también la que le pusieron en otro grupo: la nota sigue a la matrícula); sin nota, el módulo
                     // que no pasó mientras estaba en este grupo no lo cursó aquí (historial de grupos, NotasRequest)
                     var rep = tiene && x.rep ? x.rep : null, esRep = !!(x && x.esRep);
-                    if (tiene) estado = esRep ? (x.n >= APRUEBA ? 'aprobado' : 'reprobado') : (rep ? estadoRepeticion(rep) : estadoNota(x.n, x.h));
-                    // Mientras el módulo no termina la nota es parcial: todavía cambia (Calificacion::estadoEn, 02-12-2026)
-                    if (tiene && !rep && m.estado !== 'terminado' && g.estado !== 'finalizado' && (x.h === null || x.h === undefined)) estado = 'parcial';
-                    else if (!cursoAqui(e, m)) estado = 'no_cursado';
+                    if (tiene) {
+                        estado = esRep ? (x.n >= APRUEBA ? 'aprobado' : 'reprobado') : (rep ? estadoRepeticion(rep) : estadoNota(x.n, x.h));
+                        // Mientras el módulo no termina la nota es parcial: todavía cambia (Calificacion::estadoEn, 02-12-2026).
+                        // Va dentro del if: fuera de él, los else de abajo pisaban la nota de todo módulo terminado (AG1)
+                        if (!rep && m.estado !== 'terminado' && g.estado !== 'finalizado' && (x.h === null || x.h === undefined)) estado = 'parcial';
+                    } else if (!cursoAqui(e, m)) estado = 'no_cursado';
                     else estado = m.estado === 'por_iniciar' ? 'por_iniciar' : 'sin_nota';
                     var fin = !tiene ? null : (rep && rep.nota != null ? rep.nota : notaFinal(x.n, x.h));
                     e.notas[m.id] = { n: tiene ? x.n : null, h: tiene ? x.h : null, estado: estado, rep: rep, esRep: esRep, final: fin,
@@ -215,13 +217,21 @@
     }
     /* El Aula virtual en la nota del módulo (01-12-2026): promedio de lo que cuenta (lo no hecho y cerrado vale 1,0) y la
        nota del módulo = Aula × peso + docente × el resto (CursoModuloPeso::nota) */
+    // En décimas enteras y mitad hacia arriba, igual que CursoModuloPeso (con flotantes, 1,55 daba 1,6 en el servidor y
+    // 1,5 aquí, y una nota podía aprobar allá y perder aquí: AG15)
+    function decimas(n) { return Math.round(n * 10); }
+    function promedioNotas(notas) {
+        if (!notas.length) return null;
+        var s = notas.reduce(function (t, n) { return t + decimas(n); }, 0);
+        return Math.floor((2 * s + notas.length) / (2 * notas.length)) / 10;
+    }
     function promedioAula(gid, estId, modId) {
         var A = S.aula || {}, l = ((A[gid] || {})[estId] || {})[modId] || [];
-        return l.length ? Math.round(l.reduce(function (s, x) { return s + x.nota; }, 0) / l.length * 10) / 10 : null;
+        return promedioNotas(l.map(function (x) { return x.nota; }));
     }
     function notaModulo(docente, aula, peso) {
         if (docente === null || docente === undefined) return null;
-        return aula === null || !peso ? docente : Math.round((aula * peso + docente * (100 - peso)) / 10) / 10;
+        return aula === null || !peso ? docente : Math.floor((decimas(aula) * peso + decimas(docente) * (100 - peso) + 50) / 100) / 10;
     }
     function ruta(plantilla, valores) {
         return plantilla.replace(/__(\w+)__/g, function (_, k) { return encodeURIComponent(valores[k]); });
@@ -236,7 +246,7 @@
         planilla: planilla,
         registros: registrosDe,
         estadoNota: estadoNota,
-        notaFinal: notaFinal, repiteVigente: repiteVigente, promedioAula: promedioAula, notaModulo: notaModulo,
+        notaFinal: notaFinal, repiteVigente: repiteVigente, promedioAula: promedioAula, notaModulo: notaModulo, promedioNotas: promedioNotas,
         porcentaje: porcentaje,
         situacion: situacion
     };

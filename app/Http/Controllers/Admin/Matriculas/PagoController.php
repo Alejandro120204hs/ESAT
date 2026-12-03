@@ -109,14 +109,20 @@ class PagoController extends Controller
         $m     = $devolucion->matricula;
         $total = $m->totalCuotas();
 
+        $lineas = $devolucion->cobros->map(fn (Pago $p) => [
+            'concepto' => $p->tipo === 'matricula' ? 'Derecho de matrícula' : "Cuota {$p->numero_cuota} de {$total}",
+            'vence'    => $p->fecha_vencimiento,
+            'monto'    => (float) $p->pivot->monto,
+        ])->values();
+        // Lo que salió del saldo a favor (de un cambio de carrera) no tiene cobro de origen (AG3)
+        if (($saldo = round((float) $devolucion->valor - $lineas->sum('monto'), 2)) > 0) {
+            $lineas->push(['concepto' => 'Saldo a favor (de la carrera anterior)', 'vence' => null, 'monto' => $saldo]);
+        }
+
         return view('admin.matriculas.devolucion', [
             'devolucion' => $devolucion,
             'm'          => $m,
-            'lineas'     => $devolucion->cobros->map(fn (Pago $p) => [
-                'concepto' => $p->tipo === 'matricula' ? 'Derecho de matrícula' : "Cuota {$p->numero_cuota} de {$total}",
-                'vence'    => $p->fecha_vencimiento,
-                'monto'    => (float) $p->pivot->monto,
-            ])->values(),
+            'lineas'     => $lineas,
         ]);
     }
 

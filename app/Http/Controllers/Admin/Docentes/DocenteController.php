@@ -17,6 +17,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
+use Illuminate\Http\Request;
 
 class DocenteController extends Controller
 {
@@ -119,9 +121,10 @@ class DocenteController extends Controller
     }
 
     /** Activo ⇄ inactivo (un docente en proceso pasa a activo). */
-    public function cambiarEstado(User $docente): JsonResponse
+    public function cambiarEstado(Request $request, User $docente): JsonResponse
     {
         $this->asegurarDocenteDeSede($docente);
+        EstadoEsperado::revisar($request, (string) $docente->docentePerfil?->estado);   // AG11
 
         $nuevo = $docente->docentePerfil->estado === 'activo' ? 'inactivo' : 'activo';
         if ($nuevo === 'inactivo' && $error = DocenteRequest::gruposACargo($docente)) {

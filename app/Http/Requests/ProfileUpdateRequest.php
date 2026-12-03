@@ -34,10 +34,11 @@ class ProfileUpdateRequest extends FormRequest
         ];
 
         // Cambiar el correo (que es su usuario) pide la contraseña actual: una sesión abierta en otro computador no basta
-        // para quedarse con la cuenta (auditoría del panel Estudiante, ES18)
+        // para quedarse con la cuenta (auditoría del panel Estudiante, ES18). En todos los roles: también la administración,
+        // el Admin y el Superadmin, que manejan más (auditoría general, AG6)
         $u = $this->user();
         $cambiaCorreo = mb_strtolower(trim((string) $this->input('email'))) !== mb_strtolower((string) $u->email);
-        $clave = ($u->isEstudiante() || $u->isDocente()) && $cambiaCorreo ? ['clave_actual' => ['required', 'current_password']] : [];
+        $clave = $cambiaCorreo ? ['clave_actual' => ['required', 'current_password']] : [];
 
         return $nombre + $clave + [
             'telefono' => ['nullable', 'regex:/^3\d{9}$/'],

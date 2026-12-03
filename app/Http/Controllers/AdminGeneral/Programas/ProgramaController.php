@@ -14,6 +14,8 @@ use App\Services\General\EstructuraService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
+use Illuminate\Http\Request;
 
 /**
  * Catálogo de ESAT (Admin): crea y edita programas con su malla y su precio (igual en todas las sedes),
@@ -80,8 +82,10 @@ class ProgramaController extends Controller
         }
 
         DB::transaction(function () use ($programa, $datos, $request) {
-            // Otra duración cambia el fin de sus grupos y con él el reparto de los módulos: lo ya pasado se guarda antes (DC1)
-            if ($programa->duracion_meses !== (int) $datos['duracion_meses']) {
+            // Otra duración, u otra malla, cambia el reparto de los módulos: lo ya pasado se guarda antes (DC1, AG18)
+            $mallaAntes = $programa->modulos()->get()->map(fn ($m) => [$m->nombre, (int) $m->horas])->all();
+            $mallaAhora = collect($request->validated('modulos'))->map(fn ($m) => [$m['nombre'], (int) $m['horas']])->all();
+            if ($programa->duracion_meses !== (int) $datos['duracion_meses'] || $mallaAntes !== $mallaAhora) {
                 $programa->cursos()->where('estado', '!=', 'finalizado')->get()
                     ->each(fn (Curso $c) => app(CalificacionService::class)->congelarModulos($c));
             }
@@ -109,8 +113,9 @@ class ProgramaController extends Controller
     }
 
     /** Activo ⇄ inactivo. No se desactiva con grupos vigentes en alguna sede. */
-    public function estado(Programa $programa): JsonResponse
+    public function estado(Request $request, Programa $programa): JsonResponse
     {
+        EstadoEsperado::revisar($request, (string) $programa->estado);   // AG11
         $activar = $programa->estado === 'inactivo';
         if (! $activar && $error = $programa->impedimentoParaRetirar()) {
             return $this->error("No se puede desactivar: en las sedes {$error}");
@@ -122,9 +127,10 @@ class ProgramaController extends Controller
     }
 
     /** Ofrece o deja de ofrecer el programa en una sede (no se quita con grupos vigentes allí). */
-    public function oferta(Programa $programa, Sede $sede): JsonResponse
+    public function oferta(Request $request, Programa $programa, Sede $sede): JsonResponse
     {
         $ofrece = $programa->sedes()->where('sedes.id', $sede->id)->exists();
+        EstadoEsperado::revisar($request, $ofrece ? 'ofrecida' : 'no_ofrecida');   // AG11
         $corto = str_replace('Técnico Laboral en ', '', $programa->nombre);
         if ($ofrece) {
             if ($error = $programa->impedimentoParaRetirar($sede->id)) {

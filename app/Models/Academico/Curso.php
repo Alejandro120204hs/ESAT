@@ -295,9 +295,40 @@ class Curso extends Model
             return null;
         }
         $n = $this->matriculas()->whereIn('estado', Matricula::VIGENTES)->count();
+        if ($n) {
+            return "El {$this->nombre} ({$this->codigo}) termina el {$this->fin()->format('d/m/Y')} y tiene {$n} "
+                .($n === 1 ? 'estudiante con matrícula vigente' : 'estudiantes con matrícula vigente').': se finaliza desde ese día.';
+        }
+        // Quien repite aquí un módulo y todavía no tiene la nota: con el grupo cerrado nadie se la podría poner y no se gradúa
+        // (auditoría general, AG12)
+        $r = Repeticion::vigentesEn([$this->id])->whereNull('nota')->count();
 
-        return $n ? "El {$this->nombre} ({$this->codigo}) termina el {$this->fin()->format('d/m/Y')} y tiene {$n} "
-            .($n === 1 ? 'estudiante con matrícula vigente' : 'estudiantes con matrícula vigente').': se finaliza desde ese día.' : null;
+        return $r ? "En el {$this->nombre} ({$this->codigo}) ".($r === 1 ? 'un estudiante repite un módulo' : "{$r} estudiantes repiten un módulo")
+            .' y todavía no tiene la nota: quita la repetición en Calificaciones (si el módulo no ha empezado) o espera a que termine.' : null;
+    }
+
+    /**
+     * Por qué el grupo ya no puede pasar a otra carrera (null si puede): con estudiantes, o con historia en la carrera de ahora
+     * (ya dictó clases, alguien pasó por él, o tiene asistencia, notas, repeticiones o contenido del Aula). Antes solo miraba los
+     * inscritos de hoy: si todos se cambiaban de grupo, pasaba a otra carrera con la asistencia y las notas de la anterior, y el
+     * docente terminaba poniendo notas de otra carrera (auditoría general, AG10).
+     */
+    public function impedimentoParaCambiarCarrera(): ?string
+    {
+        if ($this->estudiantes()->exists()) {
+            return 'El grupo ya tiene estudiantes inscritos en su carrera: no se puede pasar a otra carrera.';
+        }
+        $historia = ($this->estado !== 'planificacion' && $this->fecha_inicio?->lte(today()))
+            || MatriculaGrupo::where('curso_id', $this->id)->exists()
+            || $this->asistencias()->exists()
+            || Calificacion::where('curso_id', $this->id)->exists()
+            || Repeticion::where('curso_id', $this->id)->exists()
+            || $this->evaluaciones()->exists()
+            || $this->actividades()->exists()
+            || Material::where('curso_id', $this->id)->exists();
+
+        return $historia ? 'El grupo ya tiene historia en su carrera (clases, estudiantes que pasaron por él, asistencia, notas o Aula): '
+            .'no se puede pasar a otra carrera. Abre un grupo nuevo para la otra.' : null;
     }
 
     public function actividades(): HasMany

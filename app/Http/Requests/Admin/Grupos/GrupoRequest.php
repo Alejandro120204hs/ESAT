@@ -64,9 +64,9 @@ class GrupoRequest extends FormRequest
             if (! in_array($this->input('jornada'), $programa->jornadas ?? [], true)) {
                 $v->errors()->add('jornada', 'La carrera solo se ofrece en jornada '.mb_strtolower(implode(', ', $programa->jornadas ?? [])).'.');
             }
-            // Sus estudiantes están matriculados en el programa del grupo: con inscritos no se cambia de programa
-            if ($curso && $programa->id !== $curso->programa_id && $curso->estudiantes()->exists()) {
-                $v->errors()->add('programa_id', 'El grupo ya tiene estudiantes inscritos en su carrera: no se puede pasar a otra carrera.');
+            // Sus estudiantes están matriculados en el programa del grupo, y lo que ya pasó en él es de esa carrera (AG10)
+            if ($curso && $programa->id !== $curso->programa_id && $error = $curso->impedimentoParaCambiarCarrera()) {
+                $v->errors()->add('programa_id', $error);
             }
 
             [$inicio, $fin] = $this->fechas($programa);

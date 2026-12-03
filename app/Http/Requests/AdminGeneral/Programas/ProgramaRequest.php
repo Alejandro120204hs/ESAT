@@ -8,6 +8,7 @@ use App\Models\Finanzas\Matricula;
 use App\Models\Institucional\Sede;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use App\Services\Academico\CalificacionService;
 
 /**
  * Programa del catálogo (Admin): las mismas reglas de la secretaría —no puede invalidar sus grupos vigentes
@@ -72,15 +73,44 @@ class ProgramaRequest extends ProgramaSedeRequest
                 $v->errors()->add('duracion_meses', "Tiene {$n} ".($n === 1 ? 'estudiante con matrícula vigente' : 'estudiantes con matrícula vigente')
                     .': la duración no se cambia hasta que terminen, porque sus cuotas y su grado dependen de ella.');
             }
-            if (! Programa::mallaEnUso([$programa->id])) {
-                return;
-            }
             $antes = $programa->modulos->map(fn ($m) => [$m->nombre, (int) $m->horas])->all();
             $ahora = collect($this->input('modulos'))->map(fn ($m) => [$m['nombre'], (int) $m['horas']])->all();
-            if ($antes !== $ahora) {
+            if ($antes === $ahora) {
+                return;
+            }
+            if (Programa::mallaEnUso([$programa->id])) {
                 $v->errors()->add('modulos', 'La malla ya no se puede cambiar: sus módulos ya tienen notas o contenido del Aula virtual (evaluaciones, actividades o material).');
+
+                return;
+            }
+            // Un módulo que ya empezó en algún grupo no se cambia, no se quita ni se mueve: sus clases ya se dictaron con él (DC1).
+            // Los que todavía no empiezan en ningún grupo sí, y se pueden agregar módulos al final (auditoría general, AG18)
+            if ($empezado = self::moduloEmpezado($programa, $antes, $ahora)) {
+                $v->errors()->add('modulos', "El módulo «{$empezado}» ya empezó en un grupo: no se cambia, no se quita ni se mueve. "
+                    .'Solo se pueden cambiar los módulos que todavía no empiezan en ningún grupo, o agregar otros al final.');
             }
         }]);
+    }
+
+    /** El nombre del primer módulo ya empezado en algún grupo vigente que la malla nueva cambia, quita o mueve (null si ninguno). */
+    private static function moduloEmpezado(Programa $programa, array $antes, array $ahora): ?string
+    {
+        $hoy = today()->toDateString();
+        $empezados = [];
+        foreach ($programa->cursos()->where('estado', '!=', 'finalizado')->get() as $c) {
+            foreach (app(CalificacionService::class)->fechasModulos($c) as $m) {
+                if ($m['ini'] <= $hoy) {
+                    $empezados[$m['id']] = true;
+                }
+            }
+        }
+        foreach ($programa->modulos->values() as $i => $mod) {
+            if (isset($empezados[$mod->id]) && ($ahora[$i] ?? null) !== $antes[$i]) {
+                return $mod->nombre;
+            }
+        }
+
+        return null;
     }
 
     public function attributes(): array

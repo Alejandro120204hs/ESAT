@@ -109,9 +109,12 @@ class AulaController extends Controller
     /** Dar otro intento de una evaluación a un estudiante (01-12-2026). */
     public function otroIntento(OportunidadRequest $request, Evaluacion $evaluacion): JsonResponse
     {
+        // Si las correctas ya se veían, se vuelven a ocultar hasta el nuevo cierre, pero alguien pudo verlas (AG13)
+        $yaSeVeian = $evaluacion->correctasVisibles();
         $op = $this->aula->darOtroIntento($request->user(), $evaluacion, $request->integer('estudiante_id'), $request->input('motivo'), $request->input('hasta'));
 
-        return $this->respuesta('Listo: '.trim($op->estudiante->nombres).' puede responderla otra vez hasta el '.$op->hasta->format('d/m/Y H:i').'.');
+        return $this->respuesta('Listo: '.trim($op->estudiante->nombres).' puede responderla otra vez hasta el '.$op->hasta->format('d/m/Y H:i').'.'
+            .($yaSeVeian ? ' Las respuestas correctas ya se habían publicado: quedan ocultas otra vez hasta esa fecha, pero el grupo pudo verlas.' : ''));
     }
 
     /** Pedir corrección de una entrega ya calificada (01-12-2026). */

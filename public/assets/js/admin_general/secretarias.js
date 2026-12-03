@@ -278,12 +278,12 @@
                 'Desactivar cuenta',
                 otras ? '' : 'La sede ' + s.nombre + ' se queda sin administrativo activo: tendrás que registrar sus matrículas y pagos entrando a la sede, o crear otra cuenta.',
                 function () {
-                    return enviar('PATCH', '/general/secretarias/' + x.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                    return enviar('PATCH', '/general/secretarias/' + x.id + '/estado', { desde: x.activo ? 'activo' : 'inactivo' }).then(function (r) { recargarConAviso(r.mensaje); });
                 });
         } else {
             confirmar('¿Activar la cuenta de ' + nombre(x) + '?', 'Podrá entrar otra vez con su correo y su clave a la sede ' + s.nombre + '.', 'Activar cuenta', '',
                 function () {
-                    return enviar('PATCH', '/general/secretarias/' + x.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+                    return enviar('PATCH', '/general/secretarias/' + x.id + '/estado', { desde: x.activo ? 'activo' : 'inactivo' }).then(function (r) { recargarConAviso(r.mensaje); });
                 });
         }
     }

@@ -9,6 +9,8 @@ use App\Models\Institucional\Sede;
 use App\Models\Sistema\Auditoria;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
+use Illuminate\Http\Request;
 
 /**
  * Secretaría › Programas: los programas que ofrece la sede (consulta) y elegir cuáles del catálogo ofrece. Decidido con
@@ -50,11 +52,13 @@ class ProgramaController extends Controller
     }
 
     /** Ofrece o deja de ofrecer un programa del catálogo en la sede (no se deja con grupos vigentes; no se ofrece uno inactivo). */
-    public function oferta(Programa $programa): JsonResponse
+    public function oferta(Request $request, Programa $programa): JsonResponse
     {
         $sede = Sede::findOrFail($this->sedeId());
         $corto = str_replace('Técnico Laboral en ', '', $programa->nombre);
-        if ($programa->sedes()->where('sedes.id', $sede->id)->exists()) {
+        $ofrece = $programa->sedes()->where('sedes.id', $sede->id)->exists();
+        EstadoEsperado::revisar($request, $ofrece ? 'ofrecida' : 'no_ofrecida');   // AG11
+        if ($ofrece) {
             if ($error = $programa->impedimentoParaRetirar($sede->id)) {
                 return response()->json(['message' => "No se puede dejar de ofrecer: en la sede {$error}"], 422);
             }

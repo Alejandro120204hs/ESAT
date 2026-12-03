@@ -19,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use App\Support\EstadoEsperado;
 
 /**
  * Panel Admin › Estudiantes: registrar y editar a la persona (datos, contacto de emergencia),
@@ -102,9 +103,10 @@ class EstudianteController extends Controller
      * Activa o desactiva la cuenta (una desactivada pierde la sesión en su siguiente petición: EnsureAccountIsEnabled).
      * Con matrícula vigente no se desactiva: mientras estudia necesita su panel. Matricularlo otra vez la reactiva.
      */
-    public function cambiarEstado(User $estudiante): JsonResponse
+    public function cambiarEstado(Request $request, User $estudiante): JsonResponse
     {
         $this->asegurarEstudiante($estudiante);
+        EstadoEsperado::revisar($request, $estudiante->activo ? 'activo' : 'inactivo');   // AG11
         if ($estudiante->activo && $vigente = $estudiante->matriculas()->whereIn('estado', Matricula::VIGENTES)->first()) {
             return response()->json(['ok' => false, 'message' => "{$estudiante->name} tiene la matrícula {$vigente->codigo} vigente: su cuenta sigue activa mientras estudia. Si se va, primero retíralo en Matrículas."], 422);
         }

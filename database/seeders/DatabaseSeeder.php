@@ -18,10 +18,11 @@ class DatabaseSeeder extends Seeder
 {
     /** Las sedes reales (las mismas direcciones de config/sitio.php). */
     private const SEDES = [
-        ['nombre' => 'Bogotá', 'departamento' => 'Cundinamarca', 'ciudad' => 'Bogotá', 'direccion' => 'Cra 52 #71-18'],
         ['nombre' => 'Sasaima', 'departamento' => 'Cundinamarca', 'ciudad' => 'Sasaima', 'direccion' => 'Urbanización San José, Cra 2 #8-84'],
         ['nombre' => 'Guaduas', 'departamento' => 'Cundinamarca', 'ciudad' => 'Guaduas', 'direccion' => 'Cra 2 No. 1-83, Calle de la Pola'],
         ['nombre' => 'La Dorada', 'departamento' => 'Caldas', 'ciudad' => 'La Dorada', 'direccion' => 'Calle 9 No. 7-55, Barrio Magdalena'],
+        // Bogotá ya no está en el afiche; Marquetalia sí, todavía sin dirección (la que da el sitio, auditoría general AG20)
+        ['nombre' => 'Marquetalia', 'departamento' => 'Caldas', 'ciudad' => 'Marquetalia', 'direccion' => 'Marquetalia, Caldas'],
     ];
 
     public function run(): void

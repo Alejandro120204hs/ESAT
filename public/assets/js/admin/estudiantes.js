@@ -891,6 +891,7 @@
         }
         if (accionActual === 'cuenta') {
             url += '/estado';
+            cuerpo = { desde: e.cuenta_activa ? 'activo' : 'inactivo' };   // AG11
         }
 
         btnConfirmar.disabled = true;

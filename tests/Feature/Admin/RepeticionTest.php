@@ -15,6 +15,7 @@ use App\Services\Academico\PanelDocenteService;
 use App\Services\Academico\PanelEstudianteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
@@ -211,5 +212,40 @@ class RepeticionTest extends TestCase
         Carbon::setTestNow('2026-12-01 12:00');
         $this->deleteJson("/admin/calificaciones/repeticiones/{$r->id}")->assertOk();
         $this->assertSame('reprobado', $this->calificacion()->estado());
+    }
+
+    /* ── Auditoría general (02-12-2026, HALLAZGOS §13) ── */
+
+    /** AG14: pasarla al grupo donde repite el módulo dejaría la repetición sin quién la califique. */
+    public function test_ag14_no_se_cambia_de_grupo_al_grupo_donde_repite(): void
+    {
+        $this->asignar($this->grupoB)->assertOk();
+        $msg = app(MatriculaService::class)->noAlcanza($this->grupoB, $this->laura->fresh(), true);
+        $this->assertStringContainsString('Repite el módulo «Primeros auxilios» en este grupo', (string) $msg);
+
+        $this->expectException(ValidationException::class);
+        app(MatriculaService::class)->cambiarGrupo($this->laura->fresh(), $this->grupoB);
+    }
+
+    /** AG16: quien repite y se retira sale de las listas de ese módulo desde ese día. */
+    public function test_ag16_el_repitente_que_se_retira_sale_de_la_lista(): void
+    {
+        $this->asignar($this->grupoB)->assertOk();
+        Carbon::setTestNow('2026-12-10 12:00');
+        app(MatriculaService::class)->cambiarEstado($this->laura->fresh(), 'retirado', today(), 'Se va de la institución');
+
+        $panel = app(PanelDocenteService::class);
+        $cargado = $panel->curso($this->docB, $this->grupoB->id);
+        $this->assertTrue($panel->planilla($cargado, '2026-12-07')->contains('id', $this->laura->estudiante_id));
+        $this->assertFalse($panel->planilla($cargado, '2026-12-14')->contains('id', $this->laura->estudiante_id));
+    }
+
+    /** AG12: el grupo donde alguien repite un módulo y todavía no tiene la nota no se cierra ni se finaliza. */
+    public function test_ag12_no_se_cierra_el_grupo_donde_alguien_repite_sin_nota(): void
+    {
+        $this->asignar($this->grupoB)->assertOk();
+        $r = $this->actingAs($this->admin)->patchJson("/admin/cursos/{$this->grupoB->id}/estado", ['cerrar' => true])->assertStatus(422);
+        $this->assertStringContainsString('repite un módulo', $r->json('message'));
+        $this->assertSame('planificacion', $this->grupoB->fresh()->estado);
     }
 }

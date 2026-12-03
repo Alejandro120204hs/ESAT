@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
@@ -37,6 +38,15 @@ class AppServiceProvider extends ServiceProvider
         $this->protegerMigraciones();
         $this->registrarIngresoRecordado();
         $this->limitarEscrituras();
+
+        // En producción todo enlace (también el del correo de recuperar la clave) sale de APP_URL y no del Host que mandó
+        // quien hizo la petición (auditoría general, AG5)
+        if ($this->app->isProduction() && ($raiz = config('app.url'))) {
+            URL::forceRootUrl($raiz);
+            if (str_starts_with($raiz, 'https://')) {
+                URL::forceScheme('https');
+            }
+        }
 
         // Un usuario ya logueado que visita /login (middleware 'guest')
         // cae en su propio panel según el rol, no en el dashboard

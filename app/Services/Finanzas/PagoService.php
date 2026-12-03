@@ -408,9 +408,19 @@ class PagoService
         return (int) round($matricula->pagos()->get()->sum(fn (Pago $p) => $p->disponible()) + (float) $matricula->saldo_favor);
     }
 
+    /**
+     * Lo que se puede devolver o trasladar: lo adelantado en cobros anulados más el saldo a favor que espera cobros (el que
+     * llegó de un cambio de carrera y no alcanzó a usarse: antes quedaba atrapado, auditoría general AG3).
+     */
     public function totalAdelantado(Matricula $matricula): int
     {
-        return (int) round($this->adelantado($matricula)->sum(fn (Pago $p) => $p->disponible()));
+        return (int) round($this->adelantado($matricula)->sum(fn (Pago $p) => $p->disponible()) + $this->saldoLibre($matricula));
+    }
+
+    /** El saldo a favor de la matrícula, leído de la BD (la instancia que llega puede estar vieja). */
+    private function saldoLibre(Matricula $matricula): float
+    {
+        return max(0.0, round((float) Matricula::whereKey($matricula->id)->value('saldo_favor'), 2));
     }
 
     /** Lo que se debe de lo ya vencido o del día (con fecha), en orden: lo primero que se cubre con lo adelantado. */
@@ -445,6 +455,12 @@ class PagoService
             $p->update(['reembolsado' => round((float) $p->reembolsado + $monto, 2), 'estado' => 'anulado']);
             $fuentes[] = [$p, $monto];
         }
+        // El saldo a favor sale también (sin cobro de origen: la fuente va sin Pago) y la matrícula queda en 0 (AG3)
+        if (($saldo = $this->saldoLibre($matricula)) > 0) {
+            Matricula::whereKey($matricula->id)->update(['saldo_favor' => 0]);
+            $matricula->saldo_favor = 0;
+            $fuentes[] = [null, $saldo];
+        }
 
         // Lo vencido de la misma matrícula se cubre primero, sacando de las fuentes en orden
         foreach ($this->deudaConFecha($matricula) as $deuda) {
@@ -461,6 +477,40 @@ class PagoService
         return array_values(array_filter($fuentes, fn ($f) => $f[1] > 0));
     }
 
+    /**
+     * Si el derecho de matrícula ya está pagado: en esta matrícula o, si ella no tiene cobro de derecho, en la carrera de la
+     * que viene (un cambio de carrera no lo cobra otra vez, tampoco con dos cambios seguidos: auditoría general AG7).
+     */
+    public function derechoPagado(Matricula $matricula): bool
+    {
+        for ($m = $matricula, $vueltas = 0; $m && $vueltas < 20; $vueltas++) {
+            $derechos = Pago::where('matricula_id', $m->id)->where('tipo', 'matricula')->pluck('estado');
+            if ($derechos->contains('pagado')) {
+                return true;
+            }
+            if ($derechos->isNotEmpty() || ! $m->origen_id) {
+                return false;
+            }
+            $m = Matricula::find($m->origen_id);
+        }
+
+        return false;
+    }
+
+    /**
+     * El pago incluye el derecho de una matrícula que ya cambió de carrera y la nueva no lo cobró por eso: anularlo lo
+     * dejaría sin cobrar en ninguna parte (auditoría general AG8).
+     */
+    private function derechoUsadoEnOtra(Recaudo $recaudo): bool
+    {
+        if (! $recaudo->cobros()->where('tipo', 'matricula')->exists()) {
+            return false;
+        }
+        $siguiente = Matricula::where('origen_id', $recaudo->matricula_id)->where('estado', '!=', 'anulado')->first();
+
+        return $siguiente && ! Pago::where('matricula_id', $siguiente->id)->where('tipo', 'matricula')->exists();
+    }
+
     /** Por qué no se puede anular ese pago (null si se puede). La usan AnularPagoRequest y anularRecaudo, ya bloqueado. */
     public function motivoNoAnulable(Recaudo $recaudo): ?string
     {
@@ -470,6 +520,7 @@ class PagoService
             $recaudo->matricula->estado === 'graduado'                     => 'La matrícula está graduada: sus pagos ya no se pueden anular.',
             // Ese dinero ya salió de aquí (se devolvió, cubrió otra deuda o pasó a otra matrícula)
             $recaudo->cobros()->where('reembolsado', '>', 0)->exists()     => 'Parte de este pago ya se devolvió o se trasladó a otra matrícula: no se puede anular.',
+            $this->derechoUsadoEnOtra($recaudo)                            => 'Este pago incluye el derecho de matrícula, que se dio por pagado en la carrera a la que se cambió: no se puede anular.',
             default                                                        => null,
         };
     }
@@ -503,7 +554,8 @@ class PagoService
                 'motivo'         => $datos['motivo'],
                 'registrado_por' => auth()->id(),
             ]);
-            foreach ($fuentes as [$p, $monto]) {
+            // Lo que salió del saldo a favor no tiene cobro de origen: el comprobante lo muestra como "Saldo a favor"
+            foreach (array_filter($fuentes, fn ($f) => $f[0] !== null) as [$p, $monto]) {
                 $devolucion->cobros()->attach($p->id, ['monto' => $monto]);
             }
 

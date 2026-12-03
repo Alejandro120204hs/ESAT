@@ -306,7 +306,7 @@
         quitarBtn.addEventListener('click', function () {
             if (!currentPrg) return;
             quitarBtn.disabled = true;
-            enviar('PATCH', '/admin/programas/' + currentPrg.id + '/oferta')
+            enviar('PATCH', '/admin/programas/' + currentPrg.id + '/oferta', { desde: 'ofrecida' })
                 .then(function (r) { recargarConAviso(r.mensaje); })
                 .catch(function (err) { quitarBtn.disabled = false; toast(err.message); });
         });
@@ -324,7 +324,7 @@
         catModal.addEventListener('click', function (e) {
             var b = e.target.closest('[data-ofrecer]'); if (!b) return;
             b.disabled = true;
-            enviar('PATCH', '/admin/programas/' + b.dataset.ofrecer + '/oferta')
+            enviar('PATCH', '/admin/programas/' + b.dataset.ofrecer + '/oferta', { desde: 'no_ofrecida' })
                 .then(function (r) { recargarConAviso(r.mensaje); })
                 .catch(function (err) { b.disabled = false; toast(err.message); });
         });

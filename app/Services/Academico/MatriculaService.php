@@ -5,6 +5,7 @@ namespace App\Services\Academico;
 use App\Models\Academico\Curso;
 use App\Models\Academico\MatriculaGrupo;
 use App\Models\Academico\Programa;
+use App\Models\Academico\Repeticion;
 use App\Models\Finanzas\Matricula;
 use App\Models\Finanzas\Pago;
 use App\Models\User;
@@ -75,6 +76,14 @@ class MatriculaService
     public function cambiarGrupo(Matricula $matricula, Curso $nuevo): void
     {
         DB::transaction(function () use ($matricula, $nuevo) {
+            // Se revisa otra vez con el estudiante y la matrícula bloqueados (M13, en ese orden): otra persona pudo aplazarla,
+            // retirarla o cambiarla de grupo o de carrera entre la validación y aquí (auditoría general, AG9)
+            $this->bloquearEstudiante($matricula->estudiante_id);
+            $actual = $this->bloquearMatricula($matricula);
+            if ($actual->estado !== 'activo' || $actual->curso_id !== $matricula->curso_id) {
+                throw ValidationException::withMessages(['curso_id' => 'La matrícula cambió mientras tanto (otra persona la aplazó, la retiró o la cambió de grupo). Recarga la página.']);
+            }
+            $matricula = $actual;
             $this->asegurarCupo($nuevo);
             $this->asegurarAlcance($nuevo, $matricula, true);
             // El historial queda: en el grupo viejo cuenta hasta hoy y en el nuevo desde hoy. Si hoy el grupo viejo ya tuvo
@@ -191,7 +200,8 @@ class MatriculaService
             $this->asegurarHistorial($vieja);
             $this->cerrarPaso($vieja, $hoy);
             $this->pagos->anularCuotasFuturas($vieja, $hoy);
-            $derechoPagado = $vieja->pagos()->where('tipo', 'matricula')->where('estado', 'pagado')->exists();
+            // También el que se pagó en la carrera de antes de un cambio anterior (dos cambios seguidos, AG7)
+            $derechoPagado = $this->pagos->derechoPagado($vieja);
             $vieja->pagos()->where('tipo', 'matricula')->whereIn('estado', Pago::POR_PAGAR)->update(['estado' => 'anulado']);
             $this->sacarDeLista($vieja, $vieja->curso_id);
 
@@ -229,6 +239,10 @@ class MatriculaService
      */
     public function noAlcanza(Curso $grupo, ?Matricula $matricula = null, bool $cambioDeGrupo = false): ?string
     {
+        // El grupo donde repite un módulo no le sirve: allí ya no se le podría calificar la repetición (AG14)
+        if ($matricula && ($r = $this->repeticionPendienteEn($matricula, $grupo))) {
+            return "Repite el módulo «{$r->calificacion->modulo?->nombre}» en este grupo: quita la repetición en Calificaciones antes de pasarlo aquí, o elige otro grupo.";
+        }
         $hoy = today();
         if (! $grupo->fecha_inicio || $grupo->fecha_inicio->gte($hoy)) {
             return null;
@@ -273,6 +287,15 @@ class MatriculaService
         if ($error = $this->noAlcanza($grupo, $matricula, $cambioDeGrupo)) {
             throw ValidationException::withMessages(['curso_id' => $error]);
         }
+    }
+
+    /** La repetición que cuenta de esa matrícula en ese grupo, si todavía no tiene nota. */
+    private function repeticionPendienteEn(Matricula $matricula, Curso $grupo): ?Repeticion
+    {
+        return Repeticion::where('curso_id', $grupo->id)->whereNull('nota')
+            ->whereHas('calificacion', fn ($q) => $q->where('matricula_id', $matricula->id))
+            ->with('calificacion.modulo')->get()
+            ->first(fn (Repeticion $r) => $r->calificacion->repeticion?->id === $r->id);
     }
 
     /** Bloquea al estudiante hasta el final de la transacción: sus matrículas se crean y cambian de a una. */

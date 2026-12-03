@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             \App\Http\Middleware\EnsureAccountIsEnabled::class,
         ]);
+        // Solo se atienden peticiones al dominio de APP_URL (y sus subdominios): con otro Host, el enlace de "¿Olvidaste tu
+        // contraseña?" apuntaba a ese sitio (auditoría general, AG5). Laravel no lo aplica en local ni en las pruebas
+        $middleware->trustHosts();
         // Las cabeceras de seguridad en toda respuesta, también las de error que arman otros middlewares (419, 404; ES20)
         $middleware->append(\App\Http\Middleware\CabecerasDeSeguridad::class);
     })

@@ -25,7 +25,30 @@ class CursoModuloPeso extends Model
     /** Nota del módulo: el promedio del Aula pesa $peso %; sin nada en el Aula (o con 0 %) cuenta solo la del docente. */
     public static function nota(float $docente, ?float $aula, int $peso): float
     {
-        // La misma cuenta que docente/datos.js (en décimas enteras, para redondear igual)
-        return $aula === null || ! $peso ? round($docente, 1) : round(($aula * $peso + $docente * (100 - $peso)) / 10) / 10;
+        // La misma cuenta que docente/datos.js, en décimas enteras y mitad hacia arriba: con flotantes, PHP y el navegador
+        // redondeaban distinto (3,0 aquí y 2,9 allá) y la pantalla ofrecía habilitaciones que el servidor rechazaba (AG15)
+        if ($aula === null || ! $peso) {
+            return round($docente, 1);
+        }
+
+        return intdiv(self::decimas($aula) * $peso + self::decimas($docente) * (100 - $peso) + 50, 100) / 10;
+    }
+
+    /** Promedio de notas (de un decimal) con un decimal, en décimas enteras y mitad hacia arriba (igual que datos.js). */
+    public static function promedio(array $notas): ?float
+    {
+        if (! $notas) {
+            return null;
+        }
+        $suma = array_sum(array_map(fn ($n) => self::decimas((float) $n), $notas));
+        $n = count($notas);
+
+        return intdiv(2 * $suma + $n, 2 * $n) / 10;
+    }
+
+    /** Una nota de un decimal en décimas enteras (3,1 → 31). */
+    private static function decimas(float $nota): int
+    {
+        return (int) round($nota * 10);
     }
 }
