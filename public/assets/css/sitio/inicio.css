@@ -202,7 +202,22 @@
     display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 20px 32px;
     padding: clamp(28px, 3.4vw, 48px) clamp(28px, 4vw, 56px);
     border-radius: var(--radius-lg); background: var(--navy); color: var(--white);
+    position: relative; overflow: hidden; isolation: isolate;
+    /* El texto y el botón no pasan por debajo de la estudiante */
+    padding-right: clamp(190px, 42%, 330px);
 }
+/* Un halo más claro detrás de la estudiante, para que el azul no se vea plano */
+.escuelas-asesor::before {
+    content: ""; position: absolute; z-index: -1;
+    right: -12%; bottom: -30%; width: 75%; aspect-ratio: 1;
+    border-radius: 50%; background: radial-gradient(circle, var(--navy-2) 0%, rgba(23, 59, 103, 0) 70%);
+}
+.escuelas-asesor-foto {
+    position: absolute; z-index: -1; right: clamp(8px, 3%, 40px); bottom: 0;
+    height: min(92%, 560px); width: auto; max-width: 48%; object-fit: contain; object-position: bottom right;
+    pointer-events: none;
+}
+.escuelas-asesor-texto { max-width: 22ch; }
 .escuelas-asesor h3 { color: var(--white); font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.8rem); }
 .escuelas-asesor p { color: rgba(255, 255, 255, 0.76); margin-top: 4px; }
 
@@ -440,6 +455,9 @@
     .ini-novedades-caja { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
+    /* En celular el recuadro ya es bajo: sin la estudiante, el texto y el botón usan todo el ancho */
+    .escuelas-asesor { padding-right: clamp(28px, 4vw, 56px); }
+    .escuelas-asesor::before, .escuelas-asesor-foto { display: none; }
     .ini-hero-marco { min-height: 0; border-radius: var(--radius-lg); flex-direction: column; align-items: stretch; }
     .ini-hero-fotos { position: relative; inset: auto; aspect-ratio: 16 / 10; z-index: 0; }
     .ini-hero h1 { font-size: 2.15rem; }

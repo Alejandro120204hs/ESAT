@@ -15,7 +15,7 @@
                     <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>
                     {{ $waVisible }}
                 </a>
-                <a href="{{ $wa('consultar mi certificado') }}" target="_blank" rel="noopener">
+                <a href="{{ route('certificados') }}">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-cert"/></svg>
                     Mi certificado
                 </a>
@@ -148,7 +148,7 @@
 
 
         <a href="#contacto" class="menu-movil-enlace">Contacto</a>
-        <a href="{{ $wa('consultar mi certificado') }}" target="_blank" rel="noopener" class="menu-movil-enlace">Mi certificado</a>
+        <a href="{{ route('certificados') }}" class="menu-movil-enlace">Mi certificado</a>
     </div>
     <div class="menu-movil-pie">
         <a href="{{ route('home') }}#escuelas" class="btn btn-accent">Ver programas técnicos</a>
