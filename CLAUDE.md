@@ -15,7 +15,9 @@ dos partes:
 - **Datos, no vistas sueltas.** `config/sitio.php`: escuelas (con su foto y sus programas
   `[nombre, slug]`), sedes (las 4 del afiche del 19-11-2026: Sasaima, Guaduas, La Dorada y Marquetalia, con dirección, coordenadas y
   teléfono de WhatsApp de cada una; también forman la cinta de Convenios; **sin sedes de franquicia**: se quitaron
-  porque el afiche no las tiene), WhatsApp y
+  porque el afiche no las tiene), WhatsApp de ESAT (**312 584 5613**) y **correo** (`esatfranquicia@gmail.com`; los dos los
+  dio el usuario el 03-12-2026: salen en la cabecera, el footer, el login y "¿Olvidaste tu contraseña?"; los mismos son el
+  teléfono y el correo de la institución por defecto en `Configuracion::INSTITUCION`) y
   redes (vacías hasta tener las URL reales). `config/contenido.php`: el texto de cada programa
   (`programas.{slug}`). Header,
   footer, inicio y subpáginas leen de ahí: un programa o una sede se agrega en esos archivos,
@@ -65,8 +67,13 @@ datos personales, hashes y sesiones: **no subirlo a Git**.
 
 **Publicar en un hosting**: guía paso a paso en `DESPLIEGUE.md` (dominio a `public/`, `.env` de producción, correo SMTP, cron
 del planificador, ajustes de PHP, comprobaciones y respaldos); se empieza con la base vacía.
-Las 3 carreras de prueba sin malla ("Ingles B1", "Desarrollo web", "Tecnico en matematicas") se desactivaron el 02-12-2026
-(con su matrícula anulada y sus 2 grupos cerrados sin abrir).
+**La BD local solo tiene el catálogo real del afiche** (03-12-2026, lo pidió el usuario): se borró todo lo inventado en octubre
+(6 carreras —Servicios Geriátricos, Seguridad Ocupacional y Laboral, Cocina Nacional e Internacional, Ingles B1, Desarrollo web,
+Tecnico en matematicas— con sus 8 grupos, 34 matrículas, cobros, recibos, notas y Aula; la auditoría se dejó) y sus 7 escuelas;
+las carreras reales y sus docentes pasaron a su escuela del afiche y siglas y códigos quedaron como en una instalación nueva.
+Quedan 8 escuelas, 41 carreras (6 activas con datos de prueba, el resto En aprobación) y 27 matrículas vigentes. Las cifras de
+datos de prueba que se citan más abajo (grupos, comunicados, foro de la sede 7) son de antes de esa limpieza.
+Respaldo previo: `C:\xampp\respaldos-esat\esat-antes-borrar-inventadas-2026-12-03.sql`.
 
 Los problemas abiertos de la revisión completa (21-10-2026) están en `HALLAZGOS.md`,
 con IDs (C1, A3, M2…) para referenciarlos en commits y PR.
@@ -245,6 +252,53 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   aprobado (o del docente recibido y vigente) no se cambia desde el panel. En la ficha de Estudiantes van en la pestaña
   General; el Inicio de la administración avisa "N documentos por revisar"; el Inicio del estudiante los pide (y si no tiene
   matrícula, le dice que le faltan para matricularse). Pruebas en `tests/Feature/Admin/DocumentosEscaneadosTest.php`.
+- **Diplomas de grado** (decidido con el usuario el 03-12-2026; tabla `certificados`, modelo `Academico/Certificado`,
+  `Academico/CertificadoService`, migración `2026_12_03_000002`): uno por **matrícula graduada**. La administración de la sede
+  (o el Admin con "Entrar a la sede") **sube el diploma firmado y escaneado** en la ficha de Matrículas (sección "Diploma de
+  grado", `POST admin/matriculas/{m}/certificado`, `CertificadoRequest`: PDF, JPG o PNG ≤ 5 MB, disco privado
+  `certificados/{sede}`). La primera vez recibe **número** `CG-AAAA-NNNNN` (`ultimo_certificado_AAAA`, nunca retrocede);
+  reemplazar el archivo lo conserva. El **estudiante** los ve y descarga en **Mis certificados** (`estudiante/certificados`,
+  menú Matrícula; funciona sin matrícula vigente) con sus carreras terminadas y las que cursa; la administración los ve en la
+  Trayectoria de la ficha de Estudiantes y el Admin en su ficha de Estudiantes ("Carreras terminadas",
+  `general/certificados/{c}/archivo`). **Sin página pública de verificación ni código** (se quitaron el mismo día, lo pidió el
+  usuario; migración `2026_12_03_000003`). Pruebas en
+  `tests/Feature/Admin/CertificadosTest.php`.
+- **Expedición del documento** (pedido por el usuario el 03-12-2026; migración `2026_12_03_000004`, `users.fecha_expedicion`,
+  `departamento_expedicion`, `lugar_expedicion`): obligatoria en **todos** los formularios que registran una persona
+  (estudiantes y docentes de la administración y del Admin, administrativos, la cuenta del Admin en el Superadmin y la
+  inscripción en línea), al registrar y al editar; las cuentas anteriores la tienen vacía y se pide la próxima vez que se
+  editen (la ficha dice "Sin registrar"). La regla única es el trait `Http/Requests/Concerns/ValidaExpedicion`: lugar = municipio de
+  Colombia (`CiudadDeColombia`); con **pasaporte** (PA), el país de `paises.json` o Colombia, sin departamento; la fecha no es
+  futura ni anterior al nacimiento, la **cédula** se expide desde los 18 años y la **tarjeta de identidad** desde los 7. Sale en
+  las fichas, los perfiles y, en lo impreso, "expedida en …" (constancia, paz y salvo, recibo). Pruebas en `EstudiantesTest`.
+- **Catálogo del afiche en la plataforma** (decidido con el usuario el 03-12-2026, `App\Support\CatalogoAfiche`): las 8 escuelas y
+  41 carreras de `config/sitio.php` se cargan en Escuelas y carreras con el nombre "Técnico Laboral en …", **En aprobación** y
+  sin los datos que el afiche no trae (precio, duración, jornadas, cupo y malla en 0 / vacíos: el Admin ve "Por completar" y
+  los llena con «Editar»; el formulario los pide y al pasarla a Activa ya sale en la inscripción). Guardar no la activa: se
+  activa con **«Activar carrera»** de su ficha (naranja cuando ya está completa; `PATCH general/programas/{p}/estado` pasa En
+  aprobación o Inactiva → Activa solo si `Programa::faltaParaActivar` es null) o con el Estado del formulario. Una carrera que ya existe
+  con el mismo nombre (`CatalogoAfiche::clave`: sin el prefijo, sin tildes) no se toca. Lo carga `php artisan db:seed` en una
+  instalación nueva (que ahora crea las 4 sedes del afiche: Sasaima, Guaduas, La Dorada y Marquetalia, sin Bogotá); en la BD
+  local se cargó el 03-12-2026 (34 carreras nuevas; las 10 de prueba siguen). La administración no ve en "Agregar del
+  catálogo" las que están por completar. `clave` también reconoce en la inscripción la carrera del sitio (`?carrera=slug`).
+- **Inscripción en línea** (decidido con el usuario el 03-12-2026; `/inscripcion`, `Sitio/InscripcionController` +
+  `Requests/Sitio/InscripcionRequest`, que extiende `EstudianteRequest`; tabla `inscripciones`, modelo `Academico/Inscripcion`,
+  migración `2026_12_03_000005`): desde el sitio público (botón "Inscribirme en línea" de cada carrera y enlace "Inscríbete en
+  línea" de la cabecera) el aspirante elige **carrera, sede y jornada** de la oferta real (`InscripcionController::oferta`:
+  carreras activas con malla, sus sedes de `programa_sede`, sus jornadas y la fecha del próximo grupo; `?carrera=slug` elige
+  la carrera de la plataforma con el mismo nombre), llena sus datos (las reglas de la administración, expedición incluida) y
+  su contacto de emergencia. **Es gratis**. Crea la cuenta de estudiante (usuario = correo, clave = documento) en esa sede, con
+  sus 3 documentos pendientes, y la inscripción `pendiente`, e **inicia su sesión** (va a Mis documentos). Al pasar del paso
+  "Tus datos", `POST inscripcion/revisar` (`throttle:10,1`) avisa si el documento o el correo ya tienen cuenta de cualquier rol
+  (una persona, una cuenta). `POST inscripcion` tiene `throttle:5,1`. La administración ve "N inscripciones en línea por
+  atender" en su Inicio (lleva a Matrículas `?vista=pendientes`) y en Por matricular "Se inscribió en línea" con la carrera y
+  la jornada; al matricularlo, la carrera viene elegida y `MatriculaService::matricular` deja la inscripción `matriculada`. El
+  Inicio del estudiante sin matrícula dice "Tu inscripción quedó recibida". El grupo lo asigna la sede. **Descartar** (09-12-2026):
+  en Por matricular, "Descartar" junto a Matricular pide el motivo (`PATCH admin/matriculas/inscripciones/{inscripcion}/descartar`,
+  `DescartarInscripcionRequest`, fila bloqueada; solo pendiente y de la sede; auditoría en el estudiante): queda `descartada` con
+  `motivo`, `atendido_por/en`, sale de "por atender", y el Inicio del estudiante dice "Tu inscripción no siguió" con el motivo
+  hasta que lo matriculen después (`PanelEstudianteService::inscripcion`). La cuenta y los documentos se conservan. Pruebas en
+  `tests/Feature/Sitio/InscripcionTest.php`.
 - **Estudiantes ≠ Matrículas.** Estudiantes (`Admin/Estudiantes/EstudianteController` +
   `EstudianteService`) solo registra/edita a la **persona**: cuenta (rol estudiante,
   **correo obligatorio** = usuario, clave = documento), **contacto de emergencia** (decidido con el usuario el
@@ -621,7 +675,7 @@ Sitio público (una página por programa y escuela, rutas de siempre, cierre del
 `tests/Feature/Sitio/PaginasTest.php`.
 
 Las pruebas necesitan `pdo_sqlite`, que está desactivado en `C:\php\php.ini`:
-sin él fallan casi todas (casi todas las 460 actuales). Activarlo en el `php.ini` o correr
+sin él fallan casi todas (casi todas las 471 actuales). Activarlo en el `php.ini` o correr
 `php -d extension=pdo_sqlite vendor/bin/phpunit`.
 
 ## Páginas de error
@@ -958,7 +1012,7 @@ de la Secretaría (lo que ve el estudiante cuadra con Matrículas, Asistencia, C
   `Estudiante/{Inicio,Programa,Aula,Pagos,Comunicados,Foro}/` (Form Requests en `Requests/Estudiante/{Panel}/`), y
   `User::panelUrl()` → `estudiante.dashboard`. Layout, menú y barra copiados del Docente (`estudiante/layout.blade.php` +
   `partials/{sidebar,topbar}`, `layout.css`/`layout.js`); menú: Principal (Inicio), Mi formación (Mi programa, Aula
-  virtual), Matrícula (Mis pagos, Mis documentos) y Comunicación (Comunicados, Foro).
+  virtual), Matrícula (Mis pagos, Mis documentos, Mis certificados) y Comunicación (Comunicados, Foro).
 - **Datos** (`Academico/PanelEstudianteService::datos()`): la matrícula que se muestra es la de
   `EstudianteService::matriculaVigente` (sin matrícula, cada pantalla dice que no hay nada todavía); módulos con las fechas
   de `fechasModulos` y el estado de `Calificacion::estado()` (o `no_cursado`, `sin_nota`, `en_curso`, `por_iniciar`); clases

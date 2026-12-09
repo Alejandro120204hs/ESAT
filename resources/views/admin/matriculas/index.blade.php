@@ -382,6 +382,34 @@
     </div>
 </div>
 
+{{-- Descartar una inscripción en línea con motivo (09-12-2026) --}}
+<div class="mat-modal" id="mat-desc" aria-hidden="true">
+    <div class="mat-modal-overlay" data-desc-cerrar></div>
+    <form class="mat-modal-box mat-desc-box" role="dialog" aria-modal="true" aria-labelledby="mat-desc-ttl" id="mat-desc-form" novalidate>
+        <div class="mat-modal-head">
+            <div>
+                <h3 class="mat-modal-ttl" id="mat-desc-ttl">Descartar la inscripción</h3>
+                <span class="mat-modal-paso" id="mat-desc-sub"></span>
+            </div>
+            <button type="button" class="mat-icon-btn" data-desc-cerrar aria-label="Cerrar">
+                <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        <div class="mat-desc-body">
+            <p class="mat-desc-txt">Sale de las inscripciones por atender y el estudiante ve el motivo en su Inicio. Su cuenta y sus documentos se conservan: si vuelve, lo matriculas desde aquí.</p>
+            <label class="mat-field">
+                <span class="mat-lbl">Motivo *</span>
+                <textarea class="mat-input mat-textarea" id="mat-desc-motivo" maxlength="255" rows="3" placeholder="Ej.: No respondió en dos semanas; prefiere esperar al próximo año."></textarea>
+            </label>
+            <div class="mat-form-error" id="mat-desc-error" role="alert" hidden></div>
+        </div>
+        <div class="mat-modal-foot">
+            <button type="button" class="mat-btn mat-btn-ghost" data-desc-cerrar>Cancelar</button>
+            <button type="submit" class="mat-btn mat-btn-danger" id="mat-desc-ok">Descartar inscripción</button>
+        </div>
+    </form>
+</div>
+
 {{-- Aviso al guardar --}}
 <div class="mat-toast" id="mat-toast" role="status" aria-live="polite" hidden></div>
 @endsection

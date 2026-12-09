@@ -432,15 +432,23 @@
         $('ini-resumen').innerHTML = esc(capital(fechaLarga(D.hoy))) + '.';
         app.querySelector('.ini-cols').hidden = true;
         app.querySelector('.ini-horario').hidden = true;
+        var descartada = !M && D.inscripcion && D.inscripcion.estado === 'descartada';
         var sec = document.createElement('section');
         sec.className = 'ini-card';
         sec.innerHTML = '<div class="ini-empty">' +
             '<div class="ini-empty-icono ini-empty-calma" aria-hidden="true">' + ICON.notas + '</div>' +
-            '<p class="ini-empty-titulo">' + (M ? 'Tu matrícula todavía no tiene grupo' : 'No tienes una matrícula vigente') + '</p>' +
-            '<p class="ini-empty-txt">' + (M
+            '<p class="ini-empty-titulo">' + (M ? 'Tu matrícula todavía no tiene grupo' : descartada ? 'Tu inscripción no siguió' : D.inscripcion ? 'Tu inscripción quedó recibida' : 'No tienes una matrícula vigente') + '</p>' +
+            '<p class="ini-empty-txt">' + (descartada
+                // La sede la descartó con motivo (09-12-2026): la cuenta sigue y la sede todavía lo puede matricular
+                ? 'La administración de la sede ' + esc(D.inscripcion.sede) + ' descartó tu inscripción en ' + esc(D.inscripcion.programa.replace('Técnico Laboral en ', '')) +
+                  ': «' + esc(D.inscripcion.motivo) + '». Si todavía quieres estudiar, pregunta en la administración de tu sede.'
+                : !M && D.inscripcion
+                ? 'Te inscribiste en ' + esc(D.inscripcion.programa.replace('Técnico Laboral en ', '')) + ', sede ' + esc(D.inscripcion.sede) + ', jornada ' + esc(D.inscripcion.jornada.toLowerCase()) +
+                  '. Cuando tus documentos estén aprobados, la administración de tu sede te matricula en un grupo de esa jornada.'
+                : M
                 ? 'Cuando el administrativo te asigne un grupo, aquí verás tu horario, tus clases y tu avance.'
                 : 'Cuando el administrativo de tu sede te matricule en una carrera, aquí verás tus clases, tus notas, tu Aula virtual y tus pagos. Mientras tanto puedes participar en el foro de tu sede.') + '</p>' +
-            docsParaMatricula() +
+            (descartada ? '' : docsParaMatricula()) +
         '</div>';
         app.appendChild(sec);
     }

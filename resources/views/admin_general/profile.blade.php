@@ -40,7 +40,7 @@
                 @if($user->numero_documento)
                 <span class="prf-chip prf-chip-doc">
                     <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg>
-                    {{ $user->tipo_documento ?? 'CC' }} {{ $user->numero_documento }}
+                    {{ $user->tipo_documento ?? 'CC' }} {{ $user->numero_documento }}@if ($user->lugar_expedicion) · de {{ $user->lugar_expedicion }}@endif
                 </span>
                 @endif
                 <span class="prf-chip prf-chip-email">

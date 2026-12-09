@@ -25,7 +25,7 @@
         <p class="rc-texto-titulo">Hace constar que</p>
         <p>
             <strong>{{ $e->name }}</strong>, identificad{{ $a }} con {{ $tipoDoc }}
-            n.º <strong>{{ $doc }}</strong>, se encuentra <strong>a paz y salvo</strong> por concepto de derechos de
+            n.º <strong>{{ $doc }}</strong>@if ($e->lugar_expedicion) expedida en {{ $e->lugar_expedicion }}@endif, se encuentra <strong>a paz y salvo</strong> por concepto de derechos de
             matrícula y cuotas de los programas en los que ha estado matriculad{{ $a }} en esta institución{{ $m->sede && $matriculas->pluck('sede_id')->unique()->count() === 1 ? ', sede '.$m->sede->nombre : '' }},
             a la fecha de expedición de este documento.
         </p>

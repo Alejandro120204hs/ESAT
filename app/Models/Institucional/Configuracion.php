@@ -21,9 +21,9 @@ class Configuracion extends Model
         'licencia'       => '5850',
         'fecha_licencia' => '2019-09-23',
         'entidad'        => 'Secretaría de Educación de Cundinamarca',
-        'telefono'       => '3152957588',
-        'telefono2'      => '3123773144',
-        'correo'         => '',
+        'telefono'       => '3125845613',
+        'telefono2'      => '',
+        'correo'         => 'esatfranquicia@gmail.com',
     ];
 
     /** Porcentaje del derecho de matrícula que se devuelve a quien se retira antes de empezar clases (si no se ha guardado otro). */

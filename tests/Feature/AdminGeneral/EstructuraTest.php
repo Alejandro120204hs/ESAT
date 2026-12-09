@@ -62,6 +62,7 @@ class EstructuraTest extends TestCase
     {
         return array_merge([
             'nombres' => 'Andrea', 'apellidos' => 'Ramírez Soto', 'genero' => 'femenino', 'fecha_nacimiento' => '1990-05-10',
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'tipo_documento' => 'CC', 'numero_documento' => '1012345678', 'telefono' => '3001234567',
             'email' => 'andrea@esat.edu.co', 'sede_id' => $this->sede->id,
         ], $cambios);
@@ -160,6 +161,19 @@ class EstructuraTest extends TestCase
         $this->actingAs($this->general)->patchJson("/general/programas/{$p->id}/estado")->assertStatus(422);
         $this->patchJson("/general/programas/{$p->id}/sedes/{$this->sede->id}")->assertStatus(422);
         $this->assertTrue($p->sedes()->where('sedes.id', $this->sede->id)->exists());
+    }
+
+    public function test_una_carrera_en_aprobacion_se_activa_desde_la_ficha_solo_completa(): void
+    {
+        $p = $this->programa();
+        $p->update(['estado' => 'en_aprobacion', 'precio_total' => 0]);
+        $this->actingAs($this->general)->patchJson("/general/programas/{$p->id}/estado")
+            ->assertStatus(422)->assertJsonFragment(['message' => 'Todavía no se puede activar: le falta precio. Complétala con «Editar».']);
+        $this->assertSame('en_aprobacion', $p->fresh()->estado);
+
+        $p->update(['precio_total' => 2000000]);
+        $this->patchJson("/general/programas/{$p->id}/estado")->assertOk();
+        $this->assertSame('activo', $p->fresh()->estado);
     }
 
     public function test_ofrece_el_programa_en_otra_sede(): void

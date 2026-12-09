@@ -35,6 +35,9 @@
                 data-ciudad_nacimiento="{{ $admin->lugar_nacimiento }}"
                 data-tipo_documento="{{ $admin->tipo_documento }}"
                 data-numero_documento="{{ $admin->numero_documento }}"
+                data-fecha_expedicion="{{ $admin->fecha_expedicion?->format('Y-m-d') }}"
+                data-departamento_expedicion="{{ $admin->departamento_expedicion }}"
+                data-lugar_expedicion="{{ $admin->lugar_expedicion }}"
                 data-telefono="{{ $admin->telefono }}"
                 data-correo="{{ $admin->email }}"
             >
@@ -47,7 +50,7 @@
                 </div>
 
                 <dl class="app-adm-datos">
-                    <div><dt>Documento</dt><dd>{{ $admin->tipo_documento }} {{ $admin->numero_documento }}</dd></div>
+                    <div><dt>Documento</dt><dd>{{ $admin->tipo_documento }} {{ $admin->numero_documento }}@if ($admin->lugar_expedicion) · expedido en {{ $admin->lugar_expedicion }}{{ $admin->departamento_expedicion ? ' ('.$admin->departamento_expedicion.')' : '' }} el {{ $admin->fecha_expedicion?->format('d/m/Y') }}@endif</dd></div>
                     <div><dt>Correo (usuario)</dt><dd>{{ $admin->email }}</dd></div>
                     <div><dt>Celular</dt><dd>{{ $admin->telefono ?: 'Sin registrar' }}</dd></div>
                     <div><dt>Último ingreso</dt><dd>{{ $admin->ultimo_acceso ? $admin->ultimo_acceso->format('d/m/Y g:i a') : 'Nunca ha ingresado' }}</dd></div>
@@ -198,6 +201,22 @@
                         <div class="app-field">
                             <label for="administrador-numero_documento">Número de documento</label>
                             <input type="text" id="administrador-numero_documento" data-required maxlength="15" placeholder="Solo números (pasaporte: letras y números)">
+                            <span class="app-field-error" data-field-error></span>
+                        </div>
+                        {{-- Expedición del documento (03-12-2026): departamento y municipio; con pasaporte, el país --}}
+                        <div class="app-field">
+                            <label for="administrador-fecha_expedicion">Fecha de expedición</label>
+                            <input type="date" id="administrador-fecha_expedicion" data-required>
+                            <span class="app-field-error" data-field-error></span>
+                        </div>
+                        <div class="app-field">
+                            <label for="administrador-departamento_expedicion">Departamento de expedición</label>
+                            <select id="administrador-departamento_expedicion"><option value="">Selecciona</option></select>
+                            <span class="app-field-error" data-field-error></span>
+                        </div>
+                        <div class="app-field">
+                            <label for="administrador-lugar_expedicion" id="administrador-lbl-lugar">Municipio de expedición</label>
+                            <select id="administrador-lugar_expedicion"><option value="">Elige el departamento primero</option></select>
                             <span class="app-field-error" data-field-error></span>
                         </div>
                         <div class="app-field">

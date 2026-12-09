@@ -1,0 +1,52 @@
+/* =========================================================
+   ESAT — Panel Estudiante: Mis certificados (03-12-2026)
+   Verde = carrera terminada (algo bueno); naranja solo para el botón de descargar.
+   ========================================================= */
+
+.mce-wrap { display: flex; flex-direction: column; gap: 20px; }
+.mce-header { display: flex; flex-direction: column; gap: 4px; }
+.mce-title { font-family: "Archivo", system-ui, sans-serif; font-size: 1.85rem; font-weight: 900; color: var(--navy-3); line-height: 1.15; }
+.mce-sub { font-size: 0.95rem; color: var(--muted); font-weight: 500; line-height: 1.5; max-width: 72ch; }
+.mce-resumen { font-size: 0.95rem; color: var(--navy-2); }
+.mce-resumen strong { color: #2D6A27; }
+
+.mce-vacio { padding: 40px 20px; text-align: center; background: var(--white); border: 1.5px dashed #CBD5E1; border-radius: var(--radius-lg); }
+.mce-vacio-ttl { font-family: "Archivo", system-ui, sans-serif; font-weight: 800; color: var(--navy-3); }
+.mce-vacio-sub { font-size: 0.88rem; color: var(--muted); margin-top: 4px; }
+
+.mce-lista { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.mce-item {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px 18px; align-items: center;
+    padding: 20px 22px; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg);
+}
+.mce-sello { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: #E6F4E4; color: #2D6A27; }
+.mce-sello svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mce-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mce-nivel { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.mce-programa { font-family: "Archivo", system-ui, sans-serif; font-size: 1.15rem; font-weight: 800; color: var(--navy-3); }
+.mce-det { font-size: 0.86rem; color: var(--muted); }
+.mce-datos { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 6px; }
+.mce-datos div { display: flex; flex-direction: column; gap: 2px; }
+.mce-datos dt { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.mce-datos dd { font-size: 0.9rem; font-weight: 700; color: var(--navy-3); }
+.mce-pendiente { font-size: 0.85rem; color: #9A4E12; margin-top: 4px; }
+
+.mce-btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--radius-md);
+    background: var(--orange); color: var(--white); font-family: "Archivo", system-ui, sans-serif; font-weight: 700; font-size: 0.86rem;
+    text-decoration: none; white-space: nowrap; transition: background 0.18s;
+}
+.mce-btn:hover { background: var(--orange-2); }
+.mce-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.mce-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+
+
+.mce-curso { padding: 16px 20px; border-radius: var(--radius-lg); background: #EEF2F7; display: flex; flex-direction: column; gap: 6px; }
+.mce-curso-ttl { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.mce-curso-item { font-size: 0.9rem; color: var(--navy-2); }
+.mce-curso-item strong { color: var(--navy-3); }
+
+@media (max-width: 640px) {
+    .mce-item { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
+    .mce-btn { grid-column: 1 / -1; justify-content: center; }
+}

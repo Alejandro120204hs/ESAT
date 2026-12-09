@@ -1,5 +1,5 @@
 {{-- Portada de una subpágina. Recibe $hero: nombre, lema, intro, foto, foto_clase,
-     icono, tema_wa, detalle (texto bajo los botones, opcional) y secundario
+     icono, tema_wa, inscribir (url de la inscripción en línea, opcional), detalle (texto bajo los botones, opcional) y secundario
      ([texto, url] de un segundo botón, opcional). Sin foto, la portada es un
      campo azul con el texto (nunca un aviso de "foto pendiente"). --}}
 @php $fotoHero = $foto($hero['foto'] ?? null); @endphp
@@ -16,10 +16,18 @@
             <p class="sub-hero-lema" data-revelar data-retraso="0.08">{{ $hero['lema'] }}</p>
             <p class="sub-hero-intro" data-revelar data-retraso="0.14">{{ $hero['intro'] }}</p>
             <div class="sub-hero-acciones" data-revelar data-retraso="0.22">
-                <a href="{{ $wa($hero['tema_wa']) }}" target="_blank" rel="noopener" class="btn btn-accent btn-lg">
-                    <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>
-                    Quiero inscribirme
-                </a>
+                @isset($hero['inscribir'])
+                    {{-- Programa: la inscripción en línea (03-12-2026) --}}
+                    <a href="{{ $hero['inscribir'] }}" class="btn btn-accent btn-lg">
+                        Inscribirme en línea
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg>
+                    </a>
+                @else
+                    <a href="{{ $wa($hero['tema_wa']) }}" target="_blank" rel="noopener" class="btn btn-accent btn-lg">
+                        <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>
+                        Quiero inscribirme
+                    </a>
+                @endisset
                 @isset($hero['secundario'])
                     <a href="{{ $hero['secundario'][1] }}" class="btn btn-outline-light btn-lg">
                         {{ $hero['secundario'][0] }}

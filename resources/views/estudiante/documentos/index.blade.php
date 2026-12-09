@@ -54,7 +54,7 @@
                         @elseif ($d['estado'] === 'en_revision')
                             <p class="mdo-det">Lo subiste el {{ $fecha($d['archivo']['subido']) }}. La administración lo está revisando.</p>
                         @elseif ($d['estado'] === 'rechazado')
-                            <p class="mdo-det mdo-det-mal"><strong>No fue aprobado:</strong> {{ $d['motivo'] }}. Sube otro archivo.</p>
+                            <p class="mdo-det mdo-det-mal"><strong>No fue aprobado:</strong> {{ rtrim($d['motivo'], '. ') }}. Sube otro archivo.</p>
                         @else
                             <p class="mdo-det">Todavía no lo has subido ni entregado.</p>
                         @endif

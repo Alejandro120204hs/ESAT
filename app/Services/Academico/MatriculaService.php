@@ -3,6 +3,7 @@
 namespace App\Services\Academico;
 
 use App\Models\Academico\Curso;
+use App\Models\Academico\Inscripcion;
 use App\Models\Academico\MatriculaGrupo;
 use App\Models\Academico\Programa;
 use App\Models\Finanzas\Matricula;
@@ -56,6 +57,9 @@ class MatriculaService
                 'fecha_inicio'  => today(),
             ]);
             $this->abrirPaso($matricula, $grupo->id, today());
+            // La inscripción en línea que esperaba esta matrícula queda atendida (03-12-2026)
+            Inscripcion::where('estudiante_id', $estudiante->id)->where('estado', 'pendiente')
+                ->update(['estado' => 'matriculada', 'atendido_por' => auth()->id(), 'atendido_en' => now()]);
             $estudiante->cursosComoEstudiante()->syncWithoutDetaching([$grupo->id]);
             // Vuelve a estudiar: si su cuenta se desactivó al irse, entra otra vez a su panel
             if (! $estudiante->activo) {

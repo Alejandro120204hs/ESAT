@@ -248,6 +248,7 @@
         set('dw-fecha-nac', d.fecha_nac);
         set('dw-tipo-doc',  TIPOS_DOC[d.tipo_doc] || d.tipo_doc);
         set('dw-num-doc',   d.cedula);
+        set('dw-expedicion', d.lugar_exp ? d.lugar_exp + (d.depto_exp ? ' (' + d.depto_exp + ')' : '') + ' · ' + fechaExp(d.fecha_exp) : 'Sin registrar: complétala con «Editar docente»');
         set('dw-direccion', d.direccion);
 
         // Tab Académico
@@ -468,6 +469,11 @@
 
         var tipo = d ? d.tipo_doc : 'CC';
         cbTipoDoc.setValue(tipo, TIPOS_DOC[tipo], { silent: true });
+        campo('doc-inp-expedicion').value = d ? (d.fecha_exp || '') : '';
+        expListo.then(function () {
+            opcionesExp(tipo);
+            if (d && d.lugar_exp) cbExp.setValue((d.depto_exp || '') + '|' + d.lugar_exp, d.depto_exp ? d.lugar_exp + ' · ' + d.depto_exp : d.lugar_exp, { silent: true });
+        });
         if (d) cbEscuela.setValue(String(d.escuela_id), d.escuela, { silent: true });
         else cbEscuela.reset(null, { keepOptions: true });
         var vinc = d ? d.vinculacion : 'tiempo_completo';
@@ -552,6 +558,12 @@
                 var lim = new Date(); lim.setFullYear(lim.getFullYear() - 18);
                 if (new Date(nac + 'T00:00:00') > lim) return marcarError('El docente debe ser mayor de edad.', 'doc-inp-fecha-nac');
             }
+            var exp = valor('doc-inp-expedicion');
+            if (!exp) return marcarError('Indica la fecha de expedición del documento.', 'doc-inp-expedicion');
+            if (exp > hoyExp()) return marcarError('La fecha de expedición no puede ser futura.', 'doc-inp-expedicion');
+            if (nac && exp < nac) return marcarError('La fecha de expedición no puede ser anterior a la de nacimiento.', 'doc-inp-expedicion');
+            if (nac && cbTipoDoc.value() === 'CC' && anosEntre(nac, exp) < 18) return marcarError('La cédula de ciudadanía se expide desde los 18 años: revisa la fecha de expedición.', 'doc-inp-expedicion');
+            if (!cbExp.value()) return marcarError(cbTipoDoc.value() === 'PA' ? 'Selecciona el país que expidió el pasaporte.' : 'Selecciona el municipio donde se expidió el documento.', 'doc-cb-exp');
             if (docCbDepto.value() && !docCbCiudad.value()) return marcarError('Selecciona la ciudad de residencia.', 'doc-cb-ciudad');
         }
         if (paso === 2) {
@@ -570,6 +582,7 @@
     var CAMPOS = {
         nombres: ['doc-inp-nombres', 1], apellidos: ['doc-inp-apellidos', 1], tipo_documento: ['doc-cb-tipo-doc', 1],
         numero_documento: ['doc-inp-cedula', 1], email: ['doc-inp-email', 1], telefono: ['doc-inp-telefono', 1],
+        fecha_expedicion: ['doc-inp-expedicion', 1], departamento_expedicion: ['doc-cb-exp', 1], lugar_expedicion: ['doc-cb-exp', 1],
         fecha_nacimiento: ['doc-inp-fecha-nac', 1], direccion: ['doc-inp-direccion', 1],
         departamento_residencia: ['doc-cb-depto', 1], ciudad_residencia: ['doc-cb-ciudad', 1],
         profesion: ['doc-inp-titulo', 2], titulo_academico: ['doc-inp-especialidad', 2], escuela_id: ['doc-cb-escuela', 2],
@@ -580,6 +593,8 @@
         var cuerpo = {
             nombres: valor('doc-inp-nombres'), apellidos: valor('doc-inp-apellidos'),
             tipo_documento: cbTipoDoc.value(), numero_documento: valor('doc-inp-cedula'),
+            fecha_expedicion: valor('doc-inp-expedicion'),
+            departamento_expedicion: cbExp.value().split('|')[0] || null, lugar_expedicion: cbExp.value().split('|')[1] || '',
             email: valor('doc-inp-email'), telefono: valor('doc-inp-telefono'),
             fecha_nacimiento: valor('doc-inp-fecha-nac') || null, direccion: valor('doc-inp-direccion') || null,
             departamento_residencia: docCbDepto.value() || null, ciudad_residencia: docCbCiudad.value() || null,
@@ -753,6 +768,34 @@
             { value: 'PPT', label: 'Permiso por protección temporal' }
         ]);
         cbTipoDoc.setValue('CC', 'Cédula de ciudadanía', { silent: true });
+    }
+
+    /* Lugar de expedición (03-12-2026): todos los municipios de Colombia en una lista con buscador ("Sasaima ·
+       Cundinamarca"); con pasaporte, el país. El valor es "departamento|lugar" (sin departamento con pasaporte). */
+    var cbExp = document.getElementById('doc-cb-exp');
+    initCombobox(cbExp);
+    var expOpc = { co: [], paises: [] };
+    var expListo = Promise.all([
+        fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); }).then(function (d) {
+            d.forEach(function (x) { x.ciudades.forEach(function (c) { expOpc.co.push({ value: x.departamento + '|' + c, label: c + ' · ' + x.departamento }); }); });
+        }),
+        fetch('/assets/data/paises.json').then(function (r) { return r.json(); }).then(function (p) {
+            expOpc.paises = ['Colombia'].concat(p).map(function (x) { return { value: '|' + x, label: x }; });
+        })
+    ]);
+    function opcionesExp(tipo) {
+        cbExp.reset(tipo === 'PA' ? 'Busca el país' : 'Busca el municipio');
+        cbExp.setOptions(tipo === 'PA' ? expOpc.paises : expOpc.co);
+        document.getElementById('doc-lbl-exp').textContent = tipo === 'PA' ? 'País de expedición *' : 'Lugar de expedición *';
+    }
+    // Al cambiar el tipo, el lugar se vuelve a elegir (municipio o país)
+    cbTipoDoc.querySelector('[data-combobox-value]').addEventListener('change', function () { expListo.then(function () { opcionesExp(cbTipoDoc.value()); }); });
+    function hoyExp() { var h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); }
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
+    function fechaExp(f) {
+        if (!f) return '';
+        var p = f.split('-'), m = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+        return +p[2] + ' ' + m[+p[1] - 1] + ' ' + p[0];
     }
 
     // Escuela asignada

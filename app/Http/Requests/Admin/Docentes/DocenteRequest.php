@@ -5,11 +5,14 @@ namespace App\Http\Requests\Admin\Docentes;
 use App\Models\Academico\DocentePerfil;
 use App\Models\User;
 use App\Rules\CiudadDeColombia;
+use App\Http\Requests\Concerns\ValidaExpedicion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class DocenteRequest extends FormRequest
 {
+    use ValidaExpedicion;
+
     public function authorize(): bool
     {
         return true;
@@ -28,13 +31,14 @@ class DocenteRequest extends FormRequest
             'telefono' => preg_replace('/\D/', '', (string) $this->input('telefono')),
             'email'    => mb_strtolower(trim((string) $this->input('email'))),
         ]);
+        $this->limpiarExpedicion();
     }
 
     public function rules(): array
     {
         $docente = $this->route('docente');
 
-        return [
+        return $this->reglasExpedicion() + [
             'nombres'                 => ['required', 'string', 'min:2', 'max:100'],
             'apellidos'               => ['required', 'string', 'min:2', 'max:100'],
             'tipo_documento'          => ['required', Rule::in(['CC', 'CE', 'PA', 'PPT'])],
@@ -57,6 +61,7 @@ class DocenteRequest extends FormRequest
     public function after(): array
     {
         return [function ($v) {
+            $this->validarExpedicion($v);
             $docente = $this->route('docente');
             if ($docente && $this->input('estado') !== 'activo' && $error = self::gruposACargo($docente)) {
                 $v->errors()->add('estado', $error);
@@ -92,7 +97,7 @@ class DocenteRequest extends FormRequest
             'titulo_academico'        => 'especialidad',
             'escuela_id'              => 'escuela',
             'vinculacion'             => 'tipo de vinculación',
-        ];
+        ] + $this->atributosExpedicion();
     }
 
     public function messages(): array
@@ -103,6 +108,6 @@ class DocenteRequest extends FormRequest
             'telefono.regex'                   => 'El teléfono debe ser un celular de 10 dígitos que empiece por 3.',
             'fecha_nacimiento.before_or_equal' => 'El docente debe ser mayor de edad.',
             'ciudad_residencia.required_with'  => 'Selecciona la ciudad de residencia.',
-        ];
+        ] + $this->mensajesExpedicion();
     }
 }

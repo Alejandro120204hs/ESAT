@@ -53,7 +53,7 @@ A regionally-rooted, officially licensed institution (Licencia de Funcionamiento
 
 **Legal/registration (footer, exact):** Escuela Nacional de Educación ESAT · Lic. Funcionamiento 5850 – 23 sept 2019 · Secretaría de Educación de Cundinamarca · NIT 900820764-1 · Decreto 4904-2009 · Ministerio de Educación Nacional.
 
-**Contact:** Cel/WhatsApp 315 295 75 88 – 312 377 31 44. Social: Facebook, Twitter, Instagram, YouTube (handles/URLs not supplied — do not invent links).
+**Contact:** Cel/WhatsApp 312 584 5613. Correo: esatfranquicia@gmail.com. Social: Facebook, Twitter, Instagram, YouTube (handles/URLs not supplied — do not invent links).
 
 **Sedes:**
 - Bogotá — Cra 52 #71-18

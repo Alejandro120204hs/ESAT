@@ -266,6 +266,10 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                         <span class="doc-info-val" id="dw-num-doc"></span>
                     </div>
                     <div class="doc-info-item">
+                        <span class="doc-info-lbl">Expedición del documento</span>
+                        <span class="doc-info-val" id="dw-expedicion"></span>
+                    </div>
+                    <div class="doc-info-item">
                         <span class="doc-info-lbl">Fecha de nacimiento</span>
                         <span class="doc-info-val" id="dw-fecha-nac"></span>
                     </div>
@@ -412,6 +416,28 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                     <div class="doc-field">
                         <label for="doc-inp-cedula">Número de documento *</label>
                         <input type="text" id="doc-inp-cedula" inputmode="numeric" maxlength="15" autocomplete="off" placeholder="52345678">
+                    </div>
+                    {{-- Expedición del documento (03-12-2026): municipio de Colombia; con pasaporte, el país --}}
+                    <div class="doc-field">
+                        <label for="doc-inp-expedicion">Fecha de expedición *</label>
+                        <input type="date" id="doc-inp-expedicion">
+                    </div>
+                    <div class="doc-field">
+                        <label id="doc-lbl-exp">Lugar de expedición *</label>
+                        <div class="app-combobox" id="doc-cb-exp" data-list-max-height="260">
+                            <button type="button" class="app-combobox-trigger" data-combobox-trigger>
+                                <span data-combobox-label>Busca el municipio</span>
+                                <svg class="app-combobox-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                            <div class="app-combobox-panel" data-combobox-panel hidden>
+                                <div class="app-combobox-search-wrap">
+                                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" class="app-combobox-search" data-combobox-search placeholder="Escribe para buscar">
+                                </div>
+                                <ul class="app-combobox-list" data-combobox-list role="listbox"></ul>
+                            </div>
+                            <input type="hidden" id="doc-inp-exp" data-combobox-value>
+                        </div>
                     </div>
                     <div class="doc-field">
                         <label for="doc-inp-email">Correo electrónico *</label>

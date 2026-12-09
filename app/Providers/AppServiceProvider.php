@@ -47,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
         // child view's @section content is captured before the parent
         // layout it extends ever runs its own @php block.
         View::composer('*', function ($view) {
-            $view->with('wa', function (string $topic, string $number = '573152957588') {
+            $view->with('wa', function (string $topic, string $number = '573125845613') {
                 $msg = "Hola ESAT, quiero información sobre: {$topic}";
                 return 'https://wa.me/' . $number . '?text=' . rawurlencode($msg);
             });

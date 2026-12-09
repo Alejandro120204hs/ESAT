@@ -19,7 +19,7 @@ class EscuelaController extends Controller
     public function store(EscuelaRequest $request): JsonResponse
     {
         $nombre = $request->validated('nombre');
-        $escuela = Escuela::create(['nombre' => $nombre, 'sigla' => $this->siglaLibre($nombre)]);
+        $escuela = Escuela::create(['nombre' => $nombre, 'sigla' => Escuela::siglaLibre($nombre)]);
         Auditoria::registrar('crear', $escuela, "Creó la escuela {$escuela->nombre} ({$escuela->sigla}).");
 
         return response()->json(['mensaje' => "Se creó la escuela {$escuela->nombre} (sigla {$escuela->sigla})."], 201);
@@ -47,21 +47,5 @@ class EscuelaController extends Controller
         $escuela->delete();
 
         return response()->json(['mensaje' => "Se eliminó la escuela {$escuela->nombre}."]);
-    }
-
-    /** Tres primeras letras del nombre (sin tildes ni palabras de enlace) y un número si ya existe: la misma regla de la secretaría. */
-    private function siglaLibre(string $nombre): string
-    {
-        $palabras = array_values(array_filter(
-            explode(' ', Str::upper(Str::ascii($nombre))),
-            fn ($w) => ! in_array($w, ['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y', 'E', 'EN', 'ESCUELA'], true)
-        ));
-        $base = substr(preg_replace('/[^A-Z]/', '', $palabras[0] ?? 'ESC'), 0, 3) ?: 'ESC';
-        $sigla = $base;
-        for ($n = 2; Escuela::where('sigla', $sigla)->exists(); $n++) {
-            $sigla = substr($base, 0, 2).$n;
-        }
-
-        return $sigla;
     }
 }

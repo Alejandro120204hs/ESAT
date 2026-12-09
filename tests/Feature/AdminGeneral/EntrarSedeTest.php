@@ -76,6 +76,7 @@ class EntrarSedeTest extends TestCase
         $this->actingAs($this->general)->postJson('/admin/estudiantes', [
             'nombres' => 'Laura Daniela', 'apellidos' => 'Gómez Patiño', 'fecha_nacimiento' => '2002-11-05',
             'departamento_nacimiento' => 'Tolima', 'lugar_nacimiento' => 'Honda', 'genero' => 'femenino',
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'tipo_documento' => 'CC', 'numero_documento' => '1070123456', 'telefono' => '3157720419',
             'email' => 'laura.gomez@example.com', 'direccion' => 'Calle 4 # 6-21',
             'departamento_residencia' => 'Cundinamarca', 'ciudad_residencia' => 'Villeta',

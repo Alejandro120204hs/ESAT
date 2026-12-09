@@ -288,6 +288,7 @@
         $('est-dw-badges').innerHTML = tag(ESTADO[e.estado]) + ((VIGENTES.indexOf(e.estado) >= 0 || e.pago === 'vencido') && e.estado !== 'sin_matricula' ? ' ' + tag(PAGO[e.pago] || PAGO.al_dia) : '');
 
         $('est-dw-datos').innerHTML = '<h3 class="est-seccion">Datos personales</h3>' + info([
+            ['Expedición del documento', e.lugar_expedicion ? [e.lugar_expedicion, e.departamento_expedicion].filter(Boolean).join(', ') + ' · ' + fechaLarga(e.fecha_expedicion) : 'Sin registrar: complétala con «Editar»'],
             ['Fecha de nacimiento', e.fecha_nacimiento ? fechaLarga(e.fecha_nacimiento) + ' (' + e.edad + ' años)' : '—'], ['Género', G[e.genero] || ''],
             ['Celular', fmtTel(e.telefono), false, true], ['Correo (usuario)', e.email], ['Nació en', [e.lugar_nacimiento, e.pais_nacimiento || e.departamento_nacimiento].filter(Boolean).join(', ') || '—'],
             ['Vive en', [e.direccion, e.ciudad, e.departamento].filter(Boolean).join(', ') || '—', true]]) +
@@ -305,6 +306,16 @@
                 '<h3 class="est-seccion">Rendimiento</h3>' + info([
                     ['Asistencia', e.asistencia == null ? 'Sin clases registradas' : e.asistencia + ' %<div class="est-barra"><span class="' + (e.asistencia < 80 ? 'is-baja' : '') + '" style="width:' + e.asistencia + '%"></span></div>', false, e.asistencia != null],
                     ['Promedio de notas', e.promedio == null ? 'Sin notas todavía' : e.promedio.toFixed(1).replace('.', ',') + ' de 5,0']]);
+        }
+
+        // Carreras terminadas en ESAT con su diploma (lo sube la administración de la sede; 03-12-2026)
+        var term = e.terminadas || [];
+        if (term.length) {
+            $('est-dw-matricula').innerHTML += '<h3 class="est-seccion">Carreras terminadas</h3><ul class="est-terminadas">' + term.map(function (t) {
+                return '<li><div><strong>' + esc(t.programa) + '</strong><span>Grado del ' + (t.grado ? fechaLarga(t.grado) : '—') + '</span></div>' +
+                    (t.certificado ? '<a class="est-diploma" href="' + esc(t.certificado.url) + '" target="_blank" rel="noopener">Diploma ' + esc(t.certificado.numero) + '</a>'
+                        : '<span class="est-muted">Sin diploma subido</span>') + '</li>';
+            }).join('') + '</ul>';
         }
 
         var recibos = D.recaudos.filter(function (r) { return r.est_id === e.id; }).sort(function (a, b) { return new Date(b.fecha) - new Date(a.fecha); });
@@ -379,13 +390,14 @@
 
     /* Departamento → ciudad (listado real de Colombia, el mismo de los combobox de la secretaría) */
     var colombia = [], colombiaLista = fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); })
-        .then(function (d) { colombia = d; var deptos = d.map(function (x) { return x.departamento; }); opciones(f('depto-nac'), deptos, 'Selecciona'); opciones(f('depto'), deptos, 'Selecciona'); })
+        .then(function (d) { colombia = d; var deptos = d.map(function (x) { return x.departamento; }); opciones(f('depto-nac'), deptos, 'Selecciona'); opciones(f('depto'), deptos, 'Selecciona'); opciones(f('depto-exp'), deptos, 'Selecciona'); })
         .catch(function () { toast('No se pudo cargar la lista de departamentos. Recarga la página.'); });
     function ciudadesDe(depto) { var d = colombia.find(function (x) { return x.departamento === depto; }); return d ? d.ciudades : []; }
     function enlazar(depto, ciudad) {
         f(depto).addEventListener('change', function () { opciones(f(ciudad), ciudadesDe(this.value), this.value ? 'Selecciona' : 'Elige el departamento primero'); });
     }
-    enlazar('depto-nac', 'ciudad-nac'); enlazar('depto', 'ciudad');
+    enlazar('depto-nac', 'ciudad-nac'); enlazar('depto', 'ciudad'); enlazar('depto-exp', 'ciudad-exp');
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
 
     /* Nacido en otro país: solo con cédula de extranjería o PPT; país de la lista y ciudad escrita, sin departamento */
     var paisesLista = fetch('/assets/data/paises.json').then(function (r) { return r.json(); })
@@ -416,7 +428,7 @@
     var CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     function validarPaso(p) {
         var v = function (id) { return f(id).value.trim(); };
-        var campos = p === 1 ? ['sede', 'nombres', 'apellidos', 'tipo', 'documento', 'nacimiento', 'genero', 'depto-nac', 'ciudad-nac', 'pais-nac', 'ciudad-ext']
+        var campos = p === 1 ? ['sede', 'nombres', 'apellidos', 'tipo', 'documento', 'expedicion', 'depto-exp', 'ciudad-exp', 'nacimiento', 'genero', 'depto-nac', 'ciudad-nac', 'pais-nac', 'ciudad-ext']
             : ['telefono', 'correo', 'direccion', 'depto', 'ciudad', 'con-nombre', 'con-celular', 'parentesco'];
         if (p === 1) {
             errF('sede', v('sede') ? '' : 'Elige la sede.');
@@ -427,6 +439,13 @@
             errF('nacimiento', !v('nacimiento') ? 'Escribe la fecha de nacimiento.' : e < 13 ? 'Debe tener al menos 13 años.' : e > 80 ? 'Revisa la fecha.' : '');
             errF('tipo', e != null && f('tipo').value === 'TI' && e >= 18 ? 'Es mayor de edad: usa cédula u otro documento.' : e != null && f('tipo').value === 'CC' && e < 18 ? 'Un menor se identifica con tarjeta de identidad.' : '');
             errF('genero', v('genero') ? '' : 'Elige el género.');
+            var exp = v('expedicion'), hoy = new Date().toISOString().slice(0, 10);
+            errF('expedicion', !exp ? 'Escribe la fecha de expedición del documento.' : exp > hoy ? 'No puede ser futura.'
+                : v('nacimiento') && exp < v('nacimiento') ? 'No puede ser anterior al nacimiento.'
+                : v('nacimiento') && f('tipo').value === 'CC' && anosEntre(v('nacimiento'), exp) < 18 ? 'La cédula se expide desde los 18 años.'
+                : v('nacimiento') && f('tipo').value === 'TI' && anosEntre(v('nacimiento'), exp) < 7 ? 'La tarjeta de identidad se expide desde los 7 años.' : '');
+            errF('depto-exp', v('depto-exp') ? '' : 'Elige el departamento donde se expidió.');
+            errF('ciudad-exp', v('ciudad-exp') ? '' : 'Elige el municipio donde se expidió.');
             var fuera = nacioFuera();
             errF('depto-nac', fuera || v('depto-nac') ? '' : 'Elige el departamento.');
             errF('ciudad-nac', fuera || v('ciudad-nac') ? '' : 'Elige la ciudad.');
@@ -456,15 +475,15 @@
     }
     function abrirForm(e) {
         editando = e || null;
-        var x = e || { sede_id: '', nombres: '', apellidos: '', tipo_documento: 'CC', numero_documento: '', fecha_nacimiento: '', genero: '', telefono: '', email: '',
+        var x = e || { sede_id: '', nombres: '', apellidos: '', tipo_documento: 'CC', numero_documento: '', fecha_expedicion: '', departamento_expedicion: '', lugar_expedicion: '', fecha_nacimiento: '', genero: '', telefono: '', email: '',
             direccion: '', departamento: '', ciudad: '', departamento_nacimiento: '', lugar_nacimiento: '', pais_nacimiento: '', contacto: null };
         f('sede').value = x.sede_id || ''; f('nombres').value = x.nombres; f('apellidos').value = x.apellidos; f('tipo').value = x.tipo_documento || 'CC';
-        f('documento').value = x.numero_documento; f('nacimiento').value = x.fecha_nacimiento || ''; f('nacimiento').max = new Date().toISOString().slice(0, 10);
+        f('documento').value = x.numero_documento; f('expedicion').value = x.fecha_expedicion || ''; f('expedicion').max = new Date().toISOString().slice(0, 10); f('nacimiento').value = x.fecha_nacimiento || ''; f('nacimiento').max = new Date().toISOString().slice(0, 10);
         f('genero').value = x.genero || ''; f('telefono').value = x.telefono; f('correo').value = x.email; f('direccion').value = x.direccion || '';
         f('con-nombre').value = x.contacto ? x.contacto.nombre : ''; f('con-celular').value = x.contacto ? x.contacto.celular : ''; f('parentesco').value = x.contacto ? x.contacto.parentesco : '';
         f('nac-donde').value = x.pais_nacimiento ? 'fuera' : 'co'; f('ciudad-ext').value = x.pais_nacimiento ? x.lugar_nacimiento : '';
         paisesLista.then(function () { f('pais-nac').value = x.pais_nacimiento || ''; });
-        colombiaLista.then(function () { ponerLugar('depto-nac', 'ciudad-nac', x.pais_nacimiento ? '' : x.departamento_nacimiento, x.pais_nacimiento ? '' : x.lugar_nacimiento); ponerLugar('depto', 'ciudad', x.departamento, x.ciudad); });
+        colombiaLista.then(function () { ponerLugar('depto-nac', 'ciudad-nac', x.pais_nacimiento ? '' : x.departamento_nacimiento, x.pais_nacimiento ? '' : x.lugar_nacimiento); ponerLugar('depto', 'ciudad', x.departamento, x.ciudad); ponerLugar('depto-exp', 'ciudad-exp', x.departamento_expedicion, x.lugar_expedicion); });
         pintarNacimiento();
         $('est-edad').textContent = ''; if (x.fecha_nacimiento) f('nacimiento').dispatchEvent(new Event('input'));
         formModal.querySelectorAll('.est-field-error').forEach(function (el) { el.hidden = true; });
@@ -482,6 +501,7 @@
 
     /* Error del servidor → su campo (y su paso) */
     var CAMPO = { sede_id: ['sede', 1], nombres: ['nombres', 1], apellidos: ['apellidos', 1], tipo_documento: ['tipo', 1], numero_documento: ['documento', 1],
+        fecha_expedicion: ['expedicion', 1], departamento_expedicion: ['depto-exp', 1], lugar_expedicion: ['ciudad-exp', 1],
         fecha_nacimiento: ['nacimiento', 1], genero: ['genero', 1], departamento_nacimiento: ['depto-nac', 1], lugar_nacimiento: ['ciudad-nac', 1], pais_nacimiento: ['pais-nac', 1],
         telefono: ['telefono', 2], email: ['correo', 2], direccion: ['direccion', 2], departamento_residencia: ['depto', 2], ciudad_residencia: ['ciudad', 2],
         contacto: ['con-nombre', 2], 'contacto.nombre': ['con-nombre', 2], 'contacto.celular': ['con-celular', 2], 'contacto.parentesco': ['parentesco', 2] };
@@ -491,6 +511,7 @@
         if (paso === 1) { irPaso(2); return; }
         var v = function (id) { return f(id).value.trim(); };
         var cuerpo = { sede_id: +v('sede'), nombres: v('nombres'), apellidos: v('apellidos'), tipo_documento: v('tipo'), numero_documento: v('documento'),
+            fecha_expedicion: v('expedicion'), departamento_expedicion: v('depto-exp'), lugar_expedicion: v('ciudad-exp'),
             fecha_nacimiento: v('nacimiento'), genero: v('genero'),
             departamento_nacimiento: nacioFuera() ? '' : v('depto-nac'), lugar_nacimiento: nacioFuera() ? v('ciudad-ext') : v('ciudad-nac'), pais_nacimiento: nacioFuera() ? v('pais-nac') : '',
             telefono: v('telefono'), email: v('correo'), direccion: v('direccion'), departamento_residencia: v('depto'), ciudad_residencia: v('ciudad'),

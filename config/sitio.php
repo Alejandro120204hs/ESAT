@@ -159,11 +159,13 @@ return [
         ['nombre' => 'Marquetalia', 'direccion' => 'Marquetalia, Caldas', 'lat' => 5.2975, 'lng' => -75.0533, 'telefono' => ['573234883430', '323 488 3430']],
     ],
 
-    // Números de WhatsApp: [número internacional, como se muestra].
+    // Número de WhatsApp de ESAT: [número internacional, como se muestra] (03-12-2026, lo dio el usuario).
     'whatsapp' => [
-        ['573152957588', '315 295 75 88'],
-        ['573123773144', '312 377 31 44'],
+        ['573125845613', '312 584 5613'],
     ],
+
+    // Correo de ESAT (03-12-2026, lo dio el usuario).
+    'correo' => 'esatfranquicia@gmail.com',
 
     // Redes sociales: vacías hasta tener las URL reales (no inventarlas).
     // Formato: ['red' => 'facebook|instagram|x|youtube', 'url' => 'https://…'].
