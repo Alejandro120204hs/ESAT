@@ -44,6 +44,14 @@ Comprimir la carpeta del proyecto **sin**: `node_modules`, `.env`, `database/esa
 
 ## 2. Subir y apuntar el dominio a `public/`
 
+**Con el Git de Hostinger** (hPanel → Avanzado → GIT; así se publicó esatfrank.com, 09-12-2026): Hostinger descarga el
+repositorio (rama `main`) **dentro de `public_html`**. El `.htaccess` de la raíz del proyecto hace que el dominio solo
+muestre `public/` y niega los archivos ocultos: **no borrarlo**. `public_html` tiene que estar vacía antes de conectar el
+repositorio. Después se sigue en el paso 3 (por SSH, dentro de `public_html`). Para actualizar: "Implementar" en hPanel →
+GIT, o `git pull` por SSH.
+
+**Subiendo un archivo comprimido:**
+
 1. En el panel del hosting, subir el archivo comprimido **fuera** de `public_html` (por ejemplo a `/home/usuario/esat`) y
    descomprimirlo.
 2. Hacer que el dominio abra la carpeta **`esat/public`**, no la raíz del proyecto:

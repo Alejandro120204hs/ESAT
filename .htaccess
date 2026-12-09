@@ -1,0 +1,15 @@
+# Hostinger descarga el repositorio (hPanel → Avanzado → GIT) dentro de public_html, que es lo que abre el dominio.
+# Este archivo hace que el dominio solo muestre la carpeta public/: cualquier dirección se atiende desde public/,
+# así nunca se puede abrir el .env, el código, storage/ ni vendor/ (DESPLIEGUE.md).
+
+# Ningún archivo oculto (.env, .git…) se entrega aunque alguien lo pida directo
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.git
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Todo va a public/ (su propio .htaccess pasa a Laravel lo que no sea un archivo de ahí)
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
