@@ -207,3 +207,9 @@ php artisan up
 ```
 
 Antes de actualizar, sacar un respaldo de la base de datos.
+
+**Con el Git de Hostinger** ("Redistribuir"): `composer install` borra solo las copias guardadas de configuración, rutas,
+vistas y eventos (`post-install-cmd` de `composer.json`, 09-12-2026). Antes, una ruta nueva con las rutas guardadas de la
+versión anterior tumbaba todo el sitio con un error 500, porque el encabezado de todas las páginas la pedía. Así que después
+de redistribuir solo hace falta, **si el cambio trae migraciones**, `php artisan migrate --force` por SSH. Sin esas copias, un cambio
+en el `.env` se aplica de una vez (no hace falta `config:cache`).
