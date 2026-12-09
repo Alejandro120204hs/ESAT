@@ -31,9 +31,9 @@
         [$programa['nombre'], null],
     ]])
 
-    @include('paginas.partes.hero', ['hero' => ['foto' => $programa['foto_portada']] + $programa + ['secundario' => ['Ver el programa', '#formacion']]])
+    @include('paginas.partes.hero', ['hero' => ['foto' => $programa['foto_portada'], 'inscribir' => route('inscripcion', ['carrera' => $slug])] + $programa + ['secundario' => ['Ver el programa', '#formacion']]])
 
-    @include('paginas.partes.barra', ['antes' => $escuela['nombre'], 'nombre' => $programa['nombre'], 'tema' => $programa['tema_wa']])
+    @include('paginas.partes.barra', ['antes' => $escuela['nombre'], 'nombre' => $programa['nombre'], 'tema' => $programa['tema_wa'], 'inscribir' => route('inscripcion', ['carrera' => $slug])])
 
     {{-- ============ FORMACIÓN PRÁCTICA ============ --}}
     <section class="sub-formacion" id="formacion">

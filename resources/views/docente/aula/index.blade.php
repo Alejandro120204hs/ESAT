@@ -18,7 +18,7 @@
     <header class="dau-header">
         <div class="dau-header-txt">
             <h2 class="dau-title">Aula virtual</h2>
-            <p class="dau-sub">Evaluaciones, actividades y material de clase para tus grupos. Sus notas son aparte de la nota del módulo, que pones en Notas.</p>
+            <p class="dau-sub">Evaluaciones, actividades y material de clase para tus grupos. En Notas eliges cuánto valen en la nota de cada módulo (de 0 a 50 %).</p>
         </div>
         <div class="dau-acciones" id="dau-acciones">
             <button type="button" class="dau-btn dau-btn-ghost" id="dau-nueva-act">
@@ -43,7 +43,7 @@
 
     <p class="dau-solo" id="dau-solo" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span>Este grupo ya finalizó: su Aula virtual es solo consulta.</span>
+        <span id="dau-solo-txt">Este grupo ya finalizó: su Aula virtual es solo consulta.</span>
     </p>
 
     <section class="app-anim app-anim-d2" aria-label="Evaluaciones y actividades">
@@ -107,6 +107,8 @@
             'crearActividad'  => route('docente.aula.actividades.store', ['curso' => '__ID__']),
             'actividad'       => route('docente.aula.actividades.update', ['actividad' => '__ID__']),
             'calificar'       => route('docente.aula.calificar', ['entrega' => '__ID__']),
+            'otroIntento'     => route('docente.aula.otro_intento', ['evaluacion' => '__ID__']),
+            'correccion'      => route('docente.aula.correccion', ['entrega' => '__ID__']),
             'crearMaterial'   => route('docente.aula.materiales.store', ['curso' => '__ID__']),
             'material'        => route('docente.aula.materiales.update', ['material' => '__ID__']),
         ]];

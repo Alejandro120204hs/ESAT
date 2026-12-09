@@ -3,6 +3,7 @@
 namespace App\Services\Comunicacion;
 
 use App\Models\Academico\Curso;
+use App\Models\Academico\Repeticion;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Finanzas\Matricula;
 use App\Models\User;
@@ -132,7 +133,9 @@ class ComunicadoDocenteService
                         'archivado' => $f->estadoActual() === 'archivado' && $vivas->isNotEmpty() ? [
                             'por' => $this->nombre($f->archivadoPor), 'motivo' => $f->motivo_archivo,
                         ] : null,
-                        'personas'  => collect($porGrupo->get($f->curso_id, []))->map(function (array $p) use ($f) {
+                        // Solo quien ya estaba matriculado cuando salió (ComunicadoService::desde)
+                        'personas'  => collect($porGrupo->get($f->curso_id, []))
+                            ->filter(fn (array $p) => ! $f->publicado_en || $p['desde'] <= $f->publicado_en->toDateString())->map(function (array $p) use ($f) {
                             $leido = $f->lectores->firstWhere('id', $p['id']);
 
                             return $p + ['leido' => $leido ? Carbon::parse($leido->pivot->leido_en)->format('Y-m-d H:i') : null];
@@ -145,13 +148,19 @@ class ComunicadoDocenteService
     /** Estudiantes con matrícula vigente y cuenta activa de cada grupo, con su contacto de emergencia (WhatsApp al contacto si es menor). */
     private function estudiantesPorGrupo(Collection $cursoIds): Collection
     {
-        return Matricula::whereIn('curso_id', $cursoIds)->whereIn('estado', Matricula::VIGENTES)
+        // Su grupo y, mientras repite allí un módulo, el grupo de la repetición (02-12-2026)
+        $pares = Matricula::whereIn('curso_id', $cursoIds)->whereIn('estado', Matricula::VIGENTES)
             ->whereHas('estudiante', fn ($q) => $q->where('activo', true))
             ->with('estudiante.contactoEmergencia')->get()
-            ->sortBy(fn (Matricula $m) => $m->estudiante->nombres.' '.$m->estudiante->apellidos)
-            ->groupBy('curso_id')
-            ->map(fn (Collection $ms) => $ms->map(function (Matricula $m) {
-                $e = $m->estudiante;
+            ->map(fn (Matricula $m) => [$m->curso_id, $m->estudiante, ComunicadoService::desde($m)])
+            ->concat(Repeticion::vigentesEn($cursoIds)->map(fn (Repeticion $r) => [$r->curso_id, $r->calificacion->matricula->estudiante,
+                ComunicadoService::desde($r->calificacion->matricula)]));
+
+        return $pares->unique(fn ($p) => $p[0].'-'.$p[1]->id)
+            ->sortBy(fn ($p) => $p[1]->nombres.' '.$p[1]->apellidos)
+            ->groupBy(fn ($p) => $p[0])
+            ->map(fn (Collection $ps) => $ps->map(function ($p) {
+                $e = $p[1];
 
                 return [
                     'id'        => $e->id,
@@ -159,6 +168,7 @@ class ComunicadoDocenteService
                     'celular'   => $this->digitos($e->telefono),
                     'menor'     => $e->fecha_nacimiento !== null && $e->fecha_nacimiento->age < 18,
                     'contacto'  => $e->contactoEmergencia?->paraVista(),
+                    'desde'     => $p[2],
                 ];
             })->values()->all());
     }

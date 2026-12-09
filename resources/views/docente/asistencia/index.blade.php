@@ -30,7 +30,7 @@
         <h3 class="tas-sec-lbl" id="tas-grupos-ttl">Tus grupos</h3>
         <div class="tas-grupos-lista" id="tas-vigentes"></div>
         <div class="tas-grupos-fin" id="tas-fin-wrap" hidden>
-            <h3 class="tas-sec-lbl">Finalizados · solo consulta</h3>
+            <h3 class="tas-sec-lbl">Anteriores · solo consulta</h3>
             <div class="tas-grupos-lista" id="tas-finalizados"></div>
         </div>
     </section>

@@ -131,6 +131,22 @@
                         <input type="text" id="sec-f-documento" maxlength="15" placeholder="Solo números (pasaporte: letras y números)" autocomplete="off">
                         <span class="sec-field-error" data-error="documento" hidden></span>
                     </div>
+                    {{-- Expedición del documento (03-12-2026): departamento y municipio; con pasaporte, el país --}}
+                    <div class="sec-field">
+                        <label for="sec-f-expedicion">Fecha de expedición</label>
+                        <input type="date" id="sec-f-expedicion">
+                        <span class="sec-field-error" data-error="expedicion" hidden></span>
+                    </div>
+                    <div class="sec-field">
+                        <label for="sec-f-depto-exp">Departamento de expedición</label>
+                        <select id="sec-f-depto-exp"></select>
+                        <span class="sec-field-error" data-error="depto-exp" hidden></span>
+                    </div>
+                    <div class="sec-field">
+                        <label for="sec-f-ciudad-exp" id="sec-lbl-ciudad-exp">Municipio de expedición</label>
+                        <select id="sec-f-ciudad-exp"></select>
+                        <span class="sec-field-error" data-error="ciudad-exp" hidden></span>
+                    </div>
                     <div class="sec-field">
                         <label for="sec-f-telefono">Celular</label>
                         <input type="tel" id="sec-f-telefono" inputmode="numeric" maxlength="14" placeholder="3001234567" autocomplete="off">

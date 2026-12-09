@@ -61,9 +61,11 @@ class ComunicacionDocenteTest extends TestCase
         $this->actingAs($this->docente)->get('/profile')->assertOk()->assertViewIs('docente.perfil');
 
         $nombre = $this->docente->nombres;
-        $this->actingAs($this->docente)->patch('/profile', [
-            'nombres' => 'Otro', 'apellidos' => 'Nombre', 'email' => 'nuevo.correo@esat.test', 'telefono' => '310 555 1234', 'direccion' => 'Calle 5 # 3-20',
-        ])->assertRedirect('/profile');
+        $cambios = ['nombres' => 'Otro', 'apellidos' => 'Nombre', 'email' => 'nuevo.correo@esat.test', 'telefono' => '310 555 1234', 'direccion' => 'Calle 5 # 3-20'];
+        // Cambiar el correo (su usuario) pide su contraseña actual (auditoría del panel Estudiante, ES18)
+        $this->actingAs($this->docente)->from('/profile')->patch('/profile', $cambios)->assertSessionHasErrors('clave_actual');
+        $this->assertNotSame('nuevo.correo@esat.test', $this->docente->fresh()->email);
+        $this->actingAs($this->docente)->patch('/profile', $cambios + ['clave_actual' => 'password'])->assertRedirect('/profile');
 
         $d = $this->docente->fresh();
         $this->assertSame($nombre, $d->nombres);
@@ -201,6 +203,21 @@ class ComunicacionDocenteTest extends TestCase
 
         $this->actingAs($this->docente)->deleteJson('/docente/comunicados/'.Comunicado::firstOrFail()->id)->assertOk();
         $this->assertDatabaseCount('comunicados', 0);
+    }
+
+    public function test_un_borrador_no_se_publica_a_un_grupo_que_ya_no_tiene_a_cargo(): void
+    {
+        $this->actingAs($this->docente)->postJson('/docente/comunicados', $this->envio(['accion' => 'borrador', 'grupos' => [$this->grupoA->id, $this->grupoB->id]]))->assertOk();
+        $c = Comunicado::orderBy('id')->firstOrFail();
+        // La secretaría le pasa el grupo B a otro docente
+        $this->grupoB->docentes()->sync([$this->docente()->id]);
+
+        $this->actingAs($this->docente)->putJson("/docente/comunicados/{$c->id}", $this->envio(['grupos' => [$this->grupoA->id, $this->grupoB->id]]))
+            ->assertStatus(422)->assertJsonValidationErrors('grupos');
+        $this->assertSame(['borrador'], Comunicado::pluck('estado')->unique()->values()->all());
+
+        $this->actingAs($this->docente)->putJson("/docente/comunicados/{$c->id}", $this->envio(['grupos' => [$this->grupoA->id]]))->assertOk();
+        $this->assertSame([$this->grupoA->id], Comunicado::pluck('curso_id')->all());
     }
 
     public function test_publicado_cambia_su_texto_pero_no_sus_grupos_y_se_archiva_en_todos(): void

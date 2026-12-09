@@ -88,15 +88,17 @@ class PaginasTest extends TestCase
 
         $inicio = $this->get(route('home'))->assertOk()
             ->assertSee('Ocho escuelas, cuatro sedes, un mismo propósito')
-            ->assertSee('Cuatro sedes en Cundinamarca y Caldas')
-            ->assertDontSee('franquicia');
+            ->assertSee('Cuatro sedes en Cundinamarca y Caldas');
+        // Sin sedes de franquicia (el correo de ESAT, esatfranquicia@gmail.com, sí lleva la palabra)
+        $this->assertStringNotContainsString('franquicia', str_replace(config('sitio.correo'), '', $inicio->getContent()));
         // Cada sede con su teléfono, y "Escribir" va a su propio WhatsApp
         foreach ($sedes as $sede) {
             $inicio->assertSee($sede['nombre'])->assertSee($sede['telefono'][1])
                 ->assertSee('https://wa.me/' . $sede['telefono'][0], false);
         }
-        $this->get(route('escuelas.' . config('sitio.escuelas.0.slug')))
-            ->assertSee('Marquetalia')->assertDontSee('Bogotá')->assertDontSee('franquicia');
+        $escuela = $this->get(route('escuelas.' . config('sitio.escuelas.0.slug')))
+            ->assertSee('Marquetalia')->assertDontSee('Bogotá');
+        $this->assertStringNotContainsString('franquicia', str_replace(config('sitio.correo'), '', $escuela->getContent()));
     }
 
     public function test_las_direcciones_de_antes_del_catalogo_nuevo_llevan_a_su_pagina_de_ahora(): void
@@ -111,5 +113,19 @@ class PaginasTest extends TestCase
     public function test_una_escuela_que_no_existe_da_404(): void
     {
         $this->get('/escuelas/no-existe')->assertNotFound();
+    }
+
+    /** Inscripción en línea (03-12-2026): un documento o un correo que ya tienen cuenta (de cualquier rol) no se inscriben otra vez. */
+    public function test_la_inscripcion_no_acepta_un_documento_o_correo_que_ya_tiene_cuenta(): void
+    {
+        \App\Models\User::factory()->create(['role' => 'superadmin', 'sede_id' => null, 'numero_documento' => '1070942496', 'email' => 'creador@example.com']);
+
+        $this->get('/inscripcion')->assertOk()->assertSee('Inscríbete en');
+        $this->postJson('/inscripcion/revisar', ['numero_documento' => '1.070.942.496', 'email' => 'nueva@example.com'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['numero_documento']);
+        $this->postJson('/inscripcion/revisar', ['numero_documento' => '1070111222', 'email' => 'Creador@Example.com'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['email']);
+        $this->postJson('/inscripcion/revisar', ['numero_documento' => '1070111222', 'email' => 'nueva@example.com'])->assertOk();
+        $this->assertSame(1, \App\Models\User::count());
     }
 }

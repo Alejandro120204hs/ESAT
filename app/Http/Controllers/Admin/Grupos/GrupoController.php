@@ -10,9 +10,11 @@ use App\Models\Academico\Escuela;
 use App\Models\Academico\Programa;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
+use App\Services\Academico\CalificacionService;
 use App\Services\Academico\HorarioService;
 use App\Services\Finanzas\PagoService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -34,7 +36,7 @@ class GrupoController extends Controller
             ->get();
 
         // Para el asistente: escuelas con sus programas ofertados en la sede
-        $programas = Programa::deSede($sedeId)->with('escuela')->orderBy('nombre')->get();
+        $programas = Programa::deSede($sedeId)->with('escuela')->withCount('modulos')->orderBy('nombre')->get();
         $escuelas  = Escuela::orderBy('nombre')->get()->map(fn ($e) => [
             'id'        => $e->id,
             'nombre'    => $e->nombre,
@@ -47,6 +49,8 @@ class GrupoController extends Controller
                 'cupo'      => $p->cupo_grupo,
                 'meses'     => $p->duracion_meses,
                 'horas'     => $p->horas,
+                // Sin malla no se abren grupos (GrupoRequest, auditoría 02-12-2026)
+                'malla'     => $p->modulos_count > 0,
                 // Lo que tendría un grupo nuevo de este programa (se muestra en el asistente)
                 'siguiente_grupo'  => $siguiente = $this->siguienteNombre($p->id),
                 'siguiente_codigo' => $this->codigoPara($p, $siguiente),
@@ -85,7 +89,7 @@ class GrupoController extends Controller
                 'fecha_fin'    => $fin,
                 'estado'       => $request->input('estado'),
             ]);
-            $curso->docentes()->sync($request->filled('docente_id') ? [$request->integer('docente_id')] : []);
+            $curso->asignarDocente($request->filled('docente_id') ? $request->integer('docente_id') : null);
 
             return $curso;
         });
@@ -119,10 +123,14 @@ class GrupoController extends Controller
                 'fecha_fin'    => $fin,
                 'estado'       => $request->input('estado'),
             ]);
-            $curso->docentes()->sync($request->filled('docente_id') ? [$request->integer('docente_id')] : []);
+            $curso->asignarDocente($request->filled('docente_id') ? $request->integer('docente_id') : null);
             // Si se corrió el inicio, el derecho de matrícula y las cuotas de sus estudiantes vencen según el nuevo día
             if ($curso->wasChanged('fecha_inicio')) {
                 app(PagoService::class)->reprogramarDerechosDelGrupo($curso);
+            }
+            // Otro inicio u otra carrera: los módulos se reparten de nuevo desde el inicio (solo pasa si nada se ha dictado)
+            if ($curso->wasChanged(['fecha_inicio', 'programa_id'])) {
+                app(CalificacionService::class)->olvidarModulos($curso);
             }
         });
 
@@ -131,12 +139,17 @@ class GrupoController extends Controller
         return response()->json(['ok' => true, 'mensaje' => "Se guardaron los cambios del {$curso->nombre} ({$curso->codigo})."]);
     }
 
-    /** En planificación → activo → finalizado; un grupo finalizado se puede reabrir. */
-    public function cambiarEstado(Curso $curso): JsonResponse
+    /**
+     * En planificación → activo → finalizado; un grupo finalizado se puede reabrir. Un grupo en planificación que no se va a
+     * abrir se cierra sin abrir (?cerrar=1): queda finalizado si no tiene estudiantes vigentes (auditoría 02-12-2026; antes se
+     * quedaba para siempre en planificación y el Inicio avisaba todos los días que ya debía empezar).
+     */
+    public function cambiarEstado(Request $request, Curso $curso): JsonResponse
     {
         $this->asegurarSede($curso);
 
-        $nuevo = $curso->estado === 'activo' ? 'finalizado' : 'activo';
+        $cerrarSinAbrir = $curso->estado === 'planificacion' && $request->boolean('cerrar');
+        $nuevo = $curso->estado === 'activo' || $cerrarSinAbrir ? 'finalizado' : 'activo';
         if ($nuevo === 'activo' && $error = $this->impedimentoParaActivar($curso)) {
             return response()->json(['ok' => false, 'message' => $error], 422);
         }
@@ -147,13 +160,14 @@ class GrupoController extends Controller
         $curso->update(['estado' => $nuevo]);
 
         $accion = $nuevo === 'activo' ? 'activar' : 'desactivar';
-        $texto  = $nuevo === 'activo' ? 'Activó' : 'Finalizó';
+        $texto  = $nuevo === 'activo' ? 'Activó' : ($cerrarSinAbrir ? 'Cerró sin abrir' : 'Finalizó');
         Auditoria::registrar($accion, $curso, "{$texto} el {$curso->nombre} ({$curso->codigo}).");
 
         return response()->json([
             'ok'      => true,
             'estado'  => $nuevo,
-            'mensaje' => $nuevo === 'activo' ? "El {$curso->nombre} ({$curso->codigo}) quedó activo." : "El {$curso->nombre} ({$curso->codigo}) quedó finalizado.",
+            'mensaje' => $nuevo === 'activo' ? "El {$curso->nombre} ({$curso->codigo}) quedó activo."
+                : ($cerrarSinAbrir ? "El {$curso->nombre} ({$curso->codigo}) se cerró sin abrir." : "El {$curso->nombre} ({$curso->codigo}) quedó finalizado."),
         ]);
     }
 

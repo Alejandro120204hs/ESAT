@@ -39,13 +39,13 @@ class PasswordResetLinkController extends Controller
             return back()->with('status', __(Password::RESET_LINK_SENT));
         }
 
-        $status = Password::sendResetLink(
+        Password::sendResetLink(
             $request->only('email')
         );
 
-        return $status == Password::RESET_LINK_SENT
-                    ? back()->with('status', __($status))
-                    : back()->withInput($request->only('email'))
-                        ->withErrors(['email' => __($status)]);
+        // Un correo que no existe recibe la misma respuesta que uno que sí: así no se puede averiguar quién tiene cuenta
+        // (auditoría del panel Estudiante, ES19). Tampoco se dice "espera un momento": solo le pasa a una cuenta que existe
+        // y pidió el enlace hace menos de un minuto (revisión de ES19); el límite se sigue cumpliendo, en silencio.
+        return back()->with('status', __(Password::RESET_LINK_SENT));
     }
 }

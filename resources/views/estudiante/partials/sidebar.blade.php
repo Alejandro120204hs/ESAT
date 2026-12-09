@@ -9,7 +9,7 @@
     };
 @endphp
 
-<aside class="app-sidebar">
+<aside class="app-sidebar" id="app-sidebar">
     {{-- Cabecera: solo logo --}}
     <div class="app-sidebar-head">
         <div class="app-sidebar-brand">
@@ -40,6 +40,8 @@
             <div class="app-nav-group-label">Matrícula</div>
             <ul class="app-nav">
                 <li>{!! $enlace('pagos', 'estudiante.pagos', 'Mis pagos', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>') !!}</li>
+                <li>{!! $enlace('documentos', 'estudiante.documentos', 'Mis documentos', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/>') !!}</li>
+                <li>{!! $enlace('certificados', 'estudiante.certificados', 'Mis certificados', '<circle cx="12" cy="9" r="6"/><path d="M8.5 13.5 7 22l5-3 5 3-1.5-8.5"/>') !!}</li>
             </ul>
         </div>
 

@@ -6,11 +6,13 @@ use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Matriculas\CambioGrupoRequest;
 use App\Http\Requests\Admin\Matriculas\CambioProgramaRequest;
+use App\Http\Requests\Admin\Matriculas\DescartarInscripcionRequest;
 use App\Http\Requests\Admin\Matriculas\DescuentoRequest;
 use App\Http\Requests\Admin\Matriculas\PlanRequest;
 use App\Http\Requests\Admin\Matriculas\EstadoRequest;
 use App\Http\Requests\Admin\Matriculas\MatriculaRequest;
 use App\Models\Academico\Curso;
+use App\Models\Academico\Inscripcion;
 use App\Models\Academico\EstudianteDocumento;
 use App\Models\Academico\Programa;
 use App\Models\Finanzas\Matricula;
@@ -26,6 +28,8 @@ use App\Services\Finanzas\PagoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
@@ -55,6 +59,7 @@ class MatriculaController extends Controller
                 'pagos' => fn ($q) => $q->orderByRaw('fecha_vencimiento IS NULL')->orderBy('fecha_vencimiento')->orderBy('id'),
                 'recaudos' => fn ($q) => $q->with(['registradoPor', 'anuladoPor', 'cobros'])->latest('id'),
                 'devoluciones' => fn ($q) => $q->with(['registradoPor', 'cobros'])->latest('id'),
+                'certificado',
                 'origen', 'siguiente',
                 'estudiante' => fn ($q) => $q->with(['contactoEmergencia', 'documentos', 'asistencias', 'cursosComoEstudiante']),
             ])
@@ -73,6 +78,8 @@ class MatriculaController extends Controller
             ->orderBy('nombres')->get();
 
         $programas = Programa::deSede($sedeId)->where('estado', 'activo')->with('escuela')->orderBy('nombre')->get();
+        // Inscripciones en línea que esperan matrícula (03-12-2026)
+        $inscripciones = Inscripcion::where('sede_id', $sedeId)->where('estado', 'pendiente')->with('programa')->get()->keyBy('estudiante_id');
 
         $vista = $matriculas->map(fn (Matricula $m) => $this->matriculaParaVista($m, $historial->get($m->id, collect())))->values();
         // Paz y salvo: se mira lo que debe la persona en todas sus matrículas, no solo en una
@@ -92,7 +99,7 @@ class MatriculaController extends Controller
 
         return view('admin.matriculas.index', [
             'matriculas'    => $vista,
-            'porMatricular' => $porMatricular->map(fn (User $e) => $this->estudianteParaVista($e))->values(),
+            'porMatricular' => $porMatricular->map(fn (User $e) => $this->estudianteParaVista($e, $inscripciones->get($e->id)))->values(),
             'grupos'        => $grupos->map(fn (Curso $c) => $this->grupoParaVista($c))->values(),
             'programas'     => $programas->map(fn (Programa $p) => $this->programaParaVista($p))->values(),
             'opciones'      => [
@@ -119,7 +126,7 @@ class MatriculaController extends Controller
         return response()->json([
             'ok'      => true,
             'id'      => $m->id,
-            'mensaje' => "{$estudiante->name} quedó matriculado en {$grupo->nombre} ({$grupo->codigo}) con el código {$m->codigo}.",
+            'mensaje' => "{$estudiante->name} quedó ".($estudiante->genero === 'femenino' ? 'matriculada' : 'matriculado')." en {$grupo->nombre} ({$grupo->codigo}) con el código {$m->codigo}.",
         ]);
     }
 
@@ -195,6 +202,31 @@ class MatriculaController extends Controller
         $nombre = $request->input('plan') === 'mensual' ? 'mensual' : ($matricula->programa->tipo_periodo === 'semestre' ? 'semestral' : 'trimestral');
 
         return response()->json(['ok' => true, 'mensaje' => 'Elegiste el plan '.$nombre.' de '.$matricula->estudiante->name.': se generaron '.$n.' '.($n === 1 ? 'cuota' : 'cuotas').'.']);
+    }
+
+    /**
+     * Descarta una inscripción en línea con motivo (09-12-2026): sale de "por atender" y el estudiante ve el motivo en su
+     * Inicio. La cuenta y sus documentos se conservan: la sede todavía puede matricularlo.
+     */
+    public function descartarInscripcion(DescartarInscripcionRequest $request, Inscripcion $inscripcion): JsonResponse
+    {
+        // Con la fila bloqueada: si otra persona la matriculó o la descartó a la vez, no se pisa
+        $inscripcion = Inscripcion::whereKey($inscripcion->id)->lockForUpdate()->first();
+        if ($inscripcion->estado !== 'pendiente') {
+            throw ValidationException::withMessages(['motivo' => 'Esta inscripción ya se atendió: no está pendiente.']);
+        }
+        $inscripcion->update([
+            'estado'       => 'descartada',
+            'motivo'       => $request->input('motivo'),
+            'atendido_por' => auth()->id(),
+            'atendido_en'  => now(),
+        ]);
+        $estudiante = $inscripcion->estudiante;
+        $carrera = Str::after($inscripcion->programa->nombre, 'Técnico Laboral en ');
+        Auditoria::registrar('editar', $estudiante,
+            "Descartó la inscripción en línea de {$estudiante->name} a {$carrera} ({$inscripcion->jornada}): {$request->input('motivo')}.");
+
+        return response()->json(['ok' => true, 'mensaje' => "Se descartó la inscripción de {$estudiante->name}. Sigue en Por matricular por si vuelve."]);
     }
 
     public function descuento(DescuentoRequest $request, Matricula $matricula): JsonResponse
@@ -329,6 +361,9 @@ class MatriculaController extends Controller
                 'constancia'  => route('admin.matriculas.constancia', $m),
                 'paz_y_salvo' => route('admin.matriculas.paz-y-salvo', $m),
             ],
+            // Diploma de grado de una carrera terminada (03-12-2026)
+            'certificado'   => $m->certificado?->datos(route('admin.matriculas.certificado.archivo', $m)),
+            'certificado_subir' => route('admin.matriculas.certificado.subir', $m),
             'historial'     => $historial->map(fn (Auditoria $a) => [
                 'fecha'  => $a->created_at->format('Y-m-d H:i'),
                 'accion' => $a->accion,
@@ -338,7 +373,7 @@ class MatriculaController extends Controller
         ], $this->pagos->resumen($m));
     }
 
-    private function estudianteParaVista(User $e): array
+    private function estudianteParaVista(User $e, ?Inscripcion $inscripcion = null): array
     {
         $ultima = $e->matriculas->sortByDesc('id')->first();
 
@@ -353,6 +388,7 @@ class MatriculaController extends Controller
             'documentos_pendientes' => EstudianteDocumento::pendientesDe($e),
             'anterior'    => $ultima ? ['codigo' => $ultima->codigo, 'estado' => $ultima->estado, 'programa' => $ultima->programa->nombre] : null,
             'registrado'  => $e->created_at->format('Y-m-d'),
+            'inscripcion' => $inscripcion?->datos(),
         ];
     }
 
@@ -382,6 +418,8 @@ class MatriculaController extends Controller
             'id'          => $p->id,
             'nombre'      => $p->nombre,
             'escuela'     => $p->escuela->nombre,
+            // Sin malla no se matricula (MatriculaRequest, auditoría 02-12-2026)
+            'malla'       => $p->modulos()->exists(),
             'matricula'   => (int) round($p->matricula),
             'precio'      => (int) round($p->precio_total),
             'meses'       => $p->duracion_meses,

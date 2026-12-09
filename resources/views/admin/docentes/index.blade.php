@@ -20,6 +20,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
 @endphp
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="doc-wrap adm-anim">
 
     {{-- Encabezado --}}
@@ -112,7 +113,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
             <input type="hidden" id="doc-filter-estado" data-combobox-value>
         </div>
         <span class="doc-count-badge" id="doc-count">{{ $totalDocentes }} docentes</span>
-            <button type="button" class="doc-btn doc-btn-ghost doc-btn-sm" id="doc-exportar" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="doc-btn doc-btn-ghost doc-btn-sm" id="doc-exportar" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -151,6 +152,8 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                             <div>
                                 <div class="doc-person-name">{{ $d['nombres'] }} {{ $d['apellidos'] }}</div>
                                 <div class="doc-person-cedula">{{ $d['tipo_doc'] }} {{ $d['cedula'] }}</div>
+                                {{-- Documentos de la contratación que faltan o vencieron (solo aviso, 01-12-2026) --}}
+                                <span class="doc-docs-tag" data-docs-tag @if(! $d['documentos']['faltan']) hidden @endif>{{ $d['documentos']['faltan'] }} {{ $d['documentos']['faltan'] === 1 ? 'documento pendiente' : 'documentos pendientes' }}</span>
                             </div>
                         </div>
                     </td>
@@ -237,6 +240,7 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
             <button class="doc-dtab is-active" data-tab="general" role="tab">General</button>
             <button class="doc-dtab" data-tab="academico" role="tab">Académico</button>
             <button class="doc-dtab" data-tab="cursos" role="tab">Cursos</button>
+            <button class="doc-dtab" data-tab="documentos" role="tab">Documentos <span class="doc-dtab-num" id="dw-docs-num" hidden></span></button>
         </div>
 
         {{-- Cuerpo --}}
@@ -260,6 +264,10 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                     <div class="doc-info-item">
                         <span class="doc-info-lbl">Número de documento</span>
                         <span class="doc-info-val" id="dw-num-doc"></span>
+                    </div>
+                    <div class="doc-info-item">
+                        <span class="doc-info-lbl">Expedición del documento</span>
+                        <span class="doc-info-val" id="dw-expedicion"></span>
                     </div>
                     <div class="doc-info-item">
                         <span class="doc-info-lbl">Fecha de nacimiento</span>
@@ -316,6 +324,12 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                         Sin cursos asignados actualmente.
                     </div>
                 </div>
+            </div>
+
+            {{-- Tab Documentos: lo que entrega al contratarlo (01-12-2026; solo avisa, no bloquea) --}}
+            <div class="doc-tab-panel" data-panel="documentos">
+                <p class="doc-docs-ayuda">Marca lo que ya entregó. Los antecedentes vencen al año de su fecha. Si falta algo, solo se avisa: igual se le pueden asignar grupos.</p>
+                <div id="dw-docs"></div>
             </div>
 
         </div>{{-- /doc-drawer-body --}}
@@ -402,6 +416,28 @@ $escFiltro     = $docentes->pluck('escuela')->unique()->sort()->values();
                     <div class="doc-field">
                         <label for="doc-inp-cedula">Número de documento *</label>
                         <input type="text" id="doc-inp-cedula" inputmode="numeric" maxlength="15" autocomplete="off" placeholder="52345678">
+                    </div>
+                    {{-- Expedición del documento (03-12-2026): municipio de Colombia; con pasaporte, el país --}}
+                    <div class="doc-field">
+                        <label for="doc-inp-expedicion">Fecha de expedición *</label>
+                        <input type="date" id="doc-inp-expedicion">
+                    </div>
+                    <div class="doc-field">
+                        <label id="doc-lbl-exp">Lugar de expedición *</label>
+                        <div class="app-combobox" id="doc-cb-exp" data-list-max-height="260">
+                            <button type="button" class="app-combobox-trigger" data-combobox-trigger>
+                                <span data-combobox-label>Busca el municipio</span>
+                                <svg class="app-combobox-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                            <div class="app-combobox-panel" data-combobox-panel hidden>
+                                <div class="app-combobox-search-wrap">
+                                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" class="app-combobox-search" data-combobox-search placeholder="Escribe para buscar">
+                                </div>
+                                <ul class="app-combobox-list" data-combobox-list role="listbox"></ul>
+                            </div>
+                            <input type="hidden" id="doc-inp-exp" data-combobox-value>
+                        </div>
                     </div>
                     <div class="doc-field">
                         <label for="doc-inp-email">Correo electrónico *</label>

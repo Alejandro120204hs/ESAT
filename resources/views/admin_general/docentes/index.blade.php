@@ -15,6 +15,7 @@
 @endphp
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="dcn-wrap app-anim">
 
     <div class="dcn-header">
@@ -46,7 +47,7 @@
         </div>
         @endforeach
         <span class="dcn-count" id="dcn-count"></span>
-        <button type="button" class="dcn-btn dcn-btn-ghost dcn-btn-sm" id="dcn-exportar" title="Descarga la lista filtrada para abrirla en Excel">
+        <button type="button" class="dcn-btn dcn-btn-ghost dcn-btn-sm" id="dcn-exportar" title="Descarga la lista filtrada en Excel, Word o PDF">
             <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Exportar
         </button>
@@ -121,6 +122,10 @@
                     <div class="dcn-field"><label for="dcn-f-apellidos">Apellidos</label><input type="text" id="dcn-f-apellidos" maxlength="60" autocomplete="off"><span class="dcn-field-error" data-error="apellidos" hidden></span></div>
                     <div class="dcn-field"><label for="dcn-f-tipo">Tipo de documento</label><select id="dcn-f-tipo"><option value="CC">Cédula de ciudadanía</option><option value="CE">Cédula de extranjería</option><option value="PA">Pasaporte</option><option value="PPT">Permiso por protección temporal</option></select></div>
                     <div class="dcn-field"><label for="dcn-f-documento">Número de documento</label><input type="text" id="dcn-f-documento" inputmode="numeric" maxlength="12" autocomplete="off"><span class="dcn-field-error" data-error="documento" hidden></span></div>
+                    {{-- Expedición del documento (03-12-2026): departamento y municipio; con pasaporte, el país --}}
+                    <div class="dcn-field"><label for="dcn-f-expedicion">Fecha de expedición</label><input type="date" id="dcn-f-expedicion"><span class="dcn-field-error" data-error="expedicion" hidden></span></div>
+                    <div class="dcn-field"><label for="dcn-f-depto-exp">Departamento de expedición</label><select id="dcn-f-depto-exp"></select><span class="dcn-field-error" data-error="depto-exp" hidden></span></div>
+                    <div class="dcn-field"><label for="dcn-f-ciudad-exp" id="dcn-lbl-ciudad-exp">Municipio de expedición</label><select id="dcn-f-ciudad-exp"></select><span class="dcn-field-error" data-error="ciudad-exp" hidden></span></div>
                     <div class="dcn-field"><label for="dcn-f-nacimiento">Fecha de nacimiento</label><input type="date" id="dcn-f-nacimiento"><span class="dcn-hint" id="dcn-edad"></span><span class="dcn-field-error" data-error="nacimiento" hidden></span></div>
                     <div class="dcn-field"><label for="dcn-f-genero">Género</label><select id="dcn-f-genero"><option value="">Selecciona</option><option value="femenino">Femenino</option><option value="masculino">Masculino</option><option value="otro">Otro</option></select><span class="dcn-field-error" data-error="genero" hidden></span></div>
                 </div>

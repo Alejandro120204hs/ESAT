@@ -12,6 +12,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="est-wrap app-anim">
 
     <div class="est-header">
@@ -20,7 +21,7 @@
             <p class="est-sub">Todos los estudiantes de ESAT con su matrícula y cómo van con los pagos. Registra o corrige sus datos en cualquier sede; para matricularlo o cobrarle, entra a la sede.</p>
         </div>
         <div class="est-header-acciones">
-            <button type="button" class="est-btn est-btn-ghost" id="est-exportar" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="est-btn est-btn-ghost" id="est-exportar" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -152,6 +153,10 @@
                     <div class="est-field"><label for="est-f-apellidos">Apellidos</label><input type="text" id="est-f-apellidos" maxlength="60" autocomplete="off"><span class="est-field-error" data-error="apellidos" hidden></span></div>
                     <div class="est-field"><label for="est-f-tipo">Tipo de documento</label><select id="est-f-tipo">@foreach (\App\Http\Requests\Admin\Estudiantes\EstudianteRequest::TIPOS_DOCUMENTO as $valor => $tipo)<option value="{{ $valor }}">{{ $tipo }}</option>@endforeach</select><span class="est-field-error" data-error="tipo" hidden></span></div>
                     <div class="est-field"><label for="est-f-documento">Número de documento</label><input type="text" id="est-f-documento" inputmode="numeric" maxlength="11" autocomplete="off"><span class="est-field-error" data-error="documento" hidden></span></div>
+                    {{-- Expedición del documento (03-12-2026) --}}
+                    <div class="est-field"><label for="est-f-expedicion">Fecha de expedición</label><input type="date" id="est-f-expedicion"><span class="est-field-error" data-error="expedicion" hidden></span></div>
+                    <div class="est-field"><label for="est-f-depto-exp">Departamento de expedición</label><select id="est-f-depto-exp"></select><span class="est-field-error" data-error="depto-exp" hidden></span></div>
+                    <div class="est-field"><label for="est-f-ciudad-exp">Municipio de expedición</label><select id="est-f-ciudad-exp"></select><span class="est-field-error" data-error="ciudad-exp" hidden></span></div>
                     <div class="est-field"><label for="est-f-nacimiento">Fecha de nacimiento</label><input type="date" id="est-f-nacimiento"><span class="est-hint" id="est-edad"></span><span class="est-field-error" data-error="nacimiento" hidden></span></div>
                     <div class="est-field"><label for="est-f-genero">Género</label><select id="est-f-genero"><option value="">Selecciona</option><option value="femenino">Femenino</option><option value="masculino">Masculino</option><option value="otro">Otro</option></select><span class="est-field-error" data-error="genero" hidden></span></div>
                     {{-- Solo con cédula de extranjería o PPT (EstudianteRequest::DOCUMENTOS_EXTRANJERO) --}}

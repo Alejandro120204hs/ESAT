@@ -80,7 +80,7 @@ class EvaluacionesTest extends TestCase
         $est = $this->laura->estudiante;
         $this->actingAs($est)->postJson("/estudiante/aula/evaluaciones/{$ev->id}/iniciar")->assertOk();
 
-        // El envío automático puede llegar unos segundos tarde (gracia de 60 s)
+        // El envío automático puede llegar unos segundos tarde (gracia de 20 s, Evaluacion::GRACIA_SEGUNDOS)
         Carbon::setTestNow('2026-10-21 09:10:40');
         $otra = $this->matricula();
         $this->actingAs($otra->estudiante)->postJson("/estudiante/aula/evaluaciones/{$ev->id}/iniciar")->assertOk();
@@ -141,6 +141,10 @@ class EvaluacionesTest extends TestCase
         $this->actingAs($this->docente)->putJson("/docente/aula/evaluaciones/{$ev->id}", $mas)->assertJsonValidationErrors(['preguntas' => 'no agregar ni quitar']);
         $this->putJson("/docente/aula/evaluaciones/{$ev->id}", array_merge($datos, ['duracion' => 20]))->assertJsonValidationErrors(['duracion' => 'no se cambia']);
         $this->deleteJson("/docente/aula/evaluaciones/{$ev->id}")->assertStatus(422);
+        // Tampoco cambia de módulo: la nota de Laura ya cuenta en "En el Aula" de Práctica (01-12-2026)
+        $this->putJson("/docente/aula/evaluaciones/{$ev->id}", array_merge($datos, ['modulo_id' => $this->programa->modulos[1]->id]))
+            ->assertJsonValidationErrors(['modulo_id' => 'no cambia de módulo']);
+        $this->assertSame($this->programa->modulos[2]->id, $ev->fresh()->programa_modulo_id);
 
         // Ya cerrada: se puede corregir un texto conservando el cierre, pero no ponerle otro cierre pasado
         Carbon::setTestNow('2026-10-26 09:00:00');

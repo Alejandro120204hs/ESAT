@@ -337,7 +337,10 @@
 
     function pendHTML(e) {
         var menor = esMenor(e), sinContacto = !e.contacto, sinDocs = e.documentos_pendientes.length > 0;
-        var situacion = e.anterior
+        // Se inscribió en línea (03-12-2026): la carrera y la jornada que pidió
+        var situacion = e.inscripcion
+            ? '<span class="mat-fila-insc">Se inscribió en línea</span><span class="mat-fila-sub">' + esc(corto(e.inscripcion.programa)) + ' · ' + esc(e.inscripcion.jornada) + ' · ' + fmtFecha(e.inscripcion.fecha.slice(0, 10)) + '</span>'
+            : e.anterior
             ? 'Antes: ' + esc(ESTADOS[e.anterior.estado].label.toLowerCase()) + ' en ' + esc(corto(e.anterior.programa)) + '<span class="mat-fila-sub">' + esc(e.anterior.codigo) + '</span>'
             : 'Nunca se ha matriculado<span class="mat-fila-sub">Registrado el ' + fmtFecha(e.registrado) + '</span>';
         var docs = e.documentos_pendientes.length
@@ -353,7 +356,9 @@
             '<td>' + situacion + '</td>' +
             '<td>' + contacto + '</td>' +
             '<td>' + docs + '</td>' +
-            '<td class="mat-fila-acc"><button type="button" class="mat-btn mat-btn-primary" data-matricular="' + e.id + '"' +
+            '<td class="mat-fila-acc">' +
+                (e.inscripcion ? '<button type="button" class="mat-btn mat-btn-ghost" data-descartar="' + e.id + '" title="Descartar la inscripción en línea con un motivo">Descartar</button>' : '') +
+                '<button type="button" class="mat-btn mat-btn-primary" data-matricular="' + e.id + '"' +
                 (sinContacto ? ' disabled title="Regístrale el contacto de emergencia en Estudiantes antes de matricularlo"'
                     : sinDocs ? ' disabled title="Recibe sus documentos en Estudiantes antes de matricularlo"' : '') + '>Matricular</button></td>' +
         '</tr>';
@@ -431,13 +436,7 @@
     }
     function setTxt(id, v) { var el = document.getElementById(id); if (el) el.textContent = v; }
 
-    /* ── Exportar la lista filtrada a un archivo que abre Excel (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function exportar() {
         var filas;
         if (vista === 'pendientes') {
@@ -456,16 +455,14 @@
                         m.plan_pago ? m.cuotas_pagadas : '', m.plan_pago ? m.cuotas_total : '', m.descuento_pct || 0, m.pagado, m.saldo, m.saldo_vencido, m.por_pagar, m.telefono, m.email];
                 }));
         }
-        var csv = '\ufeff' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombre = 'matriculas-' + { vigentes: 'vigentes', pendientes: 'por-matricular', finalizadas: 'finalizadas' }[vista] + '-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + listaActual.length + (listaActual.length === 1 ? ' fila.' : ' filas.'));
+        return {
+            base: 'matriculas-' + { vigentes: 'vigentes', pendientes: 'por-matricular', finalizadas: 'finalizadas' }[vista] + '-' + HOY,
+            titulo: { vigentes: 'Matrículas vigentes', pendientes: 'Estudiantes por matricular', finalizadas: 'Matrículas finalizadas' }[vista],
+            filas: filas,
+            dinero: vista === 'pendientes' ? [] : [15, 16, 17, 18]
+        };
     }
-    document.querySelectorAll('[data-exportar]').forEach(function (b) { b.addEventListener('click', exportar); });
+    document.querySelectorAll('[data-exportar]').forEach(function (b) { ADM_EXPORTAR.conectar(b, exportar, toast); });
 
     function irAPagina(p) {
         pagina = p;
@@ -489,6 +486,13 @@
         pagina = 1;
         render();
     });
+
+    // ?vista=pendientes abre "Por matricular" (desde el pendiente de inscripciones del Inicio)
+    (function () {
+        var v = new URLSearchParams(location.search).get('vista');
+        var b = v && document.querySelector('.mat-vista-btn[data-vista="' + v + '"]');
+        if (b) b.click();
+    }());
 
     /* ── Filtros ── */
     document.getElementById('mat-search').addEventListener('input', function (e) { filtro.texto = e.target.value.toLowerCase().trim(); pagina = 1; render(); });
@@ -553,8 +557,50 @@
         if (fila) abrirFicha(parseInt(fila.dataset.id), fila.querySelector('.mat-icon-btn-fila'));
     });
     pendBody.addEventListener('click', function (e) {
+        var d = e.target.closest('[data-descartar]');
+        if (d) { abrirDescartar(parseInt(d.dataset.descartar), d); return; }
         var b = e.target.closest('[data-matricular]');
         if (b && !b.disabled) abrirModal(parseInt(b.dataset.matricular));
+    });
+
+    /* ── Descartar una inscripción en línea con motivo (09-12-2026) ── */
+    var desc = document.getElementById('mat-desc'), descMotivo = document.getElementById('mat-desc-motivo'),
+        descError = document.getElementById('mat-desc-error'), descOk = document.getElementById('mat-desc-ok'), descEst = null, descVolver = null;
+    function abrirDescartar(estId, boton) {
+        descEst = pendDe(estId);
+        if (!descEst || !descEst.inscripcion) return;
+        descVolver = boton;
+        setTxt('mat-desc-sub', nombreCompleto(descEst) + ' · ' + corto(descEst.inscripcion.programa) + ' · ' + descEst.inscripcion.jornada);
+        descMotivo.value = '';
+        descMotivo.classList.remove('is-invalid');
+        descError.hidden = true;
+        descOk.disabled = false;
+        desc.classList.add('is-open');
+        desc.setAttribute('aria-hidden', 'false');
+        setTimeout(function () { descMotivo.focus(); }, 80);
+    }
+    function cerrarDescartar() {
+        if (!desc.classList.contains('is-open')) return;
+        desc.classList.remove('is-open');
+        desc.setAttribute('aria-hidden', 'true');
+        if (descVolver && descVolver.isConnected) descVolver.focus();
+    }
+    desc.querySelectorAll('[data-desc-cerrar]').forEach(function (b) { b.addEventListener('click', cerrarDescartar); });
+    function errorDescartar(msg) {
+        descError.textContent = msg;
+        descError.hidden = false;
+        descMotivo.classList.add('is-invalid');
+        descMotivo.focus();
+    }
+    descMotivo.addEventListener('input', function () { descMotivo.classList.remove('is-invalid'); descError.hidden = true; });
+    document.getElementById('mat-desc-form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var motivo = descMotivo.value.trim();
+        if (motivo.length < 5) { errorDescartar('Escribe por qué se descarta la inscripción (al menos 5 caracteres).'); return; }
+        descOk.disabled = true;
+        enviar('PATCH', '/admin/matriculas/inscripciones/' + descEst.inscripcion.id + '/descartar', { motivo: motivo })
+            .then(function (r) { recargarConAviso(r.mensaje); })
+            .catch(function (err) { descOk.disabled = false; errorDescartar(primerError(err).mensaje); });
     });
 
     /* ── Aviso ── */
@@ -691,6 +737,7 @@
             '</div>' +
             (m.origen ? '<p class="mat-sec-nota">Viene de la matrícula <button type="button" class="mat-link-btn mat-link-neutro" data-ir="' + m.origen.id + '">' + esc(m.origen.codigo) + '</button> por cambio de carrera.</p>' : '') +
             (m.siguiente ? '<p class="mat-sec-nota">Cambió de carrera: ahora está en la matrícula <button type="button" class="mat-link-btn mat-link-neutro" data-ir="' + m.siguiente.id + '">' + esc(m.siguiente.codigo) + '</button>.</p>' : '') +
+            diplomaHTML(m) +
             documentosHTML(m) +
             otrasHTML(m) +
             seccion('Contacto', '<div class="mat-info-grid">' +
@@ -702,7 +749,8 @@
         }
 
         if (tab === 'pagos') {
-            if (!m.plan_pago) {
+            // Solo mientras está vigente: una retirada, graduada o anulada ya no elige plan (auditoría 02-12-2026)
+            if (!m.plan_pago && (m.estado === 'activo' || m.estado === 'aplazado')) {
                 html += '<div class="mat-callout mat-callout-aviso"><strong>' + esc(primerNombre(m)) + ' todavía no elige su plan de pago</strong>' +
                     '<p>Lo elige desde su panel: mensual o ' + planNombre('periodo', m.tipo_periodo).toLowerCase() + '. Mientras tanto solo tiene el derecho de matrícula (pago único); cuando elija, aquí aparecerán sus cuotas con su fecha de vencimiento.</p>' +
                     (m.estado === 'activo' && m.grupo_id ? '<button type="button" class="mat-link-btn mat-link-neutro" data-elegir-plan>Elegir el plan por ' + esc(primerNombre(m)) + '</button>' : '') +
@@ -774,6 +822,24 @@
                 : '<p class="mat-campo-ayuda">Todavía no hay movimientos registrados en esta matrícula.</p>';
         }
         return html;
+    }
+
+    /* Diploma de grado (03-12-2026): una carrera terminada lleva el diploma firmado que sube la administración; el estudiante
+       lo descarga desde su panel. */
+    function diplomaHTML(m) {
+        if (m.estado !== 'graduado') return '';
+        var c = m.certificado;
+        var cuerpo = c
+            ? '<div class="mat-diploma">' +
+                '<div class="mat-diploma-info"><strong>' + esc(c.numero) + '</strong>' +
+                '<span>Grado del ' + fmtFecha(c.fecha) + ' · subido el ' + fmtFecha(c.subido.slice(0, 10)) + '</span></div>' +
+                '<a class="mat-btn mat-btn-secondary mat-btn-sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ICONOS.recibo + 'Ver diploma</a>' +
+              '</div>'
+            : '<p class="mat-sec-nota">Terminó la carrera: sube el diploma firmado y escaneado (PDF, JPG o PNG de hasta 5 MB). ' + esc(primerNombre(m)) + ' lo verá en su panel y podrá descargarlo.</p>';
+        return seccion('Diploma de grado', cuerpo +
+            '<div class="mat-diploma-subir"><input type="file" id="mat-diploma-arch" class="mat-diploma-file" accept=".pdf,.jpg,.jpeg,.png">' +
+            '<label for="mat-diploma-arch" class="mat-btn ' + (c ? 'mat-btn-secondary' : 'mat-btn-primary') + ' mat-btn-sm" tabindex="0" role="button">' + (c ? 'Reemplazar archivo' : 'Subir diploma') + '</label>' +
+            '<span class="mat-diploma-estado" id="mat-diploma-estado" role="status"></span></div>');
     }
 
     /* Constancia (matrícula vigente) y paz y salvo (si no debe nada en ninguna de sus matrículas) */
@@ -940,7 +1006,7 @@
                     (progP.meses_ultimo && progP.meses_ultimo !== progP.meses_periodo ? ' (la última cubre ' + progP.meses_ultimo + (progP.meses_ultimo === 1 ? ' mes)' : ' meses)') : '')]
             ];
             accionTtl.textContent = 'Elegir el plan de pago';
-            accionSub.textContent = 'Lo normal es que ' + primerNombre(m) + ' lo elija desde su panel. Elígelo aquí solo si ya lo acordaron: después no se puede cambiar. Las cuotas cuentan desde el inicio de clases del grupo, así que las que ya pasaron quedan vencidas.';
+            accionSub.textContent = 'Lo normal es que ' + primerNombre(m) + ' lo elija desde su panel. Elígelo aquí solo si ya lo acordaron: después no se puede cambiar. Las cuotas cuentan desde el inicio de clases (o, si se aplazó y volvió, como si lo hubiera elegido desde el principio), así que las que ya pasaron quedan vencidas.';
             accionCuerpo.innerHTML = '<div class="mat-opciones" role="radiogroup" aria-label="Plan de pago">' + opcPlan.map(function (o) {
                 return '<label class="mat-opc"><input type="radio" name="acc-plan" value="' + o[0] + '"><span class="mat-opc-main">' +
                     '<span class="mat-opc-top"><strong>' + esc(o[1]) + '</strong></span><span class="mat-opc-desc">' + esc(o[2]) + '. Antes de descuentos y con la cuota del sistema.</span></span></label>';
@@ -1263,7 +1329,7 @@
     pintarChips(document.getElementById('nm-metodos'), 'nm-met', METODOS, 'Efectivo');
 
     // Programas con al menos un grupo por empezar en la sede (nadie empieza la carrera en un grupo en curso)
-    var progConGrupos = programas.filter(function (p) { return grupos.some(function (g) { return g.programa_id === p.id && paraEmpezar(g); }); });
+    var progConGrupos = programas.filter(function (p) { return p.malla && grupos.some(function (g) { return g.programa_id === p.id && paraEmpezar(g); }); });
     cbProg.setOptions(progConGrupos.map(function (p) { return { value: String(p.id), label: corto(p.nombre) }; }));
 
     function opcionesEstudiante() {
@@ -1290,6 +1356,9 @@
         if (estId) {
             var e = pendDe(estId);
             if (e) cbEst.setValue(String(e.id), nombreCompleto(e) + ' · ' + fmtDoc(e.documento));
+            // Si se inscribió en línea, ya viene la carrera que pidió (los grupos se ven al seguir)
+            var pidio = e && e.inscripcion && progConGrupos.filter(function (p) { return p.id === e.inscripcion.programa_id; })[0];
+            if (pidio) cbProg.setValue(String(pidio.id), corto(pidio.nombre));
         }
         pintarPaso();
         modal.classList.add('is-open');
@@ -1456,6 +1525,7 @@
     /* Escape: primero cierra listas abiertas, luego el asistente o la ficha */
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
+        if (desc.classList.contains('is-open')) { cerrarDescartar(); return; }
         if (modal.classList.contains('is-open')) { cerrarModal(); return; }
         if (drawer.classList.contains('is-open')) {
             if (accionActual) mostrarFicha(); else cerrarFicha();
@@ -1481,4 +1551,26 @@
         tabActual = reabrir.tab || 'general';
         if (actual) mostrarFicha();
     }
+    // Subir el diploma: se envía al elegir el archivo
+    document.addEventListener('change', function (ev) {
+        var input = ev.target;
+        if (input.id !== 'mat-diploma-arch' || !input.files || !input.files[0] || !actual) return;
+        var m = actual, f = input.files[0], est = document.getElementById('mat-diploma-estado');
+        if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) { est.textContent = 'El diploma debe ser PDF, JPG o PNG.'; input.value = ''; return; }
+        if (f.size > 5 * 1024 * 1024) { est.textContent = 'El archivo pesa más de 5 MB.'; input.value = ''; return; }
+        est.textContent = 'Subiendo…';
+        var datos = new FormData();
+        datos.append('archivo', f);
+        fetch(m.certificado_subir, { method: 'POST', body: datos, headers: { 'Accept': 'application/json',
+            'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') || {}).content } })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 419) { location.reload(); return null; }
+                return r.json().catch(function () { return {}; }).then(function (j) {
+                    if (!r.ok) { var e = j.errors ? Object.keys(j.errors).map(function (k) { return j.errors[k][0]; })[0] : null; throw new Error(e || j.message || 'No se pudo subir el diploma.'); }
+                    return j;
+                });
+            })
+            .then(function (j) { if (!j) return; m.certificado = j.certificado; toast(j.mensaje); mostrarFicha(); })
+            .catch(function (e) { input.value = ''; est.textContent = e.message; });
+    });
 }());

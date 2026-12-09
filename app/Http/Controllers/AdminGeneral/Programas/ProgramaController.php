@@ -9,6 +9,7 @@ use App\Models\Academico\Programa;
 use App\Models\Finanzas\Matricula;
 use App\Models\Institucional\Sede;
 use App\Models\Sistema\Auditoria;
+use App\Services\Academico\CalificacionService;
 use App\Services\General\EstructuraService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -77,8 +78,17 @@ class ProgramaController extends Controller
         if ($programa->duracion_meses !== (int) $datos['duracion_meses']) {
             $cambios[] = "duración de {$programa->duracion_meses} a {$datos['duracion_meses']} meses (se recalculó el fin de sus grupos)";
         }
+        $nombres = ['activo' => 'Activa', 'en_aprobacion' => 'En aprobación', 'inactivo' => 'Inactiva'];
+        if (isset($datos['estado']) && $programa->estado !== $datos['estado']) {
+            $cambios[] = "estado de {$nombres[$programa->estado]} a {$nombres[$datos['estado']]}";
+        }
 
         DB::transaction(function () use ($programa, $datos, $request) {
+            // Otra duración cambia el fin de sus grupos y con él el reparto de los módulos: lo ya pasado se guarda antes (DC1)
+            if ($programa->duracion_meses !== (int) $datos['duracion_meses']) {
+                $programa->cursos()->where('estado', '!=', 'finalizado')->get()
+                    ->each(fn (Curso $c) => app(CalificacionService::class)->congelarModulos($c));
+            }
             $programa->update($datos);
             $this->guardarMalla($programa, $request->validated('modulos'));
             // La fecha de fin de cada grupo es su inicio + la duración del programa; los finalizados conservan la suya
@@ -99,13 +109,21 @@ class ProgramaController extends Controller
             $sedes = $partes ? ' '.ucfirst(implode('; ', $partes)).'.' : '';
         }
 
-        return response()->json(['mensaje' => "Se guardaron los cambios de la carrera{$detalle}.{$sedes}"]);
+        // Guardar no la activa: si quedó en aprobación, se dice cómo sacarla de ahí
+        $aviso = $programa->estado === 'en_aprobacion' ? ' Sigue En aprobación: no sale en la inscripción en línea ni recibe matrículas hasta que la actives con «Activar carrera».' : '';
+
+        return response()->json(['mensaje' => "Se guardaron los cambios de la carrera{$detalle}.{$sedes}{$aviso}"]);
     }
 
-    /** Activo ⇄ inactivo. No se desactiva con grupos vigentes en alguna sede. */
+    /**
+     * En aprobación o inactiva → activa (solo con todos sus datos); activa → inactiva (no con grupos vigentes en alguna sede).
+     */
     public function estado(Programa $programa): JsonResponse
     {
-        $activar = $programa->estado === 'inactivo';
+        $activar = $programa->estado !== 'activo';
+        if ($activar && $falta = $programa->faltaParaActivar()) {
+            return $this->error("Todavía no se puede activar: le falta {$falta}. Complétala con «Editar».");
+        }
         if (! $activar && $error = $programa->impedimentoParaRetirar()) {
             return $this->error("No se puede desactivar: en las sedes {$error}");
         }

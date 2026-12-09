@@ -69,6 +69,12 @@
         D.evaluaciones = D.evaluaciones || [];
         D.actividades = D.actividades || [];
         D.materiales = D.materiales || [];
+        // Reloj de la sede: la hora del servidor en Colombia, no la del computador (puede estar mal o en otra zona, ES26).
+        // D.ahora() se lee con getUTC*: ya trae la zona sumada
+        var dif = typeof D.reloj === 'number' ? D.reloj - Date.now() : 0, zona = (D.zona || 0) * 60000;
+        D.ahora = function () { return new Date(Date.now() + dif + zona); };
+        D.minutosAhora = function () { var d = D.ahora(); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+        D.hoyAhora = function () { return D.ahora().toISOString().slice(0, 10); };
         // Evaluación con tiempo: cuándo se acaba según el reloj del servidor (restante en segundos), no el del computador
         D.evaluaciones.forEach(function (ev) { if (ev.intento && ev.intento.restante != null) ev.intento.finEn = Date.now() + ev.intento.restante * 1000; });
         D.comunicados = D.comunicados || [];
@@ -83,11 +89,23 @@
         }
     }
     poner(S.datos);
+    // Si la página sigue abierta al pasar la medianoche, cambia D.hoy y avisa a la pantalla (el Inicio recarga, ES26)
+    setInterval(function () {
+        var hoy = D.hoyAhora();
+        if (hoy > D.hoy) {
+            D.hoy = hoy;
+            document.dispatchEvent(new CustomEvent('est:nuevo-dia'));
+        }
+    }, 60000);
 
     /* ── Guardar ─────────────────────────────── */
     function ruta(nombre, id) { return String(RUTAS[nombre] || '').replace('__ID__', encodeURIComponent(id)); }
 
     // cuerpo: objeto (va como JSON) o FormData (archivos). Resuelve {ok, mensaje, ...}; nunca rechaza.
+    // Si dos envíos se cruzan, se queda la respuesta que el servidor armó más tarde (datos.reloj), no la del envío más nuevo:
+    // una entrega pesada que se mandó primero llega al servidor después de un envío rápido y trae los datos más completos
+    // (ES24 y su revisión)
+    var aplicado = (S.datos && S.datos.reloj) || 0;
     function enviar(url, cuerpo) {
         var esForm = typeof FormData !== 'undefined' && cuerpo instanceof FormData;
         var headers = { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' };
@@ -95,10 +113,17 @@
         return fetch(url, { method: 'POST', headers: headers, body: esForm ? cuerpo : JSON.stringify(cuerpo || {}), credentials: 'same-origin' })
             .then(function (r) {
                 // Sesión vencida o cuenta desactivada: el login dice el motivo
-                if (r.status === 401 || r.status === 419) { window.location.reload(); return { ok: false, mensaje: 'Tu sesión terminó. Vuelve a ingresar.' }; }
+                if (r.status === 401 || r.status === 419) {
+                    window.EST_RECARGANDO = true;
+                    window.location.reload();
+                    return { ok: false, mensaje: 'Tu sesión terminó. Vuelve a ingresar.', status: r.status };
+                }
                 return r.json().catch(function () { return {}; }).then(function (j) {
                     if (r.ok && j.ok) {
-                        if (j.datos) poner(j.datos);
+                        if (j.datos && (j.datos.reloj || 0) >= aplicado) {
+                            aplicado = j.datos.reloj || aplicado;
+                            poner(j.datos);
+                        }
                         return j;
                     }
                     var errores = j.errors || {};
@@ -106,12 +131,16 @@
                     var mensaje = k ? errores[k][0]
                         : (r.status === 403 ? (j.message && j.message !== 'This action is unauthorized.' ? j.message : 'No tienes permiso para hacer esto.')
                         : r.status === 404 ? 'Ya no existe. Recarga la página.'
+                        : r.status === 409 ? (j.message || 'Alguien acaba de guardar lo mismo. Recarga la página.')
                         : r.status === 413 ? 'El archivo pesa demasiado.'
+                        : r.status === 429 ? 'Vas muy rápido: espera un momento y vuelve a intentarlo.'
+                        : r.status >= 500 ? 'Algo falló en el servidor. Intenta de nuevo en un momento.'
                         : 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.');
-                    return { ok: false, mensaje: mensaje };
+                    // status: 422 = el servidor lo rechazó; 0 = no hubo respuesta (sin conexión)
+                    return { ok: false, mensaje: mensaje, status: r.status };
                 });
             })
-            .catch(function () { return { ok: false, mensaje: 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.' }; });
+            .catch(function () { return { ok: false, mensaje: 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.', status: 0 }; });
     }
     function form(campos) {
         var f = new FormData();

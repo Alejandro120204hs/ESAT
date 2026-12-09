@@ -158,21 +158,6 @@
         root.isOpen = function () { return !panel.hidden; };
     }
 
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
     function fmtTel(t) { var d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6) : esc(t); }
     function edad(f) {
         if (!f) return null;
@@ -243,10 +228,10 @@
         var tr = e.target.closest('tr[data-id]'); if (tr) abrirDrawer(+tr.dataset.id);
     });
     $('dcn-body').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); abrirDrawer(+e.target.dataset.id); } });
-    $('dcn-exportar').addEventListener('click', function () {
-        descargarCsv('docentes-esat', [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Sedes', 'Escuela', 'Título profesional', 'Especialidad', 'Vinculación', 'Estado', 'Grupos vigentes', 'Celular', 'Correo', 'Departamento', 'Ciudad', 'Dirección']]
-            .concat(filtrados.map(function (d) { var es = escuela(d.escuela_id); return [d.nombres, d.apellidos, d.tipo_documento, d.numero_documento, d.sedes.map(function (id) { return sede(id).nombre; }).join(', '), es ? es.nombre : '', d.profesion, d.especialidad, VINC[d.vinculacion], ESTADO[d.estado][0], gruposDe(d, true).length, d.telefono, d.email, d.departamento, d.ciudad, d.direccion]; })));
-    });
+    GEN_EXPORTAR.conectar($('dcn-exportar'), function () {
+        return { base: 'docentes-esat-' + GEN_EXPORTAR.hoy(), titulo: 'Docentes', filas: [['Nombres', 'Apellidos', 'Tipo doc.', 'Documento', 'Sedes', 'Escuela', 'Título profesional', 'Especialidad', 'Vinculación', 'Estado', 'Grupos vigentes', 'Celular', 'Correo', 'Departamento', 'Ciudad', 'Dirección']]
+            .concat(filtrados.map(function (d) { var es = escuela(d.escuela_id); return [d.nombres, d.apellidos, d.tipo_documento, d.numero_documento, d.sedes.map(function (id) { return sede(id).nombre; }).join(', '), es ? es.nombre : '', d.profesion, d.especialidad, VINC[d.vinculacion], ESTADO[d.estado][0], gruposDe(d, true).length, d.telefono, d.email, d.departamento, d.ciudad, d.direccion]; })) };
+    }, toast);
 
     /* ── Drawer ─────────────────────────────────── */
     var drawer = $('dcn-drawer'), actual = null, volverDrawer = null;
@@ -263,7 +248,7 @@
         var es = escuela(d.escuela_id);
         $('dcn-dw-nombre').textContent = nombre(d);
         $('dcn-dw-sub').innerHTML = esc(d.tipo_documento + ' ' + d.numero_documento + ' · ' + d.sedes.map(function (x) { return 'Sede ' + sede(x).nombre; }).join(', ')) + ' ' + tag(ESTADO[d.estado]);
-        $('dcn-dw-datos').innerHTML = info([['Correo (usuario)', d.email], ['Celular', fmtTel(d.telefono), false, true], ['Fecha de nacimiento', d.fecha_nacimiento ? fechaLarga(d.fecha_nacimiento) + ' (' + edad(d.fecha_nacimiento) + ' años)' : '—'],
+        $('dcn-dw-datos').innerHTML = info([['Expedición del documento', d.lugar_expedicion ? [d.lugar_expedicion, d.departamento_expedicion].filter(Boolean).join(', ') + ' · ' + fechaLarga(d.fecha_expedicion) : 'Sin registrar: complétala con «Editar»', true], ['Correo (usuario)', d.email], ['Celular', fmtTel(d.telefono), false, true], ['Fecha de nacimiento', d.fecha_nacimiento ? fechaLarga(d.fecha_nacimiento) + ' (' + edad(d.fecha_nacimiento) + ' años)' : '—'],
             ['Género', G[d.genero] || '—'], ['Residencia', d.ciudad + ', ' + d.departamento], ['Dirección', d.direccion || '—']]);
         $('dcn-dw-perfil').innerHTML = info([['Título profesional', d.profesion || '—', true], ['Especialidad', d.especialidad || '—', true], ['Escuela', es ? es.nombre : '—'], ['Vinculación', VINC[d.vinculacion]]]);
         var gs = gruposDe(d);
@@ -317,15 +302,28 @@
     var cbDepto = $('dcn-cb-depto'), cbCiudad = $('dcn-cb-ciudad');
     initCombobox(cbDepto); initCombobox(cbCiudad);
     var colombia = [], listo = fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); })
-        .then(function (d) { colombia = d; cbDepto.setOptions(d.map(function (x) { return x.departamento; })); })
+        .then(function (d) { colombia = d; cbDepto.setOptions(d.map(function (x) { return x.departamento; })); llenarSel(f('depto-exp'), d.map(function (x) { return x.departamento; }), 'Selecciona'); })
         .catch(function () { toast('No se pudo cargar la lista de departamentos. Recarga la página.'); });
     function ciudadesDe(dep) { var x = colombia.find(function (c) { return c.departamento === dep; }); return x ? x.ciudades : []; }
+
+    /* Lugar de expedición del documento (03-12-2026): departamento y municipio de Colombia; con pasaporte, el país que lo expidió */
+    function llenarSel(sel, lista, vacio) { sel.innerHTML = '<option value="">' + esc(vacio) + '</option>' + lista.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join(''); }
+    var paisesExp = [], paisesListo = fetch('/assets/data/paises.json').then(function (r) { return r.json(); }).then(function (p) { paisesExp = ['Colombia'].concat(p); });
+    function pintarExp(depto, lugar) {
+        var pa = f('tipo').value === 'PA';
+        f('depto-exp').closest('.dcn-field').hidden = pa;
+        $('dcn-lbl-ciudad-exp').textContent = pa ? 'País de expedición' : 'Municipio de expedición';
+        if (pa) llenarSel(f('ciudad-exp'), paisesExp, 'Selecciona');
+        else { f('depto-exp').value = depto || ''; llenarSel(f('ciudad-exp'), ciudadesDe(depto), depto ? 'Selecciona' : 'Elige el departamento primero'); }
+        f('ciudad-exp').value = lugar || '';
+    }
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
     cbDepto.querySelector('[data-combobox-value]').addEventListener('change', function () { cbCiudad.reset('Selecciona una ciudad'); cbCiudad.setOptions(ciudadesDe(cbDepto.value())); err('depto', ''); });
     cbCiudad.querySelector('[data-combobox-value]').addEventListener('change', function () { err('ciudad', ''); });
     $('dcn-f-sede').innerHTML = '<option value="">Selecciona</option>' + D.sedes.map(function (s) { return '<option value="' + s.id + '">' + esc(s.nombre) + '</option>'; }).join('');
     $('dcn-f-escuela').innerHTML = '<option value="">Selecciona</option>' + D.escuelas.map(function (e) { return '<option value="' + e.id + '">' + esc(e.nombre) + '</option>'; }).join('');
 
-    var paso = 1, editando = null, CAMPOS = { 1: ['nombres', 'apellidos', 'documento', 'nacimiento', 'genero'], 2: ['telefono', 'correo', 'depto', 'ciudad', 'direccion'], 3: ['sede', 'escuela', 'profesion', 'especialidad'] };
+    var paso = 1, editando = null, CAMPOS = { 1: ['nombres', 'apellidos', 'documento', 'expedicion', 'depto-exp', 'ciudad-exp', 'nacimiento', 'genero'], 2: ['telefono', 'correo', 'depto', 'ciudad', 'direccion'], 3: ['sede', 'escuela', 'profesion', 'especialidad'] };
     function f(id) { return $('dcn-f-' + id); }
     function err(c, m) {
         var e = document.querySelector('#dcn-form [data-error="' + c + '"]'); if (!e) return;
@@ -341,6 +339,12 @@
             var e = edad(v('nacimiento'));
             err('nacimiento', !v('nacimiento') ? 'Escribe la fecha de nacimiento.' : e < 18 ? 'Debe ser mayor de edad.' : e > 85 ? 'Revisa la fecha.' : '');
             err('genero', v('genero') ? '' : 'Elige el género.');
+            var exp = v('expedicion'), pa = f('tipo').value === 'PA';
+            err('expedicion', !exp ? 'Escribe la fecha de expedición del documento.' : exp > new Date().toISOString().slice(0, 10) ? 'No puede ser futura.'
+                : v('nacimiento') && exp < v('nacimiento') ? 'No puede ser anterior al nacimiento.'
+                : v('nacimiento') && f('tipo').value === 'CC' && anosEntre(v('nacimiento'), exp) < 18 ? 'La cédula se expide desde los 18 años.' : '');
+            err('depto-exp', pa || v('depto-exp') ? '' : 'Elige el departamento donde se expidió.');
+            err('ciudad-exp', v('ciudad-exp') ? '' : pa ? 'Elige el país que expidió el pasaporte.' : 'Elige el municipio donde se expidió.');
         }
         if (p === 2) {
             var tel = v('telefono').replace(/\D/g, ''), correo = v('correo').toLowerCase();
@@ -378,9 +382,11 @@
     document.querySelectorAll('#dcn-form input, #dcn-form select').forEach(function (i) { var k = (i.id || '').replace('dcn-f-', ''); if (k) i.addEventListener('input', function () { err(k, ''); }); });
     function abrirForm(id) {
         editando = id ? D.docentes.find(function (x) { return x.id === id; }) : null;
-        var d = editando || { nombres: '', apellidos: '', tipo_documento: 'CC', numero_documento: '', fecha_nacimiento: '', genero: '', telefono: '', email: '', departamento: '', ciudad: '', direccion: '',
+        var d = editando || { nombres: '', apellidos: '', tipo_documento: 'CC', numero_documento: '', fecha_expedicion: '', departamento_expedicion: '', lugar_expedicion: '', fecha_nacimiento: '', genero: '', telefono: '', email: '', departamento: '', ciudad: '', direccion: '',
             sedes: [], escuela_id: '', profesion: '', especialidad: '', vinculacion: 'hora_catedra', estado: 'activo' };
         f('nombres').value = d.nombres; f('apellidos').value = d.apellidos; f('tipo').value = d.tipo_documento; f('documento').value = d.numero_documento;
+        f('expedicion').value = d.fecha_expedicion || ''; f('expedicion').max = new Date().toISOString().slice(0, 10);
+        Promise.all([listo, paisesListo]).then(function () { pintarExp(d.departamento_expedicion, d.lugar_expedicion); });
         f('nacimiento').value = d.fecha_nacimiento; f('nacimiento').max = new Date().toISOString().slice(0, 10); f('nacimiento').dispatchEvent(new Event('input'));
         f('genero').value = d.genero; f('telefono').value = d.telefono; f('correo').value = d.email; f('direccion').value = d.direccion;
         f('sede').value = d.sedes[0] || ''; f('escuela').value = d.escuela_id || ''; f('profesion').value = d.profesion; f('especialidad').value = d.especialidad;
@@ -395,6 +401,8 @@
         abrirModal('dcn-modal', f('nombres'));
         irPaso(1);
     }
+    f('tipo').addEventListener('change', function () { pintarExp('', ''); });
+    f('depto-exp').addEventListener('change', function () { llenarSel(f('ciudad-exp'), ciudadesDe(this.value), this.value ? 'Selecciona' : 'Elige el departamento primero'); err('depto-exp', ''); });
     $('dcn-nuevo').addEventListener('click', function () { abrirForm(null); });
     $('dcn-dw-editar').addEventListener('click', function () { abrirForm(actual.id); });
     $('dcn-atras').addEventListener('click', function () { if (paso > 1) irPaso(paso - 1); });
@@ -403,6 +411,7 @@
         if (!validar(paso)) return;
         if (paso < 3) { irPaso(paso + 1); return; }
         var cuerpo = { nombres: f('nombres').value.trim(), apellidos: f('apellidos').value.trim(), tipo_documento: f('tipo').value, numero_documento: f('documento').value,
+            fecha_expedicion: f('expedicion').value, departamento_expedicion: f('tipo').value === 'PA' ? '' : f('depto-exp').value, lugar_expedicion: f('ciudad-exp').value,
             fecha_nacimiento: f('nacimiento').value, genero: f('genero').value, telefono: f('telefono').value, email: f('correo').value.trim(),
             departamento_residencia: cbDepto.value(), ciudad_residencia: cbCiudad.value(), direccion: f('direccion').value.trim(), sede_id: +f('sede').value,
             escuela_id: +f('escuela').value, profesion: f('profesion').value.trim(), titulo_academico: f('especialidad').value.trim(), vinculacion: f('vinculacion').value,
@@ -414,6 +423,7 @@
             .catch(function (fallo) {
                 btn.disabled = false;
                 var CAMPO = { nombres: 'nombres', apellidos: 'apellidos', tipo_documento: 'documento', numero_documento: 'documento', fecha_nacimiento: 'nacimiento', genero: 'genero',
+                    fecha_expedicion: 'expedicion', departamento_expedicion: 'depto-exp', lugar_expedicion: 'ciudad-exp',
                     telefono: 'telefono', email: 'correo', departamento_residencia: 'depto', ciudad_residencia: 'ciudad', direccion: 'direccion', sede_id: 'sede',
                     escuela_id: 'escuela', profesion: 'profesion', titulo_academico: 'especialidad', vinculacion: 'escuela', estado: 'sede' };
                 var k = Object.keys(fallo.errores || {}).find(function (c) { return CAMPO[c]; });

@@ -176,13 +176,7 @@
         if (currentPage < pages) goToPage(currentPage + 1);
     });
 
-    /* ── Exportar la lista filtrada a un archivo que abre Excel (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function exportar() {
         var VINC = { tiempo_completo: 'Tiempo completo', medio_tiempo: 'Medio tiempo', hora_catedra: 'Hora cátedra' };
         var EST  = { activo: 'Activo', en_proceso: 'En proceso', inactivo: 'Inactivo' };
@@ -193,19 +187,9 @@
                 return [d.nombres, d.apellidos, d.tipo_doc, d.documento, d.escuela, d.titulo, d.especialidad, VINC[d.vinculacion] || d.vinculacion,
                     EST[d.estado] || d.estado, (d.programas || []).join(', '), d.telefono_raw, d.email, d.depto, d.ciudad, d.direccion_raw, d.fecha_nac_iso];
             }));
-        var csv = '\ufeff' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var hoy = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = 'docentes-' + hoy.getFullYear() + '-' + dd(hoy.getMonth() + 1) + '-' + dd(hoy.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filteredRows.length;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
+        return { base: 'docentes-' + ADM_EXPORTAR.hoy(), titulo: 'Docentes', filas: filas };
     }
-    var btnExportar = document.getElementById('doc-exportar');
-    if (btnExportar) btnExportar.addEventListener('click', exportar);
+    ADM_EXPORTAR.conectar(document.getElementById('doc-exportar'), exportar, toast);
 
     if (search)  search.addEventListener('input',  applyFilters);
     if (selEsc)  selEsc.addEventListener('change', applyFilters);
@@ -222,6 +206,7 @@
         currentDoc = data.find(function (d) { return d.id === id; });
         if (!currentDoc) return;
         fillDrawer(currentDoc);
+        pintarDocumentos(currentDoc);
         setDrawerTab('general');
         drawer.classList.add('is-open');
         drawer.setAttribute('aria-hidden', 'false');
@@ -263,6 +248,7 @@
         set('dw-fecha-nac', d.fecha_nac);
         set('dw-tipo-doc',  TIPOS_DOC[d.tipo_doc] || d.tipo_doc);
         set('dw-num-doc',   d.cedula);
+        set('dw-expedicion', d.lugar_exp ? d.lugar_exp + (d.depto_exp ? ' (' + d.depto_exp + ')' : '') + ' · ' + fechaExp(d.fecha_exp) : 'Sin registrar: complétala con «Editar docente»');
         set('dw-direccion', d.direccion);
 
         // Tab Académico
@@ -310,6 +296,89 @@
         var el = document.getElementById(id);
         if (el) el.innerHTML = markup;
     }
+
+    /* ── Documentos de la contratación (01-12-2026) ──
+       Pendiente, recibido (con la fecha del documento), vencido (antecedentes, al año) o "no aplica". Solo avisa. */
+    var DOC_ESTADO = {
+        recibido:    ['doc-dst-ok', 'Recibido'],
+        pendiente:   ['doc-dst-warn', 'Pendiente'],
+        vencido:     ['doc-dst-bad', 'Vencido'],
+        no_aplica:   ['doc-dst-neutro', 'No aplica'],
+        en_revision: ['doc-dst-warn', 'Por revisar'],
+        rechazado:   ['doc-dst-bad', 'Rechazado']
+    };
+    var MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    function fCorta(iso) { var p = iso.split('-'); return +p[2] + ' ' + MES_C[+p[1] - 1] + ' ' + p[0]; }
+    function hoyIso() { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+    function pintarDocumentos(d) {
+        var docs = d.documentos, grupo = null, out = '';
+        docs.lista.forEach(function (x, i) {
+            if (x.grupo !== grupo) { out += (grupo ? '</ul>' : '') + '<p class="doc-docs-grupo">' + esc(x.grupo) + '</p><ul class="doc-docs-lista">'; grupo = x.grupo; }
+            var st = DOC_ESTADO[x.estado] || DOC_ESTADO.pendiente;
+            var sub = x.fecha ? 'Del ' + fCorta(x.fecha) + (x.vence ? ' · ' + (x.estado === 'vencido' ? 'venció el ' : 'vence el ') + fCorta(x.vence) : '') : '';
+            // Subido escaneado por el docente desde su panel (02-12-2026): se aprueba o se rechaza con motivo
+            if (x.estado === 'en_revision') sub = 'Lo subió el ' + fCorta(x.archivo.subido.slice(0, 10)) + (x.archivo.fecha ? ' · documento del ' + fCorta(x.archivo.fecha) : '');
+            if (x.estado === 'rechazado') sub = 'Rechazado: ' + x.motivo;
+            var acc = '';
+            if (x.archivo && x.id) {
+                acc += '<a class="doc-link" href="/admin/docentes/' + d.id + '/documentos/' + x.id + '/archivo" target="_blank" rel="noopener">Ver archivo</a>';
+            }
+            if (x.estado === 'en_revision') {
+                acc += '<button type="button" class="doc-btn doc-btn-primary doc-btn-sm" data-doc-revisar="1" data-doc-i="' + i + '">Aprobar</button>' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-rechazar="' + i + '">Rechazar</button>' +
+                    '<span class="doc-docs-rechazo" id="dw-doc-r-' + i + '" hidden><input type="text" class="doc-docs-motivo" id="dw-doc-m-' + i + '" maxlength="255" placeholder="¿Por qué lo rechazas?" aria-label="' + esc('Motivo del rechazo de ' + x.nombre) + '">' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-revisar="0" data-doc-i="' + i + '">Rechazar documento</button></span>';
+            } else if (x.estado === 'pendiente' || x.estado === 'vencido' || x.estado === 'rechazado') {
+                acc = '<input type="date" class="doc-docs-fecha" id="dw-doc-f-' + i + '" value="' + hoyIso() + '" max="' + hoyIso() + '" aria-label="' + esc('Fecha de ' + x.nombre) + '">' +
+                    '<button type="button" class="doc-btn doc-btn-secondary doc-btn-sm" data-doc-marcar="recibido" data-doc-i="' + i + '">Recibido en papel</button>';
+            } else if (x.estado === 'recibido') {
+                acc = '<button type="button" class="doc-link" data-doc-marcar="pendiente" data-doc-i="' + i + '">Marcar pendiente</button>';
+            }
+            if (x.puedeNoAplicar) {
+                acc += x.estado === 'no_aplica'
+                    ? '<button type="button" class="doc-link" data-doc-marcar="pendiente" data-doc-i="' + i + '">Sí aplica</button>'
+                    : '<button type="button" class="doc-link" data-doc-marcar="no_aplica" data-doc-i="' + i + '">No aplica</button>';
+            }
+            out += '<li class="doc-docs-item"><div class="doc-docs-txt"><span class="doc-docs-nombre">' + esc(x.nombre) + '</span>' +
+                (sub ? '<span class="doc-docs-sub">' + esc(sub) + '</span>' : '') + '</div>' +
+                '<span class="doc-dst ' + st[0] + '">' + st[1] + '</span><div class="doc-docs-acc">' + acc + '</div></li>';
+        });
+        document.getElementById('dw-docs').innerHTML = out + '</ul>';
+        var num = document.getElementById('dw-docs-num');
+        num.textContent = docs.faltan + (docs.porRevisar || 0);
+        num.hidden = !(docs.faltan + (docs.porRevisar || 0));
+        // La fila de la tabla
+        var tag = document.querySelector('.doc-row[data-id="' + d.id + '"] [data-docs-tag]');
+        if (tag) { tag.textContent = docs.faltan + (docs.faltan === 1 ? ' documento pendiente' : ' documentos pendientes'); tag.hidden = !docs.faltan; }
+    }
+    document.getElementById('dw-docs').addEventListener('click', function (e) {
+        // Rechazar: primero se pide el motivo (le llega al docente para que suba otro)
+        var rch = e.target.closest('[data-doc-rechazar]');
+        if (rch) { var caja = document.getElementById('dw-doc-r-' + rch.dataset.docRechazar); caja.hidden = false; caja.querySelector('input').focus(); return; }
+        var rev = e.target.closest('[data-doc-revisar]');
+        if (rev && currentDoc) {
+            var ri = +rev.dataset.docI, rx = currentDoc.documentos.lista[ri], aprobar = rev.dataset.docRevisar === '1';
+            var cuerpoR = { aprobar: aprobar };
+            if (!aprobar) {
+                cuerpoR.motivo = document.getElementById('dw-doc-m-' + ri).value.trim();
+                if (cuerpoR.motivo.length < 5) { toast('Escribe por qué lo rechazas (al menos 5 letras).'); return; }
+            }
+            rev.disabled = true;
+            enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/documentos/' + rx.id + '/revision', cuerpoR)
+                .then(function (r) { currentDoc.documentos = r.documentos; pintarDocumentos(currentDoc); toast(r.mensaje); })
+                .catch(function (err) { rev.disabled = false; toast(err.message); });
+            return;
+        }
+        var b = e.target.closest('[data-doc-marcar]');
+        if (!b || !currentDoc) return;
+        var i = +b.dataset.docI, x = currentDoc.documentos.lista[i], estado = b.dataset.docMarcar;
+        var cuerpo = { documento: x.nombre, estado: estado };
+        if (estado === 'recibido') cuerpo.fecha = document.getElementById('dw-doc-f-' + i).value;
+        b.disabled = true;
+        enviar('PATCH', '/admin/docentes/' + currentDoc.id + '/documentos', cuerpo)
+            .then(function (r) { currentDoc.documentos = r.documentos; pintarDocumentos(currentDoc); })
+            .catch(function (err) { b.disabled = false; toast(err.message); });
+    });
 
     // Tabs del drawer
     function setDrawerTab(tab) {
@@ -400,6 +469,11 @@
 
         var tipo = d ? d.tipo_doc : 'CC';
         cbTipoDoc.setValue(tipo, TIPOS_DOC[tipo], { silent: true });
+        campo('doc-inp-expedicion').value = d ? (d.fecha_exp || '') : '';
+        expListo.then(function () {
+            opcionesExp(tipo);
+            if (d && d.lugar_exp) cbExp.setValue((d.depto_exp || '') + '|' + d.lugar_exp, d.depto_exp ? d.lugar_exp + ' · ' + d.depto_exp : d.lugar_exp, { silent: true });
+        });
         if (d) cbEscuela.setValue(String(d.escuela_id), d.escuela, { silent: true });
         else cbEscuela.reset(null, { keepOptions: true });
         var vinc = d ? d.vinculacion : 'tiempo_completo';
@@ -484,6 +558,12 @@
                 var lim = new Date(); lim.setFullYear(lim.getFullYear() - 18);
                 if (new Date(nac + 'T00:00:00') > lim) return marcarError('El docente debe ser mayor de edad.', 'doc-inp-fecha-nac');
             }
+            var exp = valor('doc-inp-expedicion');
+            if (!exp) return marcarError('Indica la fecha de expedición del documento.', 'doc-inp-expedicion');
+            if (exp > hoyExp()) return marcarError('La fecha de expedición no puede ser futura.', 'doc-inp-expedicion');
+            if (nac && exp < nac) return marcarError('La fecha de expedición no puede ser anterior a la de nacimiento.', 'doc-inp-expedicion');
+            if (nac && cbTipoDoc.value() === 'CC' && anosEntre(nac, exp) < 18) return marcarError('La cédula de ciudadanía se expide desde los 18 años: revisa la fecha de expedición.', 'doc-inp-expedicion');
+            if (!cbExp.value()) return marcarError(cbTipoDoc.value() === 'PA' ? 'Selecciona el país que expidió el pasaporte.' : 'Selecciona el municipio donde se expidió el documento.', 'doc-cb-exp');
             if (docCbDepto.value() && !docCbCiudad.value()) return marcarError('Selecciona la ciudad de residencia.', 'doc-cb-ciudad');
         }
         if (paso === 2) {
@@ -502,6 +582,7 @@
     var CAMPOS = {
         nombres: ['doc-inp-nombres', 1], apellidos: ['doc-inp-apellidos', 1], tipo_documento: ['doc-cb-tipo-doc', 1],
         numero_documento: ['doc-inp-cedula', 1], email: ['doc-inp-email', 1], telefono: ['doc-inp-telefono', 1],
+        fecha_expedicion: ['doc-inp-expedicion', 1], departamento_expedicion: ['doc-cb-exp', 1], lugar_expedicion: ['doc-cb-exp', 1],
         fecha_nacimiento: ['doc-inp-fecha-nac', 1], direccion: ['doc-inp-direccion', 1],
         departamento_residencia: ['doc-cb-depto', 1], ciudad_residencia: ['doc-cb-ciudad', 1],
         profesion: ['doc-inp-titulo', 2], titulo_academico: ['doc-inp-especialidad', 2], escuela_id: ['doc-cb-escuela', 2],
@@ -512,6 +593,8 @@
         var cuerpo = {
             nombres: valor('doc-inp-nombres'), apellidos: valor('doc-inp-apellidos'),
             tipo_documento: cbTipoDoc.value(), numero_documento: valor('doc-inp-cedula'),
+            fecha_expedicion: valor('doc-inp-expedicion'),
+            departamento_expedicion: cbExp.value().split('|')[0] || null, lugar_expedicion: cbExp.value().split('|')[1] || '',
             email: valor('doc-inp-email'), telefono: valor('doc-inp-telefono'),
             fecha_nacimiento: valor('doc-inp-fecha-nac') || null, direccion: valor('doc-inp-direccion') || null,
             departamento_residencia: docCbDepto.value() || null, ciudad_residencia: docCbCiudad.value() || null,
@@ -685,6 +768,34 @@
             { value: 'PPT', label: 'Permiso por protección temporal' }
         ]);
         cbTipoDoc.setValue('CC', 'Cédula de ciudadanía', { silent: true });
+    }
+
+    /* Lugar de expedición (03-12-2026): todos los municipios de Colombia en una lista con buscador ("Sasaima ·
+       Cundinamarca"); con pasaporte, el país. El valor es "departamento|lugar" (sin departamento con pasaporte). */
+    var cbExp = document.getElementById('doc-cb-exp');
+    initCombobox(cbExp);
+    var expOpc = { co: [], paises: [] };
+    var expListo = Promise.all([
+        fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); }).then(function (d) {
+            d.forEach(function (x) { x.ciudades.forEach(function (c) { expOpc.co.push({ value: x.departamento + '|' + c, label: c + ' · ' + x.departamento }); }); });
+        }),
+        fetch('/assets/data/paises.json').then(function (r) { return r.json(); }).then(function (p) {
+            expOpc.paises = ['Colombia'].concat(p).map(function (x) { return { value: '|' + x, label: x }; });
+        })
+    ]);
+    function opcionesExp(tipo) {
+        cbExp.reset(tipo === 'PA' ? 'Busca el país' : 'Busca el municipio');
+        cbExp.setOptions(tipo === 'PA' ? expOpc.paises : expOpc.co);
+        document.getElementById('doc-lbl-exp').textContent = tipo === 'PA' ? 'País de expedición *' : 'Lugar de expedición *';
+    }
+    // Al cambiar el tipo, el lugar se vuelve a elegir (municipio o país)
+    cbTipoDoc.querySelector('[data-combobox-value]').addEventListener('change', function () { expListo.then(function () { opcionesExp(cbTipoDoc.value()); }); });
+    function hoyExp() { var h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); }
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
+    function fechaExp(f) {
+        if (!f) return '';
+        var p = f.split('-'), m = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+        return +p[2] + ' ' + m[+p[1] - 1] + ' ' + p[0];
     }
 
     // Escuela asignada

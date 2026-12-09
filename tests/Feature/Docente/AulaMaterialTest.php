@@ -160,6 +160,22 @@ class AulaMaterialTest extends TestCase
         $this->post("/docente/aula/{$this->grupo->id}/materiales", ['titulo' => 'Tarde', 'enlace' => 'https://x.co'], ['Accept' => 'application/json'])->assertForbidden();
     }
 
+    public function test_una_actividad_con_entregas_no_cambia_de_modulo(): void
+    {
+        $this->actingAs($this->docente)->post("/docente/aula/{$this->grupo->id}/actividades", $this->actividad(), ['Accept' => 'application/json'])->assertOk();
+        $a = Actividad::firstOrFail();
+        // Sin entregas todavía sí se puede corregir el módulo
+        $this->post("/docente/aula/actividades/{$a->id}", $this->actividad(['_method' => 'PUT', 'modulo_id' => $this->programa->modulos[1]->id]), ['Accept' => 'application/json'])->assertOk();
+
+        $this->actingAs($this->laura->estudiante)->post("/estudiante/aula/actividades/{$a->id}/entrega",
+            ['archivo' => UploadedFile::fake()->create('informe.pdf', 100, 'application/pdf')], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($this->docente)->post("/docente/aula/actividades/{$a->id}", $this->actividad(['_method' => 'PUT', 'modulo_id' => $this->programa->modulos[2]->id]), ['Accept' => 'application/json'])
+            ->assertJsonValidationErrors(['modulo_id' => 'no cambia de módulo']);
+        $this->assertSame($this->programa->modulos[1]->id, $a->fresh()->programa_modulo_id);
+        // Lo demás sí se corrige
+        $this->post("/docente/aula/actividades/{$a->id}", $this->actividad(['_method' => 'PUT', 'modulo_id' => $this->programa->modulos[1]->id, 'titulo' => 'Informe del caso']), ['Accept' => 'application/json'])->assertOk();
+    }
+
     public function test_notas_muestra_lo_calificado_en_el_aula_de_cada_modulo(): void
     {
         $modulo = $this->programa->modulos[2];

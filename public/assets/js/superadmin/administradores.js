@@ -2,7 +2,7 @@
 // cuenta del Admin (una sola). Las secretarías las crea el Admin desde su panel.
 document.addEventListener('DOMContentLoaded', function () {
     var csrf   = (document.querySelector('meta[name="csrf-token"]') || {}).getAttribute('content');
-    var cuenta = document.querySelector('.app-adm-cuenta');
+    var cuenta = null;   // la tarjeta del Admin sobre la que se está trabajando (puede haber varias)
     var AVISO  = 'esat.superadmin.aviso';
 
     // ---- Aviso de lo que se guardó antes de recargar ----
@@ -177,6 +177,33 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     deptoNacInput.addEventListener('change', function () { poblarCiudadesNacimiento(deptoNacInput.value); });
 
+    /* Lugar de expedición del documento (03-12-2026): departamento y municipio de Colombia; con pasaporte, el país */
+    function llenarSel(sel, lista, vacio) {
+        sel.innerHTML = '';
+        sel.appendChild(new Option(vacio, ''));
+        lista.forEach(function (x) { sel.appendChild(new Option(x, x)); });
+    }
+    var paisesExp = [], colombiaExp = [];
+    var expListo = Promise.all([
+        fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); }).then(function (d) { colombiaExp = d; }),
+        fetch('/assets/data/paises.json').then(function (r) { return r.json(); }).then(function (p) { paisesExp = ['Colombia'].concat(p); })
+    ]);
+    function pintarExp(depto, lugar) {
+        var pa = document.getElementById('administrador-tipo_documento').value === 'PA';
+        var dep = document.getElementById('administrador-departamento_expedicion'), lug = document.getElementById('administrador-lugar_expedicion');
+        dep.closest('.app-field').hidden = pa;
+        document.getElementById('administrador-lbl-lugar').textContent = pa ? 'País de expedición' : 'Municipio de expedición';
+        if (dep.options.length <= 1) llenarSel(dep, colombiaExp.map(function (x) { return x.departamento; }), 'Selecciona');
+        if (pa) llenarSel(lug, paisesExp, 'Selecciona');
+        else {
+            dep.value = depto || '';
+            var d = colombiaExp.find(function (x) { return x.departamento === dep.value; });
+            llenarSel(lug, d ? d.ciudades : [], d ? 'Selecciona' : 'Elige el departamento primero');
+        }
+        lug.value = lugar || '';
+    }
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
+
     // ---- Asistente: crear / editar la cuenta del Admin ----
     var modal = document.querySelector('[data-modal="modal-administrador"]');
     var pasos = Array.prototype.slice.call(modal.querySelectorAll('[data-wizard-panel]'));
@@ -193,7 +220,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var editId = null;
 
     var CAMPOS = ['nombres', 'apellidos', 'genero', 'fecha_nacimiento', 'departamento_nacimiento', 'ciudad_nacimiento',
-                  'tipo_documento', 'numero_documento', 'telefono', 'correo'];
+                  'tipo_documento', 'numero_documento', 'fecha_expedicion', 'departamento_expedicion', 'lugar_expedicion', 'telefono', 'correo'];
     var GENERO_TEXTO = { femenino: 'Femenino', masculino: 'Masculino', otro: 'Otro' };
 
     function campo(clave) { return document.getElementById('administrador-' + clave); }
@@ -267,6 +294,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 marcar('numero_documento', pasaporte ? 'El pasaporte lleva solo letras y números (de 5 a 15).' : 'El número de documento lleva solo números (de 6 a 12).');
                 valido = false;
             }
+            var exp = campo('fecha_expedicion').value, nac = campo('fecha_nacimiento').value;
+            if (exp > new Date().toISOString().slice(0, 10)) { marcar('fecha_expedicion', 'La fecha de expedición no puede ser futura.'); valido = false; }
+            else if (nac && exp < nac) { marcar('fecha_expedicion', 'No puede ser anterior a la fecha de nacimiento.'); valido = false; }
+            else if (nac && !pasaporte && campo('tipo_documento').value === 'CC' && anosEntre(nac, exp) < 18) { marcar('fecha_expedicion', 'La cédula se expide desde los 18 años: revisa la fecha.'); valido = false; }
+            if (!pasaporte && !campo('departamento_expedicion').value) { marcar('departamento_expedicion', 'Elige el departamento donde se expidió.'); valido = false; }
+            if (!campo('lugar_expedicion').value) { marcar('lugar_expedicion', pasaporte ? 'Elige el país que expidió el pasaporte.' : 'Elige el municipio donde se expidió.'); valido = false; }
             if (!/^3\d{9}$/.test(campo('telefono').value.replace(/\D/g, ''))) {
                 marcar('telefono', 'Escribe un celular de 10 dígitos que empiece por 3.');
                 valido = false;
@@ -288,6 +321,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ['Fecha de nacimiento', campo('fecha_nacimiento').value + ' (' + calcularEdad(campo('fecha_nacimiento').value) + ' años)'],
             ['Lugar de nacimiento', campo('ciudad_nacimiento').value + ', ' + campo('departamento_nacimiento').value],
             ['Documento', (tipo.options[tipo.selectedIndex] || {}).text + ' ' + limpiarDoc()],
+            ['Expedido en', [campo('lugar_expedicion').value, tipo.value === 'PA' ? '' : campo('departamento_expedicion').value].filter(Boolean).join(', ') + ' · ' + campo('fecha_expedicion').value],
             ['Celular', campo('telefono').value.replace(/\D/g, '')],
             ['Correo (usuario)', campo('correo').value.trim().toLowerCase()]
         ];
@@ -312,6 +346,7 @@ document.addEventListener('DOMContentLoaded', function () {
         CAMPOS.forEach(function (c) { marcar(c, ''); });
         edadPreview.textContent = '';
         deptoNacBox.reset(undefined, { keepOptions: true });
+        expListo.then(function () { pintarExp('', ''); });
         ciudadNacBox.reset(CIUDAD_NAC_PLACEHOLDER);
         finishBtn.disabled = false;
         mostrarPaso(1);
@@ -324,9 +359,10 @@ document.addEventListener('DOMContentLoaded', function () {
         notaCrear.hidden = !!editar;
         limpiarAsistente();
         if (editar) {
-            ['nombres', 'apellidos', 'genero', 'fecha_nacimiento', 'tipo_documento', 'numero_documento', 'telefono', 'correo'].forEach(function (c) {
+            ['nombres', 'apellidos', 'genero', 'fecha_nacimiento', 'tipo_documento', 'numero_documento', 'fecha_expedicion', 'telefono', 'correo'].forEach(function (c) {
                 campo(c).value = cuenta.dataset[c] || '';
             });
+            expListo.then(function () { pintarExp(cuenta.dataset.departamento_expedicion, cuenta.dataset.lugar_expedicion); });
             mostrarEdad();
             if (colombiaData) {
                 deptoNacBox.setValue(cuenta.dataset.departamento_nacimiento, { silent: true });
@@ -339,11 +375,14 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(function () { campo('nombres').focus(); }, 30);
     }
 
-    var crearBtn = document.querySelector('[data-open-wizard]');
-    if (crearBtn) crearBtn.addEventListener('click', function () { abrirAsistente(false); });
-    var editarBtn = document.querySelector('[data-edit-wizard]');
-    if (editarBtn) editarBtn.addEventListener('click', function () { abrirAsistente(true); });
+    document.querySelectorAll('[data-open-wizard]').forEach(function (b) { b.addEventListener('click', function () { cuenta = null; abrirAsistente(false); }); });
+    document.querySelectorAll('[data-edit-wizard]').forEach(function (b) {
+        b.addEventListener('click', function () { cuenta = b.closest('.app-adm-cuenta'); abrirAsistente(true); });
+    });
 
+    // Cambiar el tipo o el departamento vuelve a llenar el lugar de expedición
+    campo('tipo_documento').addEventListener('change', function () { pintarExp('', ''); });
+    campo('departamento_expedicion').addEventListener('change', function () { pintarExp(this.value, ''); });
     nextBtn.addEventListener('click', function () { if (validarPasoActual() && pasoActual < totalPasos) mostrarPaso(pasoActual + 1); });
     backBtn.addEventListener('click', function () { if (pasoActual > 1) mostrarPaso(pasoActual - 1); });
     CAMPOS.forEach(function (c) {
@@ -354,7 +393,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Paso en el que está cada campo, para llevar ahí al que tenga error del servidor
     var PASO_DE = { nombres: 1, apellidos: 1, genero: 1, fecha_nacimiento: 1, departamento_nacimiento: 1, ciudad_nacimiento: 1,
-                    tipo_documento: 2, numero_documento: 2, telefono: 2, correo: 2 };
+                    tipo_documento: 2, numero_documento: 2, fecha_expedicion: 2, departamento_expedicion: 2, lugar_expedicion: 2, telefono: 2, correo: 2 };
 
     finishBtn.addEventListener('click', function () {
         var payload = {};
@@ -394,6 +433,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-confirmar]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             accion = btn.dataset.confirmar;
+            cuenta = btn.closest('.app-adm-cuenta');
             var nombre = cuenta.dataset.nombres + ' ' + cuenta.dataset.apellidos;
             var activo = cuenta.dataset.activo === '1';
             if (accion === 'clave') {

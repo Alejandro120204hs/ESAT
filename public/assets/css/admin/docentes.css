@@ -413,3 +413,34 @@
 .doc-toast.is-visible { opacity: 1; transform: none; }
 .doc-toast[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .doc-toast { transition: none; } }
+
+/* Documentos de la contratación (01-12-2026) */
+.doc-docs-tag { display: inline-block; margin-top: 4px; padding: 1px 8px; white-space: nowrap; border-radius: 999px; background: #FDF3E7; color: #8A4A06; font-size: 0.7rem; font-weight: 700; }
+.doc-docs-tag[hidden] { display: none; }
+.doc-dtab-num { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: var(--orange); color: var(--white); font-size: 0.68rem; font-weight: 700; }
+.doc-dtab-num[hidden] { display: none; }
+.doc-docs-ayuda { margin: 0 0 12px; font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
+.doc-docs-grupo { margin: 14px 0 6px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.doc-docs-lista { list-style: none; margin: 0; padding: 0; border: 1.5px solid var(--line); border-radius: var(--radius-md); }
+.doc-docs-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; padding: 10px 12px; }
+.doc-docs-item + .doc-docs-item { border-top: 1px solid var(--line); }
+.doc-docs-txt { display: flex; flex-direction: column; min-width: 0; }
+.doc-docs-nombre { font-size: 0.86rem; font-weight: 600; color: var(--navy-3); }
+.doc-docs-sub { font-size: 0.76rem; color: var(--muted); }
+.doc-docs-acc { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.doc-docs-acc:empty { display: none; }
+.doc-docs-fecha { font: inherit; font-size: 0.8rem; padding: 5px 8px; border: 1.5px solid var(--line); border-radius: 8px; color: var(--navy-3); }
+.doc-dst { padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.doc-dst-ok { background: #E6F4E4; color: #2D6A27; }
+.doc-dst-warn { background: #FDF3E7; color: #8A4A06; }
+.doc-dst-bad { background: #FEF2F2; color: #B91C1C; }
+.doc-dst-muted { background: #EEF2F7; color: var(--navy-2); }
+.doc-link { background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 0.8rem; font-weight: 700; color: var(--navy-2); text-decoration: underline; cursor: pointer; }
+.doc-link:disabled { opacity: 0.5; cursor: progress; }
+
+/* Documentos subidos por el docente (02-12-2026): ver, aprobar o rechazar con motivo */
+.doc-dst-neutro { background: #EEF2F7; color: var(--navy-2); }
+.doc-docs-rechazo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.doc-docs-rechazo[hidden] { display: none; }
+.doc-docs-motivo { flex: 1 1 220px; font: inherit; font-size: 0.8rem; padding: 6px 9px; border: 1.5px solid var(--line); border-radius: 8px; color: var(--navy-3); }
+.doc-docs-motivo:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(217,123,46,.15); }

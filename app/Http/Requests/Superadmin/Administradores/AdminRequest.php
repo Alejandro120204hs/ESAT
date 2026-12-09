@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Superadmin\Administradores;
 
 use App\Rules\CiudadDeColombia;
+use App\Http\Requests\Concerns\ValidaExpedicion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Validator;
  */
 class AdminRequest extends FormRequest
 {
+    use ValidaExpedicion;
+
     public const TIPOS_DOCUMENTO = ['CC' => 'Cédula de ciudadanía', 'CE' => 'Cédula de extranjería', 'PA' => 'Pasaporte', 'PPT' => 'Permiso por Protección Temporal'];
 
     protected function prepareForValidation(): void
@@ -30,13 +33,14 @@ class AdminRequest extends FormRequest
             'telefono'         => preg_replace('/\D/', '', (string) $this->input('telefono')),
             'correo'           => mb_strtolower(trim((string) $this->input('correo'))),
         ]);
+        $this->limpiarExpedicion();
     }
 
     public function rules(): array
     {
         $id = $this->route('administrador')?->id;
 
-        return [
+        return $this->reglasExpedicion() + [
             'nombres'                 => ['required', 'string', 'min:2', 'max:100'],
             'apellidos'               => ['required', 'string', 'min:2', 'max:100'],
             'genero'                  => ['required', Rule::in(['femenino', 'masculino', 'otro'])],
@@ -54,6 +58,7 @@ class AdminRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $v) {
+            $this->validarExpedicion($v);
             if ($v->errors()->has('fecha_nacimiento')) {
                 return;
             }
@@ -75,7 +80,7 @@ class AdminRequest extends FormRequest
             'nombres' => $d['nombres'], 'apellidos' => $d['apellidos'], 'genero' => $d['genero'], 'fecha_nacimiento' => $d['fecha_nacimiento'],
             'departamento_nacimiento' => $d['departamento_nacimiento'], 'lugar_nacimiento' => $d['ciudad_nacimiento'],
             'tipo_documento' => $d['tipo_documento'], 'numero_documento' => $d['numero_documento'], 'telefono' => $d['telefono'], 'email' => $d['correo'],
-        ];
+        ] + $this->datosExpedicion();
     }
 
     public function attributes(): array
@@ -84,7 +89,7 @@ class AdminRequest extends FormRequest
             'genero' => 'género', 'fecha_nacimiento' => 'fecha de nacimiento', 'departamento_nacimiento' => 'departamento de nacimiento',
             'ciudad_nacimiento' => 'ciudad de nacimiento', 'tipo_documento' => 'tipo de documento', 'numero_documento' => 'número de documento',
             'telefono' => 'celular', 'correo' => 'correo',
-        ];
+        ] + $this->atributosExpedicion();
     }
 
     public function messages(): array
@@ -96,6 +101,6 @@ class AdminRequest extends FormRequest
             'telefono.regex'                  => 'Escribe un celular de 10 dígitos que empiece por 3.',
             'correo.unique'                   => 'Ya hay una cuenta con ese correo.',
             'fecha_nacimiento.before'         => 'La fecha de nacimiento no puede ser hoy ni futura.',
-        ];
+        ] + $this->mensajesExpedicion();
     }
 }

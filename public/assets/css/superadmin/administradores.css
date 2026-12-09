@@ -5,6 +5,15 @@
 
 .app-adm-content { max-width: 1400px; }
 
+/* Varias cuentas de Admin (02-12-2026): la explicación con el botón para crear otra, y una tarjeta por cuenta */
+.app-adm-cabecera { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.app-adm-cabecera .app-btn-secondary { flex-shrink: 0; }
+.app-adm-tarjeta + .app-adm-tarjeta { margin-top: 16px; }
+@media (max-width: 720px) {
+    .app-adm-cabecera { flex-direction: column; gap: 0; margin-bottom: 18px; }
+    .app-adm-cabecera .app-btn-secondary { width: 100%; }
+}
+
 .app-page-intro {
     font-size: 1.05rem; line-height: 1.5; color: var(--navy-2); margin-bottom: 20px;
     opacity: 0; transform: translateY(10px);
@@ -71,6 +80,7 @@
 .app-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 18px; }
 .app-field-wide { grid-column: 1 / -1; }
 .app-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.app-field[hidden] { display: none; }
 .app-field label { font-size: 0.8rem; font-weight: 600; color: var(--navy-3); }
 .app-field input, .app-field select {
     width: 100%; min-width: 0; max-width: 100%;

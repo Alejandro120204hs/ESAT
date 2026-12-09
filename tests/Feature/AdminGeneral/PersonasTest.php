@@ -27,6 +27,7 @@ class PersonasTest extends TestCase
     private function estudiante(array $cambios = []): array
     {
         return array_merge([
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'sede_id' => $this->sede->id, 'nombres' => 'Laura', 'apellidos' => 'Gómez Díaz', 'tipo_documento' => 'CC', 'numero_documento' => '1070111222',
             'fecha_nacimiento' => '2000-03-04', 'genero' => 'femenino', 'departamento_nacimiento' => 'Cundinamarca', 'lugar_nacimiento' => 'Villeta',
             'telefono' => '3101234567', 'email' => 'laura@correo.com', 'direccion' => 'Calle 3 # 2-10', 'departamento_residencia' => 'Cundinamarca',
@@ -129,6 +130,7 @@ class PersonasTest extends TestCase
     private function docenteDatos(array $cambios = []): array
     {
         return array_merge([
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'sede_id' => $this->sede->id, 'nombres' => 'Hernán', 'apellidos' => 'Murillo', 'tipo_documento' => 'CC', 'numero_documento' => '79111222',
             'fecha_nacimiento' => '1980-01-01', 'genero' => 'masculino', 'telefono' => '3151234567', 'email' => 'hernan@esat.edu.co',
             'direccion' => 'Calle 8 # 6-33', 'departamento_residencia' => 'Cundinamarca', 'ciudad_residencia' => 'Sasaima',

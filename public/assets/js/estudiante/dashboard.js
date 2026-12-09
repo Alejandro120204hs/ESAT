@@ -9,9 +9,9 @@
     var app = document.getElementById('ini-app');
     if (!D || !app) return;
 
-    var URL = {
+    var RUTA = {
         programa: app.dataset.urlPrograma, aula: app.dataset.urlAula,
-        pagos: app.dataset.urlPagos, comunicados: app.dataset.urlComunicados
+        pagos: app.dataset.urlPagos, comunicados: app.dataset.urlComunicados, documentos: app.dataset.urlDocumentos
     };
 
     var DIAS    = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -27,6 +27,7 @@
 
     var ICON = {
         ir:    '<svg class="ini-pend-ir" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>',
+        doc:   '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
         plata: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
         notas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>'
     };
@@ -44,7 +45,8 @@
     function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function diaIso(d) { var w = d.getDay(); return w === 0 ? 7 : w; }
     function minutos(hhmm) { var p = String(hhmm).split(':'); return +p[0] * 60 + +p[1]; }
-    function ahoraMin() { var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+    // La hora de la sede (la del servidor), no la del computador (ES26)
+    function ahoraMin() { return D.minutosAhora(); }
     function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
     function diasEntre(a, b) { return Math.round((fecha(b) - fecha(a)) / 86400000); }
     function fechaLarga(iso) { var f = fecha(iso); return DIAS[f.getDay()] + ' ' + f.getDate() + ' de ' + MESES[f.getMonth()]; }
@@ -70,6 +72,9 @@
     }
     function tonoNota(n) { return n == null ? 'none' : (n >= 4 ? 'ok' : (n >= D.reglas.APRUEBA ? 'warn' : 'bad')); }
     function tonoAsis(p) { return p == null ? 'none' : (p >= 90 ? 'ok' : (p >= D.reglas.MINIMO ? 'warn' : 'bad')); }
+
+    // Pasó la medianoche con la página abierta: lo de "hoy" (clase, pendientes, saludo) se vuelve a pedir
+    document.addEventListener('est:nuevo-dia', function () { window.EST_RECARGANDO = true; window.location.reload(); });
 
     var M = D.matricula, G = M && M.grupo;
     // Sin matrícula o sin grupo no hay clases, avance ni horario: solo el saludo y el aviso
@@ -105,18 +110,25 @@
     /* ── Pendientes ───────────────────────────── */
     function pendientes() {
         var tareas = [], hab = [], pagos = [], leer = [];
-        D.evaluaciones.forEach(function (e) { if (!e.respuesta && !e.cerrada) tareas.push(e); });
-        D.actividades.forEach(function (a) { if (!a.entrega && !a.cerrada) tareas.push(a); });
+        // Solo lo que puede hacer: matrícula activa en su grupo actual y sin el tiempo vencido (ES9)
+        D.evaluaciones.forEach(function (e) { if (e.participa && !e.respuesta && !e.cerrada && !(e.intento && e.intento.expirada)) tareas.push(e); });
+        D.actividades.forEach(function (a) { if (a.participa && (!a.entrega || a.correccion) && !a.cerrada) tareas.push(a); });
         tareas.sort(function (a, b) { return a.cierra < b.cierra ? -1 : 1; });
-        D.modulos.forEach(function (m) { if (m.estadoNota === 'por_habilitar') hab.push(m); });
+        // La habilitación es después de que el módulo termina (como para su docente)
+        D.modulos.forEach(function (m) { if (m.estadoNota === 'por_habilitar' && m.estado === 'terminado') hab.push(m); });
 
         var P = D.pagos, R = P ? P.resumen : null;
         if (P && P.puedeElegir) pagos.push({ tipo: 'plan' });
         if (R && R.vencido > 0) pagos.push({ tipo: 'vencido' });
         else if (P && P.plan && R.proxima && diasEntre(D.hoy, R.proxima.vence) <= 7) pagos.push({ tipo: 'pronto' });
+        // Lo vencido de otra matrícula (una retirada que quedó debiendo) también se cobra (ES5)
+        var otras = P && P.otras ? P.otras.filter(function (o) { return o.vencido > 0; }) : [];
+        if (otras.length) pagos.push({ tipo: 'otra', otras: otras });
 
         D.comunicados.forEach(function (c) { if (!c.leido) leer.push(c); });
-        return { tareas: tareas, hab: hab, pagos: pagos, leer: leer, total: tareas.length + hab.length + pagos.length + leer.length };
+        // Documentos que le faltan por subir o que le rechazaron (los que están en revisión esperan a la administración)
+        var docs = (D.documentos || []).filter(function (d) { return d.estado === 'pendiente' || d.estado === 'rechazado'; });
+        return { tareas: tareas, hab: hab, pagos: pagos, leer: leer, docs: docs, total: tareas.length + hab.length + pagos.length + leer.length + docs.length };
     }
 
     /* ── Encabezado ───────────────────────────── */
@@ -167,7 +179,8 @@
             '<div class="ini-clase-info">' +
                 '<div class="ini-clase-tags"><span class="app-status-tag ' + chip[0] + '">' + chip[1] + '</span></div>' +
                 '<h4 class="ini-clase-prog">' + esc(mod ? mod.nombre : M.programa) + '</h4>' +
-                '<p class="ini-clase-meta">Módulo ' + (mod ? mod.numero + ' de ' + D.modulos.length : '') + ' · Docente: <b>' + esc(G.docente) + '</b></p>' +
+                '<p class="ini-clase-meta">' + [mod ? 'Módulo ' + mod.numero + ' de ' + D.modulos.length : '', G.docente ? 'Docente: <b>' + esc(G.docente) + '</b>' : 'Docente por asignar']
+                    .filter(Boolean).join(' · ') + '</p>' +
                 '<p class="ini-clase-cuenta" data-ini="' + esc(c.ini) + '" data-fin="' + esc(c.fin) + '" data-est="' + est + '">' + esc(cuentaTxt(c, est)) + '</p>' +
             '</div>' +
         '</li></ul>';
@@ -181,9 +194,8 @@
 
     /* ── Tu avance ────────────────────────────── */
     function pintarAvance() {
-        var total = D.clases.length;
-        var dictadas = D.clases.filter(function (c) { return c.estado !== 'futura' && c.estado !== 'hoy'; }).length;
-        var pct = total ? Math.round(dictadas * 100 / total) : 0;
+        // Lo calcula el servidor con el calendario de su grupo (PanelEstudianteService::avance)
+        var pct = D.avance || 0;
         var mod = D.moduloActual, A = D.asistencia;
         $('ini-avance-sub').textContent = M.programa + ' · ' + G.nombre + ' · termina el ' + fechaLarga(G.fin);
 
@@ -204,7 +216,7 @@
                 '<div class="ini-dato"><span class="ini-dato-lbl">Asistencia</span><span class="ini-dato-val ini-tono-' + tA + '">' + (A.pct == null ? '—' : A.pct + NB + '%') + '</span>' +
                     '<span class="ini-dato-sub">' + (A.pct != null && A.pct < 90 ? 'La referencia es el 80' + NB + '%' : 'Faltaste a ' + esc(plural(A.A, 'clase', 'clases'))) + '</span></div>' +
             '</div>' +
-            '<div class="ini-avance-pie"><a class="ini-btn ini-btn-ghost" href="' + esc(URL.programa) + '">' + ICON.notas + 'Ver notas y asistencia</a></div>';
+            '<div class="ini-avance-pie"><a class="ini-btn ini-btn-ghost" href="' + esc(RUTA.programa) + '">' + ICON.notas + 'Ver notas y asistencia</a></div>';
     }
 
     /* ── Pendientes ───────────────────────────── */
@@ -231,37 +243,49 @@
     }
 
     function pintarPendientes() {
-        var p = pendientes(), R = D.pagos.resumen;
+        var p = pendientes(), R = D.pagos ? D.pagos.resumen : null;
 
         var tareas = p.tareas.map(function (t) {
             var esEval = t.tipo === 'evaluacion';
             var dia = t.cierra.slice(0, 10);
-            return itemHtml(enlace(URL.aula, { id: t.tipo + '-' + t.id }), fichaFecha(dia, 'ini-ficha-pend'), t.titulo,
+            return itemHtml(enlace(RUTA.aula, { id: t.tipo + '-' + t.id }), fichaFecha(dia, 'ini-ficha-pend'), t.titulo,
                 (esEval ? 'Evaluación · cierra ' : 'Actividad · se entrega hasta ') + cuando(dia) + ' a las ' + t.cierra.slice(11));
         });
         var hab = p.hab.map(function (m) {
-            return itemHtml(URL.programa, '<span class="ini-ficha ini-ficha-riesgo"><small>nota</small><b>' + esc(nota(m.n)) + '</b></span>',
+            return itemHtml(RUTA.programa, '<span class="ini-ficha ini-ficha-riesgo"><small>nota</small><b>' + esc(nota(m.n)) + '</b></span>',
                 'Habilitación de ' + m.nombre, 'Perdiste el módulo ' + m.numero + ': tu docente te dirá la fecha');
         });
         var pagos = p.pagos.map(function (x) {
             if (x.tipo === 'plan') {
-                return itemHtml(URL.pagos, '<span class="ini-ficha ini-ficha-pend" aria-hidden="true">' + ICON.plata + '</span>',
+                return itemHtml(RUTA.pagos, '<span class="ini-ficha ini-ficha-pend" aria-hidden="true">' + ICON.plata + '</span>',
                     'Elige tu plan de pago', 'Mensual o ' + D.pagos.opciones.periodo.nombre.toLowerCase() + '. Sin plan no se generan tus cuotas');
+            }
+            if (x.tipo === 'otra') {
+                var debe = x.otras.reduce(function (s, o) { return s + o.vencido; }, 0);
+                return itemHtml(RUTA.pagos, '<span class="ini-ficha ini-ficha-riesgo" aria-hidden="true">' + ICON.plata + '</span>',
+                    'Tienes ' + plata(debe) + ' vencido en ' + (x.otras.length === 1 ? 'tu otra matrícula' : 'tus otras matrículas'),
+                    x.otras.map(function (o) { return o.programa; }).join(', ') + ' · se paga en la sede');
             }
             var venc = D.pagos.cobros.filter(function (c) { return c.estado === 'vencido'; });
             if (x.tipo === 'vencido') {
-                return itemHtml(URL.pagos, '<span class="ini-ficha ini-ficha-riesgo" aria-hidden="true">' + ICON.plata + '</span>',
+                return itemHtml(RUTA.pagos, '<span class="ini-ficha ini-ficha-riesgo" aria-hidden="true">' + ICON.plata + '</span>',
                     'Tienes ' + plata(R.vencido) + ' vencido',
                     (venc.length === 1 ? venc[0].concepto + ' · venció el ' + fechaCorta(venc[0].vence) : plural(venc.length, 'cobro vencido', 'cobros vencidos')) + ' · se paga en la sede');
             }
-            return itemHtml(URL.pagos, fichaFecha(R.proxima.vence, 'ini-ficha-pend'),
+            return itemHtml(RUTA.pagos, fichaFecha(R.proxima.vence, 'ini-ficha-pend'),
                 'Tu cuota vence ' + cuando(R.proxima.vence), R.proxima.concepto + ' · ' + plata(R.proxima.restante));
         });
         var leer = p.leer.map(function (c) {
-            return itemHtml(enlace(URL.comunicados, { id: c.id }), fichaFecha(c.fecha, 'ini-ficha-leer'), c.titulo, c.de.nombre + ' · ' + hace(c.fecha));
+            return itemHtml(enlace(RUTA.comunicados, { id: c.id }), fichaFecha(c.fecha, 'ini-ficha-leer'), c.titulo, c.de.nombre + ' · ' + hace(c.fecha));
+        });
+
+        var docs = p.docs.map(function (d) {
+            return itemHtml(RUTA.documentos, '<span class="ini-ficha ' + (d.estado === 'rechazado' ? 'ini-ficha-riesgo' : 'ini-ficha-pend') + '" aria-hidden="true">' + ICON.doc + '</span>',
+                d.nombre, d.estado === 'rechazado' ? 'No fue aprobado: ' + d.motivo + '. Sube otro' : 'Súbelo escaneado o entrégalo en la sede');
         });
 
         $('ini-pend-body').innerHTML =
+            bloqueHtml('docs', 'Documentos', docs) +
             bloqueHtml('tareas', 'Por responder y entregar', tareas) +
             bloqueHtml('hab', 'Por habilitar', hab) +
             bloqueHtml('pagos', 'Pagos', pagos) +
@@ -291,9 +315,29 @@
         return iso === 7 ? masDias(h, 1) : masDias(h, 1 - iso);
     }
     function pintarHorario() {
+        var lunes0 = lunesDeLaSemana(), sabado0 = ymd(masDias(lunes0, 5));
         var ses = M.horario.map(function (h) { return { h: h, d: h.diaIso - 1, ini: minutos(h.ini), fin: minutos(h.fin) }; })
             .filter(function (s) { return s.d >= 0 && s.d <= 5; });
+        // El módulo que repite en otro grupo, en las semanas en que dura allá (02-12-2026)
+        (M.repite || []).forEach(function (r) {
+            if (r.ini > sabado0 || r.fin < ymd(lunes0)) return;
+            r.horario.forEach(function (h) {
+                var d = h.diaIso - 1, f = ymd(masDias(lunes0, d));
+                if (d >= 0 && d <= 5 && f >= r.ini && f <= r.fin) ses.push({ h: h, d: d, ini: minutos(h.ini), fin: minutos(h.fin), rep: r });
+            });
+        });
         var grid = $('ini-sem'), lista = $('ini-sem-lista');
+        // Un grupo sin horario todavía (se publica aparte en Horarios): sin esta guarda el rango de horas no termina (ES3)
+        var vacio = !ses.length;
+        $('ini-sem-empty').hidden = !vacio;
+        grid.hidden = vacio;
+        lista.hidden = vacio;
+        if (vacio) {
+            $('ini-horario-sub').textContent = G.jornada + ' · ' + G.nombre + ' (' + G.codigo + ')';
+            grid.innerHTML = '';
+            lista.innerHTML = '';
+            return;
+        }
         var horas = ses.reduce(function (s, x) { return s + x.fin - x.ini; }, 0);
         $('ini-horario-sub').textContent = plural(ses.length, 'clase', 'clases') + ' a la semana · ' + duracion(horas) + ' · ' + G.jornada + ' · ' + G.nombre + ' (' + G.codigo + ')';
 
@@ -334,14 +378,14 @@
             });
             porDia[i].forEach(function (s) {
                 var top = yDe(s.ini), altoB = (s.fin - s.ini) / 60 * HORA_PX;
-                var mod = moduloEnFecha(iso);
-                var etiqueta = SEMANA[s.d] + ' ' + masDias(lunes, i).getDate() + ', de ' + s.h.ini + ' a ' + s.h.fin + ': ' + (mod ? mod.nombre : M.programa);
-                html += '<div class="ini-sem-bloque ini-c-grupo' + (altoB < 90 ? ' is-corto' : '') + (i === hoyIdx ? ' is-hoy' : '') + '"' +
+                var mod = s.rep ? { nombre: s.rep.modulo } : moduloEnFecha(iso);
+                var etiqueta = SEMANA[s.d] + ' ' + masDias(lunes, i).getDate() + ', de ' + s.h.ini + ' a ' + s.h.fin + ': ' + (mod ? mod.nombre : M.programa) + (s.rep ? ' (lo repites en el ' + s.rep.grupo + ')' : '');
+                html += '<div class="ini-sem-bloque ' + (s.rep ? 'ini-c-repite' : 'ini-c-grupo') + (altoB < 90 ? ' is-corto' : '') + (i === hoyIdx ? ' is-hoy' : '') + '"' +
                     ' title="' + esc(etiqueta) + '" role="img" aria-label="' + esc(etiqueta) + '"' +
                     ' style="top:' + (top + 3) + 'px;height:' + (altoB - 6) + 'px;left:5px;width:calc(100% - 10px)">' +
                         '<span class="ini-sem-bloque-hora">' + esc(s.h.ini + ' – ' + s.h.fin) + '<span class="ini-sem-bloque-dur">' + esc(fmtDuracion(s.fin - s.ini)) + '</span></span>' +
                         '<span class="ini-sem-bloque-prog">' + esc(mod ? mod.nombre : M.programa) + '</span>' +
-                        '<span class="ini-sem-bloque-grupo">' + esc(G.nombre + ' · ' + G.codigo) + '</span>' +
+                        '<span class="ini-sem-bloque-grupo">' + esc(s.rep ? 'Repites · ' + s.rep.grupo + ' · ' + s.rep.codigo : G.nombre + ' · ' + G.codigo) + '</span>' +
                     '</div>';
             });
             if (i === hoyIdx) html += '<span class="ini-sem-ahora" data-ahora hidden></span>';
@@ -388,16 +432,38 @@
         $('ini-resumen').innerHTML = esc(capital(fechaLarga(D.hoy))) + '.';
         app.querySelector('.ini-cols').hidden = true;
         app.querySelector('.ini-horario').hidden = true;
+        var descartada = !M && D.inscripcion && D.inscripcion.estado === 'descartada';
         var sec = document.createElement('section');
         sec.className = 'ini-card';
         sec.innerHTML = '<div class="ini-empty">' +
             '<div class="ini-empty-icono ini-empty-calma" aria-hidden="true">' + ICON.notas + '</div>' +
-            '<p class="ini-empty-titulo">' + (M ? 'Tu matrícula todavía no tiene grupo' : 'No tienes una matrícula vigente') + '</p>' +
-            '<p class="ini-empty-txt">' + (M
+            '<p class="ini-empty-titulo">' + (M ? 'Tu matrícula todavía no tiene grupo' : descartada ? 'Tu inscripción no siguió' : D.inscripcion ? 'Tu inscripción quedó recibida' : 'No tienes una matrícula vigente') + '</p>' +
+            '<p class="ini-empty-txt">' + (descartada
+                // La sede la descartó con motivo (09-12-2026): la cuenta sigue y la sede todavía lo puede matricular
+                ? 'La administración de la sede ' + esc(D.inscripcion.sede) + ' descartó tu inscripción en ' + esc(D.inscripcion.programa.replace('Técnico Laboral en ', '')) +
+                  ': «' + esc(D.inscripcion.motivo) + '». Si todavía quieres estudiar, pregunta en la administración de tu sede.'
+                : !M && D.inscripcion
+                ? 'Te inscribiste en ' + esc(D.inscripcion.programa.replace('Técnico Laboral en ', '')) + ', sede ' + esc(D.inscripcion.sede) + ', jornada ' + esc(D.inscripcion.jornada.toLowerCase()) +
+                  '. Cuando tus documentos estén aprobados, la administración de tu sede te matricula en un grupo de esa jornada.'
+                : M
                 ? 'Cuando el administrativo te asigne un grupo, aquí verás tu horario, tus clases y tu avance.'
                 : 'Cuando el administrativo de tu sede te matricule en una carrera, aquí verás tus clases, tus notas, tu Aula virtual y tus pagos. Mientras tanto puedes participar en el foro de tu sede.') + '</p>' +
+            (descartada ? '' : docsParaMatricula()) +
         '</div>';
         app.appendChild(sec);
+    }
+    // Sin matrícula: lo primero que necesita son sus documentos aprobados (sin ellos no lo pueden matricular, 02-12-2026)
+    function docsParaMatricula() {
+        if (M) return '';
+        var docs = D.documentos || [], faltan = docs.filter(function (d) { return d.estado === 'pendiente' || d.estado === 'rechazado'; });
+        var revision = docs.filter(function (d) { return d.estado === 'en_revision'; }).length;
+        if (!faltan.length && !revision) return '';
+        var txt = faltan.length
+            ? (faltan.length === 1 ? 'Para matricularte te falta un documento: súbelo escaneado o entrégalo en la sede.'
+                : 'Para matricularte te faltan ' + faltan.length + ' documentos: súbelos escaneados o entrégalos en la sede.')
+            : 'Tus documentos están en revisión: la administración de tu sede los está revisando.';
+        return '<p class="ini-empty-txt ini-empty-docs">' + esc(txt) + '</p>' +
+            '<a class="ini-btn ini-btn-primary" href="' + esc(RUTA.documentos) + '">' + ICON.doc + 'Ir a mis documentos</a>';
     }
 
     pintarEncabezado();

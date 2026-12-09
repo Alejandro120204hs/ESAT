@@ -87,7 +87,7 @@
     function pintarGrupos() {
         var html = '<legend class="sr-solo">Grupo</legend>' + D.grupos.map(function (g) {
             return '<label class="dau-chip"><input type="radio" name="dau-grupo" value="' + g.id + '"' + (g.id === grupoId ? ' checked' : '') + '>' +
-                '<span>' + esc(programaCorto(g.programa) + ' · ' + g.nombre) + (g.soloConsulta ? ' (finalizado)' : '') + '</span></label>';
+                '<span>' + esc(programaCorto(g.programa) + ' · ' + g.nombre) + (g.aCargo ? ' (ya no a tu cargo)' : g.soloConsulta ? ' (finalizado)' : '') + '</span></label>';
         }).join('');
         $('dau-grupos').innerHTML = html;
     }
@@ -110,7 +110,7 @@
     }
 
     function tarjeta(g, x, tipo) {
-        var m = moduloDe(g, x.moduloId), total = g.estudiantes.length;
+        var m = moduloDe(g, x.moduloId), total = estDe(g, x).length;
         var cerrada = x.cerrada, cifras, botones = '', tag;
         var editable = !g.soloConsulta;
         if (tipo === 'evaluacion') {
@@ -146,6 +146,7 @@
         pintarGrupos();
         $('dau-acciones').hidden = !g || g.soloConsulta;
         $('dau-solo').hidden = !g || !g.soloConsulta;
+        $('dau-solo-txt').textContent = g && g.aCargo ? 'Este grupo ya no está a tu cargo: ves lo que publicaste mientras lo dictaste.' : 'Este grupo ya finalizó: su Aula virtual es solo consulta.';
         if (!g) {
             $('dau-grid').innerHTML = '';
             $('dau-resumen').textContent = '';
@@ -163,7 +164,7 @@
             });
         var pend = g.actividades.reduce(function (s, a) { return s + porCalificar(a); }, 0);
         $('dau-resumen').innerHTML = esc(plural(g.evaluaciones.length, 'evaluación', 'evaluaciones')) + ' · ' + esc(plural(g.actividades.length, 'actividad', 'actividades')) +
-            ' · ' + esc(plural(g.estudiantes.length, 'estudiante activo', 'estudiantes activos')) + (pend ? ' · <b>' + esc(plural(pend, 'entrega', 'entregas')) + ' sin calificar</b>' : '');
+            ' · ' + esc(plural(g.estudiantes.filter(function (e) { return !e.modulos; }).length, 'estudiante activo', 'estudiantes activos')) + (pend ? ' · <b>' + esc(plural(pend, 'entrega', 'entregas')) + ' sin calificar</b>' : '');
         $('dau-grid').innerHTML = items.map(function (i) { return tarjeta(g, i.x, i.t); }).join('');
         $('dau-vacio').hidden = items.length > 0;
         if (!items.length) {
@@ -274,6 +275,9 @@
         else if (!e.shiftKey && (document.activeElement === u || !cont.contains(document.activeElement))) { e.preventDefault(); p.focus(); }
     }
 
+    // Los estudiantes de un trabajo: los del grupo y quien repite aquí ese módulo (modulos = los que repite; 02-12-2026)
+    function estDe(g, x) { return g.estudiantes.filter(function (e) { return !e.modulos || e.modulos.indexOf(x.moduloId) >= 0; }); }
+    function nombreEst(e) { return e.nombre + (e.modulos ? ' (repite el módulo)' : ''); }
     function info(pares) {
         return '<div class="dau-info">' + pares.map(function (p) { return '<div><span class="dau-info-lbl">' + esc(p[0]) + '</span><span class="dau-info-val">' + esc(p[1]) + '</span></div>'; }).join('') + '</div>';
     }
@@ -284,17 +288,23 @@
         abierto = { tipo: 'resultados', id: ev.id };
         var comenzadas = ev.comenzadas || {};
         var cuerpo = info([['Cierra', fechaCorta(ev.cierra) + ' · ' + hora(ev.cierra)], ['Preguntas', String(ev.preguntas.length)],
-                ['Tiempo', ev.duracion ? ev.duracion + ' minutos' : 'Sin límite'], ['Respondieron', cuantas(resp) + ' de ' + g.estudiantes.length]]) +
+                ['Tiempo', ev.duracion ? ev.duracion + ' minutos' : 'Sin límite'], ['Respondieron', cuantas(resp) + ' de ' + estDe(g, ev).length]]) +
             (ev.descripcion ? '<p class="dau-texto">' + esc(ev.descripcion) + '</p>' : '') +
-            '<div><p class="dau-seccion-titulo">Estudiantes</p><ul class="dau-est-lista">' + (g.estudiantes.length ? g.estudiantes.map(function (e) {
-                var r = resp[e.id], c = comenzadas[e.id];
-                return '<li class="dau-est"><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(e.nombre) + '</p>' +
+            '<div><p class="dau-seccion-titulo">Estudiantes</p><ul class="dau-est-lista">' + (estDe(g, ev).length ? estDe(g, ev).map(function (e) {
+                var r = resp[e.id], c = comenzadas[e.id], ops = (ev.oportunidades || {})[e.id] || [], ult = ops[ops.length - 1];
+                // Otro intento abierto: todavía no lo responde y no ha pasado su fecha (01-12-2026)
+                var abiertoOp = ult && !r && ult.hasta > ahoraTxt();
+                var puede = !g.soloConsulta && !abiertoOp && (r || (c && c.vencido) || ev.cerrada);
+                return '<li class="dau-est" data-op-li><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(nombreEst(e)) + '</p>' +
                     '<p class="dau-est-sub">' + esc(r ? 'Respondió el ' + fechaCorta(r.fecha) + ' · acertó ' + r.aciertos + ' de ' + ev.preguntas.length
                         : (c ? 'La comenzó el ' + fechaCorta(c.inicio) + ' a las ' + hora(c.inicio) + (c.vencido ? ' y se le acabó el tiempo sin enviar' : ': la está respondiendo')
                         : (ev.cerrada ? 'No respondió' : 'Todavía no responde'))) + '</p></div>' +
                     '<div class="dau-est-der">' + (r ? '<span class="dau-est-nota dau-tono-' + tono(r.nota) + '">' + esc(nota(r.nota)) + '</span>'
                         : (c && !c.vencido ? '<span class="app-status-tag app-status-warn">Respondiendo</span>'
-                        : '<span class="app-status-tag ' + (ev.cerrada || (c && c.vencido) ? 'app-status-danger' : 'app-status-muted') + '">' + (ev.cerrada || (c && c.vencido) ? 'Sin responder' : 'Pendiente') + '</span>')) + '</div></div></li>';
+                        : (abiertoOp ? '<span class="app-status-tag app-status-warn">Otro intento</span>'
+                        : '<span class="app-status-tag ' + (ev.cerrada || (c && c.vencido) ? 'app-status-danger' : 'app-status-muted') + '">' + (ev.cerrada || (c && c.vencido) ? 'Sin responder' : 'Pendiente') + '</span>'))) + '</div></div>' +
+                    historialOp(ops, 'evaluacion', abiertoOp) +
+                    (puede ? formOp('otroIntento', ev.id, e, 'Dar otro intento') : '') + '</li>';
             }).join('') : '<li class="dau-est"><p class="dau-est-sub">El grupo no tiene estudiantes activos.</p></li>') + '</ul></div>' +
             '<div><p class="dau-seccion-titulo">Preguntas y respuesta correcta</p><ol class="dau-preguntas">' + ev.preguntas.map(function (p, i) {
                 return '<li class="dau-preg"><div><p class="dau-preg-leyenda"><span class="dau-preg-num" aria-hidden="true">' + (i + 1) + '</span><span>' + esc(p.enunciado) + '</span></p>' +
@@ -310,17 +320,17 @@
     function verEntregas(a, origen) {
         var g = grupo(), ent = a.entregas || {};
         abierto = { tipo: 'entregas', id: a.id };
-        var cuerpo = info([['Fecha límite', fechaCorta(a.cierra) + ' · ' + hora(a.cierra)], ['Entregaron', cuantas(ent) + ' de ' + g.estudiantes.length], ['Sin calificar', String(porCalificar(a))]]) +
+        var cuerpo = info([['Fecha límite', fechaCorta(a.cierra) + ' · ' + hora(a.cierra)], ['Entregaron', cuantas(ent) + ' de ' + estDe(g, a).length], ['Sin calificar', String(porCalificar(a))]]) +
             '<div><p class="dau-seccion-titulo">Instrucciones</p><p class="dau-texto">' + esc(a.instrucciones) + '</p>' +
                 (a.adjunto ? '<div class="dau-guia">' + archivoHtml(a.adjunto, 'Archivo de apoyo') + '</div>' : '') + '</div>' +
-            '<div><p class="dau-seccion-titulo">Entregas</p><ul class="dau-est-lista">' + (g.estudiantes.length ? g.estudiantes.map(function (e) {
-                var x = ent[e.id];
+            '<div><p class="dau-seccion-titulo">Entregas</p><ul class="dau-est-lista">' + (estDe(g, a).length ? estDe(g, a).map(function (e) {
+                var x = ent[e.id], ops = (a.oportunidades || {})[e.id] || [];
                 if (!x) {
-                    return '<li class="dau-est"><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(e.nombre) + '</p>' +
+                    return '<li class="dau-est"><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(nombreEst(e)) + '</p>' +
                         '<p class="dau-est-sub">' + (a.cerrada ? 'No entregó' : 'Todavía no entrega') + '</p></div>' +
                         '<span class="app-status-tag ' + (a.cerrada ? 'app-status-danger' : 'app-status-muted') + '">' + (a.cerrada ? 'Sin entrega' : 'Pendiente') + '</span></div></li>';
                 }
-                return '<li class="dau-est" data-entrega="' + x.id + '"><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(e.nombre) + '</p>' +
+                return '<li class="dau-est" data-entrega="' + x.id + '"><div class="dau-est-top"><div><p class="dau-est-nombre">' + esc(nombreEst(e)) + '</p>' +
                     '<p class="dau-est-sub"><a class="dau-archivo-nombre" href="' + esc(x.archivo.url) + '" target="_blank" rel="noopener">' + esc(x.archivo.nombre) + '</a> · ' +
                         esc(tamano(x.archivo.tamano) + ' · entregó el ' + fechaCorta(x.fecha) + ' a las ' + hora(x.fecha)) + '</p></div>' +
                     (x.nota != null ? '<span class="dau-est-nota dau-tono-' + tono(x.nota) + '">' + esc(nota(x.nota)) + '</span>' : '<span class="app-status-tag app-status-warn">Sin calificar</span>') + '</div>' +
@@ -333,10 +343,64 @@
                             '<button type="button" class="dau-btn dau-btn-ghost dau-btn-sm" data-calificar="' + x.id + '">' + (x.nota != null ? 'Corregir' : 'Guardar nota') + '</button>' +
                             '<p class="dau-calif-err" role="alert"></p>' +
                         '</div>') +
+                    historialOp(ops, 'actividad', x.nota == null && ops.length && ops[ops.length - 1].hasta > ahoraTxt()) +
+                    (!g.soloConsulta && x.nota != null ? formOp('correccion', x.id, e, 'Pedir corrección') : '') +
                 '</li>';
             }).join('') : '<li class="dau-est"><p class="dau-est-sub">El grupo no tiene estudiantes activos.</p></li>') + '</ul></div>';
         abrirCajon(a.titulo, 'Actividad · ' + (moduloDe(g, a.moduloId) || {}).nombre, cuerpo, '', origen);
     }
+    /* ── Otra oportunidad para un estudiante (01-12-2026) ──
+       Evaluación: "Dar otro intento" (cuenta la mejor nota de sus intentos). Actividad calificada: "Pedir corrección" (sube
+       otro archivo; la nueva calificación reemplaza a la anterior). Con motivo y nueva fecha límite. */
+    function ahoraTxt() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+    function enDias(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T23:59'; }
+    function historialOp(ops, tipo, abiertoOp) {
+        if (!ops.length) return '';
+        return '<ul class="dau-oport-hist">' + ops.map(function (o, i) {
+            var antes = tipo === 'evaluacion'
+                ? (o.nota != null ? 'Intento ' + (i + 1) + ': ' + nota(o.nota) + ' (acertó ' + o.aciertos + ')' : 'Intento ' + (i + 1) + ': sin responder')
+                : 'Calificación anterior: ' + nota(o.nota);
+            var abierta = abiertoOp && i === ops.length - 1;
+            return '<li>' + esc(antes + ' · ' + (tipo === 'evaluacion' ? 'otro intento' : 'corrección') + (abierta ? ' abierto' : '') + ' hasta el ' + fechaCorta(o.hasta) + ' a las ' + hora(o.hasta) + ' · ' + o.motivo) + '</li>';
+        }).join('') + '</ul>';
+    }
+    function formOp(accion, id, e, txt) {
+        var k = accion + '-' + id + '-' + e.id;
+        return '<div class="dau-oport"><button type="button" class="dau-btn dau-btn-ghost dau-btn-sm" data-op-abrir>' + esc(txt) + '</button>' +
+            '<div class="dau-oport-form" hidden>' +
+                '<div class="dau-campo"><label for="dau-op-m-' + k + '">¿Por qué?</label><input class="dau-input" id="dau-op-m-' + k + '" maxlength="200" placeholder="Ej.: se le fue el internet"></div>' +
+                '<div class="dau-campo"><label for="dau-op-h-' + k + '">Hasta</label><input class="dau-input" id="dau-op-h-' + k + '" type="datetime-local" value="' + enDias(3) + '"></div>' +
+                '<p class="dau-calif-err" role="alert"></p>' +
+                '<div class="dau-oport-acc"><button type="button" class="dau-btn dau-btn-primary dau-btn-sm" data-op-enviar="' + accion + '" data-op-id="' + id + '" data-op-est="' + e.id + '" data-op-k="' + k + '">' + esc(txt) + '</button>' +
+                '<button type="button" class="dau-btn dau-btn-ghost dau-btn-sm" data-op-cancelar>Cancelar</button></div>' +
+            '</div></div>';
+    }
+    $('dau-dw-body').addEventListener('click', function (e) {
+        var ab = e.target.closest('[data-op-abrir]'), ca = e.target.closest('[data-op-cancelar]'), en = e.target.closest('[data-op-enviar]');
+        if (ab) { var caja = ab.closest('.dau-oport'); ab.hidden = true; caja.querySelector('.dau-oport-form').hidden = false; caja.querySelector('input').focus(); return; }
+        if (ca) { var c2 = ca.closest('.dau-oport'); c2.querySelector('.dau-oport-form').hidden = true; c2.querySelector('[data-op-abrir]').hidden = false; c2.querySelector('[data-op-abrir]').focus(); return; }
+        if (!en) return;
+        var k = en.dataset.opK, err = en.closest('.dau-oport-form').querySelector('.dau-calif-err');
+        var motivo = $('dau-op-m-' + k).value.trim(), hasta = $('dau-op-h-' + k).value;
+        err.textContent = '';
+        if (motivo.length < 3) { err.textContent = 'Escribe por qué le das otra oportunidad.'; $('dau-op-m-' + k).focus(); return; }
+        if (!hasta) { err.textContent = 'Elige hasta cuándo.'; $('dau-op-h-' + k).focus(); return; }
+        var cuerpo = { motivo: motivo, hasta: hasta };
+        if (en.dataset.opEnviar === 'otroIntento') cuerpo.estudiante_id = +en.dataset.opEst;
+        en.disabled = true;
+        enviar('POST', ruta(en.dataset.opEnviar, en.dataset.opId), cuerpo).then(function (r) {
+            en.disabled = false;
+            if (!r.ok) { err.textContent = r.mensaje; return; }
+            toast(r.mensaje);
+            render();
+            var g = grupo(), id = abierto && abierto.id;
+            var ev = (g.evaluaciones || []).filter(function (x) { return x.id === id; })[0];
+            var act = (g.actividades || []).filter(function (x) { return x.id === id; })[0];
+            if (abierto && abierto.tipo === 'resultados' && ev) verResultados(ev);
+            else if (abierto && abierto.tipo === 'entregas' && act) verEntregas(act);
+        });
+    });
+
     $('dau-dw-body').addEventListener('click', function (e) {
         var b = e.target.closest('[data-calificar]');
         if (!b) return;
@@ -369,11 +433,18 @@
         }).join('');
     }
 
+    // Abre la fila de dos campos. Con respuestas o entregas el módulo no cambia: sus notas ya cuentan en "En el Aula" de ese módulo
+    function campoModulo(g, sel, fijo) {
+        return '<div class="dau-fila"><div class="dau-campo"><label for="dau-f-modulo">Módulo</label><select class="dau-input" id="dau-f-modulo"' +
+            (fijo ? ' disabled aria-describedby="dau-f-modulo-ayuda"' : '') + '>' + opcionesModulo(g, sel) + '</select>' +
+            (fijo ? '<span class="dau-ayuda" id="dau-f-modulo-ayuda">Ya hay respuestas o entregas: no cambia de módulo.</span>' : '') + '</div>';
+    }
+
     function formActividad(a, origen) {
         var g = grupo();
         abierto = { tipo: 'form-actividad', id: a ? a.id : null };
         var cuerpo = '<div class="dau-campo"><label for="dau-f-titulo">Título</label><input class="dau-input" id="dau-f-titulo" maxlength="150" value="' + esc(a ? a.titulo : '') + '" placeholder="Ej.: Informe de la práctica en vía"></div>' +
-            '<div class="dau-fila"><div class="dau-campo"><label for="dau-f-modulo">Módulo</label><select class="dau-input" id="dau-f-modulo">' + opcionesModulo(g, a && a.moduloId) + '</select></div>' +
+            campoModulo(g, a && a.moduloId, !!(a && Object.keys(a.entregas || {}).length)) +
                 '<div class="dau-campo"><label for="dau-f-cierra">Se entrega hasta</label><input class="dau-input" id="dau-f-cierra" type="datetime-local" value="' + esc(a ? aLocal(a.cierra) : enUnaSemana()) + '"></div></div>' +
             '<div class="dau-campo"><label for="dau-f-instr">Instrucciones</label><textarea class="dau-input" id="dau-f-instr" maxlength="3000" rows="6" placeholder="Qué deben hacer y qué archivo entregar">' + esc(a ? a.instrucciones : '') + '</textarea>' +
                 '<span class="dau-ayuda">Tus estudiantes suben un archivo PDF, Word, JPG o PNG de hasta 10 MB y pueden cambiarlo hasta la fecha límite o hasta que lo califiques.</span></div>' +
@@ -468,8 +539,10 @@
             return { enunciado: p.enunciado, opciones: p.opciones.map(function (o) { return { texto: o.texto, correcta: !!o.correcta }; }) };
         }) : [preguntaVacia()];
         var cuerpo = '<div class="dau-campo"><label for="dau-f-titulo">Título</label><input class="dau-input" id="dau-f-titulo" maxlength="150" value="' + esc(ev ? ev.titulo : '') + '" placeholder="Ej.: Quiz de señales de tránsito"></div>' +
-            '<div class="dau-fila"><div class="dau-campo"><label for="dau-f-modulo">Módulo</label><select class="dau-input" id="dau-f-modulo">' + opcionesModulo(g, ev && ev.moduloId) + '</select></div>' +
-                '<div class="dau-campo"><label for="dau-f-cierra">Cierra</label><input class="dau-input" id="dau-f-cierra" type="datetime-local" value="' + esc(ev ? aLocal(ev.cierra) : enUnaSemana()) + '"></div></div>' +
+            campoModulo(g, ev && ev.moduloId, bloqueada) +
+                // Una evaluación que ya cerró no se reabre: sus estudiantes ya pudieron ver las correctas
+                '<div class="dau-campo"><label for="dau-f-cierra">Cierra</label><input class="dau-input" id="dau-f-cierra" type="datetime-local" value="' + esc(ev ? aLocal(ev.cierra) : enUnaSemana()) + '"' +
+                    (ev && ev.cerrada ? ' disabled aria-describedby="dau-f-cierra-ayuda"><span class="dau-ayuda" id="dau-f-cierra-ayuda">Ya cerró: para dar más tiempo publica una nueva.</span>' : '>') + '</div></div>' +
             '<div class="dau-campo"><label for="dau-f-duracion">Tiempo para responder</label><select class="dau-input" id="dau-f-duracion"' + (bloqueada ? ' disabled' : '') + '>' +
                 '<option value="">Sin límite (hasta el cierre)</option>' + DURACIONES.map(function (m) {
                     return '<option value="' + m + '"' + (ev && ev.duracion === m ? ' selected' : '') + '>' + (m < 60 ? m + ' minutos' : (m === 60 ? '1 hora' : (m / 60).toString().replace('.', ',') + ' horas')) + '</option>';
@@ -477,7 +550,7 @@
                 '<span class="dau-ayuda">' + (bloqueada ? 'Alguien ya la comenzó: el tiempo no se cambia.' : 'Con tiempo, cada estudiante ve las preguntas al comenzarla y se envía sola cuando se acaba.') + '</span></div>' +
             '<div class="dau-campo"><label for="dau-f-desc">Descripción <span class="dau-ayuda">(opcional)</span></label><textarea class="dau-input" id="dau-f-desc" maxlength="1000" rows="2" placeholder="Qué evalúa y cómo se responde">' + esc(ev ? ev.descripcion : '') + '</textarea></div>' +
             (bloqueada
-                ? '<div class="dau-aviso dau-aviso-neutro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><p>Ya la comenzaron o la respondieron: puedes <b>corregir los textos, el cierre y la respuesta correcta</b>. Si cambias la correcta se recalculan las notas de quienes ya respondieron. No se pueden agregar ni quitar preguntas u opciones.</p></div>'
+                ? '<div class="dau-aviso dau-aviso-neutro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><p>Ya la comenzaron o la respondieron: puedes <b>corregir los textos, el cierre (mientras no haya cerrado) y la respuesta correcta</b>. Si cambias la correcta se recalculan las notas de quienes ya respondieron. No se pueden agregar ni quitar preguntas u opciones.</p></div>'
                 : '<div class="dau-aviso dau-aviso-neutro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><p>Cada estudiante la responde una sola vez; la nota sale sola (5,0 × aciertos ÷ preguntas) y ve las respuestas correctas después del cierre. Después podrás corregir los textos y la respuesta correcta.</p></div>') +
             '<div><p class="dau-seccion-titulo">Preguntas</p><ol class="dau-pregs" id="dau-pregs"></ol></div>' +
             (bloqueada ? '' : '<button type="button" class="dau-btn dau-btn-ghost dau-btn-sm" id="dau-f-mas">' + ICON.mas + 'Agregar pregunta</button>') +

@@ -11,6 +11,7 @@
 @endpush
 
 @section('content')
+@include('admin_general.partials.exportar')
 <div class="fin-wrap app-anim">
 
     <div class="fin-header">
@@ -68,7 +69,7 @@
                 <input type="hidden" data-combobox-value>
             </div>
             <span class="fin-count" id="fin-rec-count"></span>
-            <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="recaudo" title="Descarga los recibos filtrados para abrirlos en Excel">
+            <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="recaudo" title="Descarga los recibos filtrados en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -106,7 +107,7 @@
                 <input type="search" id="fin-car-buscar" placeholder="Buscar estudiante en mora..." autocomplete="off" aria-label="Buscar estudiante en mora">
             </div>
             <span class="fin-count" id="fin-car-count"></span>
-            <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="cartera">
+            <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="cartera" title="Descarga la cartera filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -146,7 +147,7 @@
         <div class="fin-card">
             <div class="fin-card-head">
                 <div><h2 class="fin-card-title">Egresos del mes</h2><p class="fin-card-sub" id="fin-con-eg-sub"></p></div>
-                <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="egresos">
+                <button type="button" class="fin-btn fin-btn-ghost fin-btn-sm" data-exportar="egresos" title="Descarga los egresos del mes en Excel, Word o PDF">
                     <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     Exportar
                 </button>

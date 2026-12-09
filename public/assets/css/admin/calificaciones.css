@@ -352,9 +352,12 @@
     font-family: "Archivo", system-ui; font-size: 0.76rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
 }
 .cal-c-aprobado      { background: #E3F2E1; color: #2D6A27; }
+.cal-c-parcial       { background: #EEF2F7; color: var(--navy-2, #2B4A70); }
 .cal-c-habilito      { background: #E3F2E1; color: #2D6A27; box-shadow: inset 0 0 0 1.5px #7DB875; }
 .cal-c-por_habilitar { background: #FDEFC4; color: #8A4A06; }
 .cal-c-reprobado     { background: #D93636; color: #fff; }
+.cal-c-repite        { background: #FDEFC4; color: #8A4A06; box-shadow: inset 0 0 0 1.5px #D97B2E; }
+.cal-c-repitio       { background: #E3F2E1; color: #2D6A27; box-shadow: inset 0 0 0 1.5px #2D7A3A; }
 .cal-c-sin_nota      { background: repeating-linear-gradient(135deg, rgba(217,123,46,0.55) 0 2px, rgba(217,123,46,0.08) 2px 5px); min-width: 30px; }
 .cal-c-en_curso, .cal-c-por_iniciar, .cal-c-no_cursado { background: none; color: #B8C0CC; min-width: 0; }
 .cal-celda sup { font-size: 0.56rem; font-weight: 800; }
@@ -362,6 +365,25 @@
 /* ── Notas del estudiante: un renglón por módulo ────── */
 .cal-modulos { list-style: none; margin: 0; padding: 0; border: 1.5px solid var(--line); border-radius: var(--radius-md); }
 .cal-modulos li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; }
+/* Cada módulo del estudiante: la fila y, debajo, la repetición (01-12-2026) */
+.cal-modulos li.cal-mod-li { display: block; padding: 0; }
+.cal-mod-fila { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; }
+.cal-rep { margin: -4px 14px 12px 56px; padding: 10px 12px; border-radius: 8px; background: #FEF2F2; color: #8F1D1D; font-size: 0.82rem; }
+.cal-rep.is-asignada { display: flex; align-items: center; gap: 12px; justify-content: space-between; background: #FDF3E7; color: #7A3E0C; }
+.cal-rep p { margin: 0; line-height: 1.5; }
+.cal-rep-form { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cal-rep-form[hidden] { display: none; }
+.cal-rep .cal-btn[hidden] { display: none; }
+.cal-rep-form legend { padding: 0; margin-bottom: 4px; font-weight: 700; color: var(--navy-3); }
+.cal-rep-op { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: var(--white); border: 1.5px solid var(--line); cursor: pointer; color: var(--text); }
+.cal-rep-op:has(input:checked) { border-color: var(--orange); }
+.cal-rep-op input { margin-top: 3px; accent-color: var(--orange); }
+.cal-rep-op small { display: block; color: var(--muted); font-size: 0.76rem; margin-top: 2px; }
+.cal-rep-err { margin: 0; color: #B91C1C; font-weight: 600; }
+.cal-rep-err[hidden] { display: none; }
+.cal-rep-acc { display: flex; gap: 8px; }
+.cal-link { background: none; border: 0; padding: 4px 2px; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; cursor: pointer; flex-shrink: 0; }
+.cal-link:disabled { opacity: 0.5; cursor: progress; }
 .cal-modulos li + li { border-top: 1px solid var(--line); }
 .cal-mod-nota { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .cal-mod-grande { font-family: "Archivo", system-ui; font-size: 1.2rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -434,7 +456,9 @@
     .cal-drawer-head, .cal-drawer-body { padding-left: 16px; padding-right: 16px; }
     .cal-matriz .cal-mz-nombre { min-width: 140px; max-width: 140px; }
     /* La nota baja debajo del nombre del módulo para que este no quede apretado */
-    .cal-modulos li, .cal-malla li { grid-template-columns: 30px minmax(0, 1fr); align-items: start; }
+    .cal-modulos li, .cal-malla li, .cal-mod-fila { grid-template-columns: 30px minmax(0, 1fr); align-items: start; }
+    .cal-modulos li.cal-mod-li { display: block; }
+    .cal-rep { margin-left: 14px; }
     .cal-mod-nota, .cal-malla-der { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; }
     .cal-matriz-wrap { max-height: none; min-height: 0; }
     .cal-hoja { padding: 22px 18px; }

@@ -8,6 +8,7 @@ use App\Http\Requests\Docente\Aula\CalificarRequest;
 use App\Http\Requests\Docente\Aula\EliminarRequest;
 use App\Http\Requests\Docente\Aula\EvaluacionRequest;
 use App\Http\Requests\Docente\Aula\MaterialRequest;
+use App\Http\Requests\Docente\Aula\OportunidadRequest;
 use App\Models\Academico\Actividad;
 use App\Models\Academico\Entrega;
 use App\Models\Academico\Evaluacion;
@@ -105,11 +106,27 @@ class AulaController extends Controller
         return $this->respuesta('Calificaste la entrega de '.trim($e->estudiante->nombres.' '.$e->estudiante->apellidos).'.');
     }
 
+    /** Dar otro intento de una evaluación a un estudiante (01-12-2026). */
+    public function otroIntento(OportunidadRequest $request, Evaluacion $evaluacion): JsonResponse
+    {
+        $op = $this->aula->darOtroIntento($request->user(), $evaluacion, $request->integer('estudiante_id'), $request->input('motivo'), $request->input('hasta'));
+
+        return $this->respuesta('Listo: '.trim($op->estudiante->nombres).' puede responderla otra vez hasta el '.$op->hasta->format('d/m/Y H:i').'.');
+    }
+
+    /** Pedir corrección de una entrega ya calificada (01-12-2026). */
+    public function correccion(OportunidadRequest $request, Entrega $entrega): JsonResponse
+    {
+        $op = $this->aula->pedirCorreccion($request->user(), $entrega, $request->input('motivo'), $request->input('hasta'));
+
+        return $this->respuesta('Listo: '.trim($op->estudiante->nombres).' puede subir otro archivo hasta el '.$op->hasta->format('d/m/Y H:i').'.');
+    }
+
     /** El archivo de una entrega de uno de sus grupos (también de los finalizados: es consulta). */
     public function archivo(Entrega $entrega): StreamedResponse
     {
         $entrega->loadMissing('actividad');
-        abort_unless($entrega->archivo_path && $this->panel->curso(auth()->user(), (int) $entrega->actividad?->curso_id), 404);
+        abort_unless($entrega->archivo_path && $entrega->actividad && $this->puedeVer($entrega->actividad), 404);
         $disco = Storage::disk(AulaService::DISCO);
         abort_unless($disco->exists($entrega->archivo_path), 404);
 
@@ -119,7 +136,7 @@ class AulaController extends Controller
     /** La guía de una actividad de uno de sus grupos (también de los finalizados: es consulta). */
     public function guia(Actividad $actividad): StreamedResponse
     {
-        abort_unless($actividad->adjunto_path && $this->panel->curso(auth()->user(), (int) $actividad->curso_id), 404);
+        abort_unless($actividad->adjunto_path && $this->puedeVer($actividad), 404);
 
         return $this->descargar($actividad->adjunto_path, $actividad->adjunto_nombre);
     }
@@ -127,9 +144,20 @@ class AulaController extends Controller
     /** El archivo de un material de uno de sus grupos. */
     public function material(Material $material): StreamedResponse
     {
-        abort_unless($material->archivo_path && $this->panel->curso(auth()->user(), (int) $material->curso_id), 404);
+        abort_unless($material->archivo_path && $this->puedeVer($material), 404);
 
         return $this->descargar($material->archivo_path, $material->archivo_nombre);
+    }
+
+    /** De uno de sus grupos, o de uno que ya no tiene si se publicó mientras lo tenía a cargo (01-12-2026). */
+    private function puedeVer(Actividad|Material $x): bool
+    {
+        if ($this->panel->curso(auth()->user(), (int) $x->curso_id)) {
+            return true;
+        }
+        $periodo = $this->panel->aCargoAntes(auth()->user())[$x->curso_id] ?? null;
+
+        return $periodo && PanelDocenteService::enPeriodo($periodo, $x->created_at->toDateString());
     }
 
     private function descargar(string $ruta, ?string $nombre): StreamedResponse
@@ -144,7 +172,11 @@ class AulaController extends Controller
     {
         $ahora = now();
 
-        return ['hoy' => $ahora->toDateString(), 'grupos' => $this->aula->paraDocente($docente, $this->panel->cursos($docente), $ahora)];
+        // Los suyos y los que dictó antes (solo consulta)
+        $aCargo = $this->panel->aCargoAntes($docente);
+        $cursos = $this->panel->cursos($docente)->concat($this->panel->cursosAnteriores($docente, $aCargo));
+
+        return ['hoy' => $ahora->toDateString(), 'grupos' => $this->aula->paraDocente($docente, $cursos, $ahora, $aCargo)];
     }
 
     private function respuesta(string $mensaje): JsonResponse

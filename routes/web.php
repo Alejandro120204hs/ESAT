@@ -35,7 +35,7 @@ use App\Http\Controllers\Admin\Programas\ProgramaController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Sitio\PaginaController;
 use App\Http\Controllers\Superadmin\Administradores\AdministradorController;
-use App\Http\Controllers\Superadmin\Sedes\SedeController;
+use App\Http\Controllers\Superadmin\Sistema\SistemaController;
 use App\Http\Controllers\Docente\Asistencia\AsistenciaController as DocenteAsistenciaController;
 use App\Http\Controllers\Docente\Grupos\GrupoController as DocenteGrupoController;
 use App\Http\Controllers\Docente\Inicio\InicioController as DocenteInicioController;
@@ -43,9 +43,14 @@ use App\Http\Controllers\Docente\Notas\NotaController as DocenteNotaController;
 use App\Http\Controllers\Docente\Aula\AulaController as DocenteAulaController;
 use App\Http\Controllers\Docente\Comunicados\ComunicadoController as DocenteComunicadoController;
 use App\Http\Controllers\Docente\Foro\ForoController as DocenteForoController;
+use App\Http\Controllers\Docente\Documentos\DocumentoController as DocenteDocumentoController;
 use App\Http\Controllers\Estudiante\Aula\AulaController as EstudianteAulaController;
 use App\Http\Controllers\Estudiante\Comunicados\ComunicadoController as EstudianteComunicadoController;
 use App\Http\Controllers\Estudiante\Foro\ForoController as EstudianteForoController;
+use App\Http\Controllers\Estudiante\Certificados\CertificadoController as EstudianteCertificadoController;
+use App\Http\Controllers\Admin\Matriculas\CertificadoController as MatriculaCertificadoController;
+use App\Http\Controllers\AdminGeneral\Estudiantes\CertificadoController as GeneralCertificadoController;
+use App\Http\Controllers\Estudiante\Documentos\DocumentoController as EstudianteDocumentoController;
 use App\Http\Controllers\Estudiante\Inicio\InicioController as EstudianteInicioController;
 use App\Http\Controllers\Estudiante\Pagos\PagoController as EstudiantePagoController;
 use App\Http\Controllers\Estudiante\Programa\ProgramaController as EstudianteProgramaController;
@@ -71,37 +76,30 @@ foreach (config('sitio.redirecciones') as $antes => $ahora) {
 }
 
 // ============ ACADEMICO (Breeze) ============
+// Inscripción en línea (03-12-2026): crea la cuenta del estudiante y su inscripción
+Route::get('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'index'])->name('inscripcion');
+Route::post('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'store'])->middleware('throttle:5,1')->name('inscripcion.store');
+// Revisa que el documento y el correo no tengan ya una cuenta (no guarda nada)
+Route::post('inscripcion/revisar', [\App\Http\Controllers\Sitio\InscripcionController::class, 'revisar'])->middleware('throttle:10,1')->name('inscripcion.revisar');
+
 Route::get('/dashboard', function () {
     return view('dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
-// ============ PANEL SUPERADMIN ============
-Route::middleware(['auth', 'role:superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
-    Route::get('/', function () {
-        return view('superadmin.dashboard');
-    })->name('dashboard');
 
-    Route::get('/sedes', [SedeController::class, 'index'])->name('sedes');
-    Route::post('/sedes', [SedeController::class, 'store'])->name('sedes.store');
-    Route::put('/sedes/{sede}', [SedeController::class, 'update'])->name('sedes.update');
+// ============ PANEL SUPERADMIN ============
+// El creador del sistema (02-12-2026, decidido con el usuario): el estado técnico del sistema y la cuenta del Admin de ESAT.
+// Sedes, estudiantes, auditoría y configuración son del Admin (panel general).
+Route::middleware(['auth', 'role:superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
+    Route::get('/', [SistemaController::class, 'index'])->name('dashboard');
+    Route::post('/sistema/correo-prueba', [SistemaController::class, 'correoPrueba'])->middleware('throttle:5,1')->name('sistema.correo');
+    Route::post('/sistema/mantenimiento', [SistemaController::class, 'mantenimiento'])->name('sistema.mantenimiento');
 
     Route::get('/administradores', [AdministradorController::class, 'index'])->name('administradores');
     Route::post('/administradores', [AdministradorController::class, 'store'])->name('administradores.store');
     Route::put('/administradores/{administrador}', [AdministradorController::class, 'update'])->name('administradores.update');
     Route::patch('/administradores/{administrador}/toggle', [AdministradorController::class, 'toggleActivo'])->name('administradores.toggle');
     Route::patch('/administradores/{administrador}/clave', [AdministradorController::class, 'restablecerClave'])->name('administradores.clave');
-
-    Route::get('/estudiantes', function () {
-        return view('superadmin.estudiantes');
-    })->name('estudiantes');
-
-    Route::get('/auditoria', function () {
-        return view('superadmin.auditoria');
-    })->name('auditoria');
-
-    Route::get('/configuracion', function () {
-        return view('superadmin.configuracion');
-    })->name('configuracion');
 });
 
 // ============ PANEL ADMIN ============
@@ -118,6 +116,9 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::post('docentes', [DocenteController::class, 'store'])->name('docentes.store');
     Route::put('docentes/{docente}', [DocenteController::class, 'update'])->name('docentes.update');
     Route::patch('docentes/{docente}/estado', [DocenteController::class, 'cambiarEstado'])->name('docentes.estado');
+    Route::patch('docentes/{docente}/documentos', [DocenteController::class, 'documento'])->name('docentes.documento');
+    Route::patch('docentes/{docente}/documentos/{documento}/revision', [DocenteController::class, 'revisarDocumento'])->name('docentes.documento.revision');
+    Route::get('docentes/{docente}/documentos/{documento}/archivo', [DocenteController::class, 'archivoDocumento'])->name('docentes.documento.archivo');
 
     // Panel "Grupos" (la tabla y la ruta se llaman cursos)
     Route::get('cursos', [GrupoController::class, 'index'])->name('cursos');
@@ -136,6 +137,8 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     // La cuenta (no la matrícula): un retirado o graduado puede dejar de entrar; con matrícula vigente sigue activa
     Route::patch('estudiantes/{estudiante}/estado', [EstudianteController::class, 'cambiarEstado'])->name('estudiantes.estado');
     Route::patch('estudiantes/{estudiante}/documentos/{documento}', [EstudianteController::class, 'documento'])->name('estudiantes.documento');
+    Route::patch('estudiantes/{estudiante}/documentos/{documento}/revision', [EstudianteController::class, 'revisarDocumento'])->name('estudiantes.documento.revision');
+    Route::get('estudiantes/{estudiante}/documentos/{documento}/archivo', [EstudianteController::class, 'archivoDocumento'])->name('estudiantes.documento.archivo');
 
     // Panel "Matrículas": programa + grupo, cambio de grupo, estado de la matrícula y pagos
     Route::get('matriculas', [MatriculaController::class, 'index'])->name('matriculas');
@@ -145,6 +148,7 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::patch('matriculas/{matricula}/descuento', [MatriculaController::class, 'descuento'])->name('matriculas.descuento');
     // El plan lo elige el estudiante desde su panel; si todavía no lo eligió, la secretaría (24-11-2026)
     Route::patch('matriculas/{matricula}/plan', [MatriculaController::class, 'plan'])->name('matriculas.plan');
+    Route::patch('matriculas/inscripciones/{inscripcion}/descartar', [MatriculaController::class, 'descartarInscripcion'])->name('matriculas.inscripciones.descartar');
     Route::post('matriculas/{matricula}/pagos', [PagoController::class, 'store'])->name('matriculas.pagos.store');
     Route::patch('matriculas/{matricula}/recaudos/{recaudo}/anular', [PagoController::class, 'anular'])->name('matriculas.pagos.anular');
     Route::get('matriculas/recibos/{recaudo}', [PagoController::class, 'recibo'])->name('matriculas.recibo');
@@ -152,13 +156,18 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::post('matriculas/{matricula}/devoluciones', [PagoController::class, 'devolucion'])->name('matriculas.devoluciones.store');
     Route::get('matriculas/devoluciones/{devolucion}', [PagoController::class, 'comprobanteDevolucion'])->name('matriculas.devolucion');
     Route::get('matriculas/{matricula}/constancia', [DocumentoController::class, 'constancia'])->name('matriculas.constancia');
+    // Diploma de grado de una carrera terminada (03-12-2026)
+    Route::post('matriculas/{matricula}/certificado', [MatriculaCertificadoController::class, 'subir'])->name('matriculas.certificado.subir');
+    Route::get('matriculas/{matricula}/certificado', [MatriculaCertificadoController::class, 'archivo'])->name('matriculas.certificado.archivo');
     Route::get('matriculas/{matricula}/paz-y-salvo', [DocumentoController::class, 'pazYSalvo'])->name('matriculas.paz-y-salvo');
 
     // Panel "Asistencia": solo consulta (la toma el docente)
     Route::get('asistencia', [AsistenciaController::class, 'index'])->name('asistencia');
 
-    // Panel "Calificaciones": solo consulta (la nota la pone el docente)
+    // Panel "Calificaciones": consulta (la nota la pone el docente) y asignar la repetición de un módulo perdido (01-12-2026)
     Route::get('calificaciones', [CalificacionController::class, 'index'])->name('calificaciones');
+    Route::post('calificaciones/{calificacion}/repeticiones', [CalificacionController::class, 'asignarRepeticion'])->whereNumber('calificacion')->name('calificaciones.repeticiones.store');
+    Route::delete('calificaciones/repeticiones/{repeticion}', [CalificacionController::class, 'quitarRepeticion'])->whereNumber('repeticion')->name('calificaciones.repeticiones.destroy');
 
     // Panel "Pagos" (Finanzas): cartera, pagos recibidos, resumen de caja, por programa y devoluciones.
     // Registrar y anular un pago usan las rutas de Matrículas (matriculas.pagos.store / matriculas.pagos.anular).
@@ -246,6 +255,7 @@ Route::middleware(['auth', 'role:admin_general', 'transaccion'])->prefix('genera
     Route::patch('comunicados/{comunicado}/archivar', [GeneralComunicadoController::class, 'archivar'])->name('comunicados.archivar');
     Route::delete('comunicados/{comunicado}', [GeneralComunicadoController::class, 'destroy'])->name('comunicados.destroy');
 
+    Route::get('certificados/{certificado}/archivo', [GeneralCertificadoController::class, 'archivo'])->name('certificados.archivo');
     Route::get('foro', [GeneralForoController::class, 'index'])->name('foro');
     Route::post('foro/temas', [GeneralForoController::class, 'store'])->name('foro.temas.store');
     Route::post('foro/temas/{tema}/responder', [GeneralForoController::class, 'responder'])->name('foro.responder');
@@ -270,12 +280,17 @@ Route::middleware(['auth', 'role:admin_general', 'transaccion'])->prefix('genera
 // ProfileController (docente/perfil).
 Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->name('docente.')->group(function () {
     Route::get('/', [DocenteInicioController::class, 'index'])->name('dashboard');
+    // Mis documentos (02-12-2026): los de su contratación, escaneados; la administración de su sede los revisa
+    Route::get('documentos', [DocenteDocumentoController::class, 'index'])->name('documentos');
+    Route::post('documentos', [DocenteDocumentoController::class, 'subir'])->middleware('throttle:10,1')->name('documentos.subir');
+    Route::get('documentos/{documento}/archivo', [DocenteDocumentoController::class, 'archivo'])->whereNumber('documento')->name('documentos.archivo');
     Route::get('grupos', [DocenteGrupoController::class, 'index'])->name('grupos');
     Route::get('asistencia', [DocenteAsistenciaController::class, 'index'])->name('asistencia');
     Route::post('asistencia/{curso}', [DocenteAsistenciaController::class, 'store'])->whereNumber('curso')->name('asistencia.guardar');
     Route::post('asistencia/{curso}/sin-clase', [DocenteAsistenciaController::class, 'sinClase'])->whereNumber('curso')->name('asistencia.sin_clase');
     Route::post('asistencia/{curso}/con-clase', [DocenteAsistenciaController::class, 'conClase'])->whereNumber('curso')->name('asistencia.con_clase');
     Route::get('notas', [DocenteNotaController::class, 'index'])->name('notas');
+    Route::patch('notas/{curso}/{modulo}/peso', [DocenteNotaController::class, 'peso'])->whereNumber(['curso', 'modulo'])->name('notas.peso');
     Route::post('notas/{curso}/{modulo}', [DocenteNotaController::class, 'store'])->whereNumber(['curso', 'modulo'])->name('notas.guardar');
 
     // Aula virtual: evaluaciones y actividades de sus grupos (AulaService); los estudiantes responden y entregan desde su panel
@@ -292,6 +307,9 @@ Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->n
     Route::delete('aula/materiales/{material}', [DocenteAulaController::class, 'eliminarMaterial'])->whereNumber('material')->name('aula.materiales.destroy');
     Route::get('aula/materiales/{material}/archivo', [DocenteAulaController::class, 'material'])->whereNumber('material')->name('aula.material');
     Route::patch('aula/entregas/{entrega}', [DocenteAulaController::class, 'calificar'])->whereNumber('entrega')->name('aula.calificar');
+    // Otra oportunidad para un estudiante (01-12-2026): otro intento de una evaluación o corrección de una entrega calificada
+    Route::post('aula/evaluaciones/{evaluacion}/otro-intento', [DocenteAulaController::class, 'otroIntento'])->whereNumber('evaluacion')->name('aula.otro_intento');
+    Route::post('aula/entregas/{entrega}/correccion', [DocenteAulaController::class, 'correccion'])->whereNumber('entrega')->name('aula.correccion');
     Route::get('aula/entregas/{entrega}/archivo', [DocenteAulaController::class, 'archivo'])->whereNumber('entrega')->name('aula.archivo');
 
     // Comunicados: los que le llegan (abrir uno lo marca leído) y los que publica a uno o varios de sus grupos
@@ -318,33 +336,42 @@ Route::middleware(['auth', 'role:docente', 'transaccion'])->prefix('docente')->n
 // el foro de su sede (ForoService). Su perfil es ProfileController (estudiante/perfil).
 Route::middleware(['auth', 'role:estudiante', 'transaccion'])->prefix('estudiante')->name('estudiante.')->group(function () {
     Route::get('/', [EstudianteInicioController::class, 'index'])->name('dashboard');
+    // Mis documentos (02-12-2026): los que pide la matrícula, escaneados; la administración de su sede los revisa
+    Route::get('documentos', [EstudianteDocumentoController::class, 'index'])->name('documentos');
+    // Mis certificados (03-12-2026): sus carreras terminadas con el diploma que sube la administración
+    Route::get('certificados', [EstudianteCertificadoController::class, 'index'])->name('certificados');
+    Route::get('certificados/{certificado}/archivo', [EstudianteCertificadoController::class, 'archivo'])->whereNumber('certificado')->name('certificados.archivo');
+    Route::post('documentos/{documento}', [EstudianteDocumentoController::class, 'subir'])->whereNumber('documento')->middleware('throttle:estudiante-publicar')->name('documentos.subir');
+    Route::get('documentos/{documento}/archivo', [EstudianteDocumentoController::class, 'archivo'])->whereNumber('documento')->name('documentos.archivo');
     Route::get('programa', [EstudianteProgramaController::class, 'index'])->name('programa');
 
     Route::get('aula', [EstudianteAulaController::class, 'index'])->name('aula');
-    Route::post('aula/evaluaciones/{evaluacion}/iniciar', [EstudianteAulaController::class, 'iniciar'])->whereNumber('evaluacion')->name('aula.iniciar');
-    Route::post('aula/evaluaciones/{evaluacion}/respuestas', [EstudianteAulaController::class, 'responder'])->whereNumber('evaluacion')->name('aula.responder');
-    Route::post('aula/actividades/{actividad}/entrega', [EstudianteAulaController::class, 'entregar'])->whereNumber('actividad')->name('aula.entregar');
+    // Escrituras con límite de frecuencia por estudiante (AppServiceProvider::limitarEscrituras, ES14)
+    Route::post('aula/evaluaciones/{evaluacion}/iniciar', [EstudianteAulaController::class, 'iniciar'])->whereNumber('evaluacion')->middleware('throttle:estudiante')->name('aula.iniciar');
+    Route::post('aula/evaluaciones/{evaluacion}/respuestas', [EstudianteAulaController::class, 'responder'])->whereNumber('evaluacion')->middleware('throttle:estudiante')->name('aula.responder');
+    Route::post('aula/actividades/{actividad}/entrega', [EstudianteAulaController::class, 'entregar'])->whereNumber('actividad')->middleware('throttle:estudiante-publicar')->name('aula.entregar');
     Route::get('aula/entregas/{entrega}/archivo', [EstudianteAulaController::class, 'archivo'])->whereNumber('entrega')->name('aula.archivo');
     Route::get('aula/actividades/{actividad}/guia', [EstudianteAulaController::class, 'guia'])->whereNumber('actividad')->name('aula.guia');
     Route::get('aula/materiales/{material}/archivo', [EstudianteAulaController::class, 'material'])->whereNumber('material')->name('aula.material');
 
     Route::get('pagos', [EstudiantePagoController::class, 'index'])->name('pagos');
-    Route::post('pagos/plan', [EstudiantePagoController::class, 'plan'])->name('pagos.plan');
+    Route::post('pagos/plan', [EstudiantePagoController::class, 'plan'])->middleware('throttle:estudiante')->name('pagos.plan');
 
     Route::get('comunicados', [EstudianteComunicadoController::class, 'index'])->name('comunicados');
-    Route::post('comunicados/{comunicado}/leido', [EstudianteComunicadoController::class, 'leido'])->whereNumber('comunicado')->name('comunicados.leido');
+    Route::post('comunicados/{comunicado}/leido', [EstudianteComunicadoController::class, 'leido'])->whereNumber('comunicado')->middleware('throttle:estudiante')->name('comunicados.leido');
     Route::get('comunicados/{comunicado}/adjunto', [EstudianteComunicadoController::class, 'adjunto'])->whereNumber('comunicado')->name('comunicados.adjunto');
 
     Route::get('foro', [EstudianteForoController::class, 'index'])->name('foro');
-    Route::post('foro/temas', [EstudianteForoController::class, 'tema'])->name('foro.tema');
-    Route::post('foro/temas/{tema}/mensajes', [EstudianteForoController::class, 'responder'])->whereNumber('tema')->name('foro.responder');
-    Route::post('foro/mensajes/{mensaje}/reportes', [EstudianteForoController::class, 'reportar'])->whereNumber('mensaje')->name('foro.reportar');
+    Route::post('foro/temas', [EstudianteForoController::class, 'tema'])->middleware('throttle:estudiante-publicar')->name('foro.tema');
+    Route::post('foro/temas/{tema}/mensajes', [EstudianteForoController::class, 'responder'])->whereNumber('tema')->middleware('throttle:estudiante-publicar')->name('foro.responder');
+    Route::post('foro/mensajes/{mensaje}/reportes', [EstudianteForoController::class, 'reportar'])->whereNumber('mensaje')->middleware('throttle:estudiante-publicar')->name('foro.reportar');
     Route::get('foro/mensajes/{mensaje}/adjunto', [EstudianteForoController::class, 'adjunto'])->whereNumber('mensaje')->name('foro.adjunto');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'transaccion'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    // Pide la contraseña actual para cambiar el correo: con límite, para no probar claves con una sesión ajena abierta
+    Route::patch('/profile', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
     // Sin "eliminar mi cuenta": borraría en cascada matrículas, pagos y recibos. Desactivar es del admin.
 });
 

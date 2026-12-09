@@ -14,7 +14,7 @@
     var VISTA_KEY = 'esat.admin.foro.vista';
     var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     var CAT = { academico: 'Dudas académicas', practicas: 'Prácticas y salidas', tramites: 'Trámites y pagos', vida: 'Vida en la sede' };
-    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo' };
+    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo', g: 'Admin' };
     var MAX_TXT = 3000, MAX_ADJ = 5 * 1024 * 1024;
 
     /* ── Utilidades ───────────────────────────── */
@@ -340,7 +340,7 @@
         var cls = 'for-msg' + (i === 0 ? ' is-primero' : '') + (oculto ? ' is-oculto' : '') + (!oculto && ps.length ? ' is-reportado' : '') + (foco === m.id ? ' is-foco' : '');
         var html = '<li class="' + cls + '" id="for-msg-' + m.id + '"><span class="for-av r-' + p.rol + '" aria-hidden="true">' + esc(iniciales(p.nombre)) + '</span><div class="for-min0">' +
             '<div class="for-msg-cab"><div class="for-msg-quien"><span class="for-msg-nombre">' + esc(p.nombre) + '</span> ' + rolHtml(m.autor) +
-                (p.detalle && p.rol !== 'x' ? '<div class="for-msg-det">' + esc(p.detalle) + '</div>' : '') + '</div>' +
+                (p.detalle && p.rol !== 'x' && p.rol !== 'g' ? '<div class="for-msg-det">' + esc(p.detalle) + '</div>' : '') + '</div>' +
                 '<span class="for-msg-fecha">' + cuando(m.fecha) + '</span></div>' +
             '<p class="for-msg-texto">' + esc(m.texto) + '</p>' + (m.adjunto ? adjuntoHtml(m.adjunto) : '');
         if (oculto) {
@@ -594,29 +594,15 @@
         if (modal.classList.contains('is-open')) cerrarModal(); else cerrarCajon();
     }, true);
 
-    /* ═══════════ Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ═══════════ */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    document.getElementById('for-exportar').addEventListener('click', function () {
+    /* ═══════════ Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ═══════════ */
+    ADM_EXPORTAR.conectar(document.getElementById('for-exportar'), function () {
         var filas = [['Tema', 'Categoría', 'Abierto por', 'Rol', 'Fecha', 'Respuestas', 'Última actividad', 'Estado', 'Fijado', 'Reportes por revisar']]
             .concat(items.map(function (t) {
                 var p = persona(t.mensajes[0].autor);
                 return [t.titulo, CAT[t.categoria], p.nombre, ROL[p.rol], t.mensajes[0].fecha, respuestas(t), ultimo(t).fecha, t.cerrado ? 'Cerrado' : 'Abierto', t.fijado ? 'Sí' : 'No', reportesTema(t)];
             }));
-        var csv = '﻿' + filas.map(function (r) { return r.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombre = 'foro-temas-' + HOY + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        var n = filas.length - 1;
-        toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-    });
+        return { base: 'foro-temas-' + HOY, titulo: 'Temas del foro', filas: filas };
+    }, toast);
 
     /* Inicializar */
     refrescar();

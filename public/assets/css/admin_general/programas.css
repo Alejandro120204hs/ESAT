@@ -292,3 +292,7 @@
 @media (max-width: 600px) { .prg-malla-edit li { grid-template-columns: 26px minmax(0, 1fr) 80px; } .prg-mod-acc { grid-column: 2 / -1; } }
 @media (prefers-reduced-motion: reduce) { .prg-switch-track, .prg-switch-track::after { transition: none; } }
 .prg-table .prg-mala { color: var(--red); font-weight: 700; }
+
+/* Carreras del afiche sin precio, duración ni malla (03-12-2026; pendiente = naranja) */
+.prg-pendiente { display: inline-flex; padding: 2px 9px; border-radius: 999px; background: #FDF0E4; color: #A4531A; font-size: 0.78rem; font-weight: 700; }
+.prg-aviso-completar { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #FDF0E4; color: #7A3E12; font-size: 0.86rem; line-height: 1.5; }

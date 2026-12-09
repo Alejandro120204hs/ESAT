@@ -1,4 +1,5 @@
-/* ESAT — Admin: Calificaciones (solo consulta: la nota la pone el docente) */
+/* ESAT — Admin: Calificaciones (la nota la pone el docente). Lo único que escribe: en qué otro grupo repite un estudiante
+   el módulo que perdió también en la habilitación (01-12-2026, CalificacionService::asignarRepeticion). */
 (function () {
     'use strict';
 
@@ -8,12 +9,14 @@
     var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     var ESTADO_LBL = {
         aprobado: 'Aprobado', habilito: 'Aprobado en habilitación', por_habilitar: 'Perdido · puede habilitar',
-        reprobado: 'Perdió la habilitación', sin_nota: 'Sin nota del docente', en_curso: 'En curso', por_iniciar: 'Por cursar',
+        reprobado: 'Perdido · debe repetirlo', repite: 'Lo está repitiendo', repitio: 'Aprobado al repetirlo',
+        sin_nota: 'Sin nota del docente', en_curso: 'En curso', parcial: 'Nota parcial (el módulo no ha terminado)', por_iniciar: 'Por cursar',
         no_cursado: 'No lo cursó en este grupo'
     };
     var ESTADO_TAG = {
         aprobado: 'app-status-active', habilito: 'app-status-active', por_habilitar: 'app-status-warn',
-        reprobado: 'app-status-danger', sin_nota: 'app-status-warn', en_curso: 'app-status-muted', por_iniciar: 'app-status-muted',
+        reprobado: 'app-status-danger', repite: 'app-status-warn', repitio: 'app-status-active',
+        sin_nota: 'app-status-warn', en_curso: 'app-status-muted', parcial: 'app-status-muted', por_iniciar: 'app-status-muted',
         no_cursado: 'app-status-muted'
     };
     var SITUACION = {
@@ -21,7 +24,8 @@
         graduado:  ['app-status-active', 'Graduado'],
         al_dia:    ['app-status-muted', 'Al día'],
         habilitar: ['app-status-warn', 'Por habilitar'],
-        reprobado: ['app-status-danger', 'Perdió la habilitación'],
+        reprobado: ['app-status-danger', 'Debe repetir un módulo'],
+        repite:    ['app-status-warn', 'Repitiendo un módulo'],
         sin_notas: ['app-status-muted', 'Sin notas aún']
     };
 
@@ -41,7 +45,8 @@
     function primerNombre(n) { return (n || '').split(' ')[0]; }
     function waLink(tel, texto) { return 'https://wa.me/57' + String(tel || '').replace(/\D/g, '') + (texto ? '?text=' + encodeURIComponent(texto) : ''); }
     function lista(t) { return t.length > 1 ? t.slice(0, -1).join(', ') + ' y ' + t[t.length - 1] : (t[0] || ''); }
-    function final(x) { return x == null ? null : (x.h != null ? x.h : x.n); }
+    // La que cuenta: la de la repetición si ya la calificaron, si no la habilitación, si no la nota (Calificacion::notaFinal)
+    function final(x) { return x == null ? null : (x.r && x.r.nota != null ? x.r.nota : (x.h != null ? x.h : x.n)); }
     function situacionTag(s) { return '<span class="app-status-tag ' + SITUACION[s][0] + '">' + SITUACION[s][1] + '</span>'; }
     function estadoTag(s) { return '<span class="app-status-tag ' + ESTADO_TAG[s] + '">' + ESTADO_LBL[s] + '</span>'; }
     var ICON = {
@@ -322,12 +327,14 @@
     }
     function notaTag(v, sufijo) { return '<span class="app-status-tag app-status-' + ({ ok: 'active', warn: 'warn', bad: 'danger', none: 'muted' })[tono(v)] + '">' + (v == null ? 'Sin notas' : fmt(v) + ' ' + sufijo) + '</span>'; }
     function celda(x, estado, titulo) {
-        var txt = (x && estado !== 'sin_nota') ? fmt(final(x)) + (x.h != null ? '<sup>H</sup>' : '') : (estado === 'sin_nota' ? '' : '·');
+        var txt = (x && estado !== 'sin_nota') ? fmt(final(x)) + (x.r && x.r.nota != null ? '<sup>R</sup>' : (x.h != null ? '<sup>H</sup>' : '')) : (estado === 'sin_nota' ? '' : '·');
         return '<span class="cal-celda cal-c-' + estado + '" title="' + esc(titulo) + '">' + txt + '</span>';
     }
     function detalleNota(x) {
         if (!x) return '';
-        return x.h != null ? 'Nota ' + fmt(x.n) + ' · habilitación ' + fmt(x.h) : 'Nota ' + fmt(x.n);
+        var t = x.h != null ? 'Nota ' + fmt(x.n) + ' · habilitación ' + fmt(x.h) : 'Nota ' + fmt(x.n);
+        if (x.r) t += ' · repetición en el ' + x.r.grupo + (x.r.nota != null ? ': ' + fmt(x.r.nota) : ' (en curso)');
+        return t;
     }
 
     /* Mensaje de WhatsApp para recordarle al docente los módulos sin nota */
@@ -387,7 +394,9 @@
             '<span>' + celda({ n: 4.2, h: null }, 'aprobado', '') + 'Aprobado</span>' +
             '<span>' + celda({ n: 2.6, h: 3.4 }, 'habilito', '') + 'Aprobó en habilitación</span>' +
             '<span>' + celda({ n: 2.5, h: null }, 'por_habilitar', '') + 'Perdido, puede habilitar</span>' +
-            '<span>' + celda({ n: 2.1, h: 2.4 }, 'reprobado', '') + 'Perdió la habilitación</span>' +
+            '<span>' + celda({ n: 2.1, h: 2.4 }, 'reprobado', '') + 'Debe repetirlo</span>' +
+            '<span>' + celda({ n: 2.1, h: 2.4 }, 'repite', '') + 'Lo está repitiendo</span>' +
+            '<span>' + celda({ n: 2.1, h: 2.4, r: { nota: 3.6 } }, 'repitio', '') + 'Aprobó al repetirlo</span>' +
             '<span>' + celda(null, 'sin_nota', '') + 'Sin nota del docente</span></div></div>';
 
         dwBody.innerHTML = html;
@@ -429,7 +438,7 @@
         if (!e) return;
         opts = opts || {};
         var g = grupoPorId[e.grupo_id];
-        var perdidos = e.por_habilitar + e.reprobados;
+        var perdidos = e.por_habilitar + e.reprobados + (e.repiten || 0);
 
         cabecera(iniciales(e.nombres, e.apellidos), g.sigla, e.nombres + ' ' + e.apellidos,
             e.tipo_doc + ' ' + e.documento + ' · ' + g.programa + ' · ' + g.grupo, situacionTag(e.situacion));
@@ -444,7 +453,9 @@
             return g.modulos.map(function (m, i) { return e.estados[i] === estado ? '<strong>' + esc(m.nombre) + '</strong> (' + fmt(e.notas[i].n) + ')' : null; }).filter(Boolean);
         };
         if (e.reprobados) {
-            html += aviso('is-rojo', ICON.alerta, 'Perdió la habilitación de ' + lista(nombresDe('reprobado')) + '. Sin ' + (e.reprobados === 1 ? 'ese módulo aprobado' : 'esos módulos aprobados') + ' no puede graduarse.');
+            html += aviso('is-rojo', ICON.alerta, 'Perdió ' + lista(nombresDe('reprobado')) + ' también en la habilitación' +
+                (e.repiten ? ' o en la repetición' : '') + ': debe ' + (e.reprobados === 1 ? 'repetirlo' : 'repetirlos') + ' en otro grupo de la carrera, sin costo. ' +
+                'Asígnale el grupo abajo, en el módulo. Sin ' + (e.reprobados === 1 ? 'ese módulo aprobado' : 'esos módulos aprobados') + ' no puede graduarse.');
         }
         if (e.por_habilitar) {
             html += aviso('', ICON.alerta, 'Perdió ' + lista(nombresDe('por_habilitar')) + '. Tiene derecho a una habilitación por módulo; la nota la registra el docente.',
@@ -465,14 +476,17 @@
         html += '<div><div class="cal-seccion-titulo">Notas por módulo</div><ol class="cal-modulos">' +
             g.modulos.map(function (m, i) {
                 var x = e.notas[i], s = e.estados[i];
+                var detalle = '';
+                if (x && x.r && x.r.nota != null) detalle = 'Habilitación <s>' + fmt(x.h) + '</s> · repitió en el ' + esc(x.r.grupo);
+                else if (x && x.h != null) detalle = 'Nota <s>' + fmt(x.n) + '</s> · ' + (s === 'habilito' ? 'habilitó' : 'en habilitación');
                 var der = x
                     ? '<span class="cal-mod-grande cal-tono-' + tono(final(x)) + '">' + fmt(final(x)) + '</span>' +
-                      (x.h != null ? '<span class="cal-mod-detalle">Nota <s>' + fmt(x.n) + '</s> · ' + (s === 'reprobado' ? 'en habilitación' : 'habilitó') + '</span>' : '') + estadoTag(s)
+                      (detalle ? '<span class="cal-mod-detalle">' + detalle + '</span>' : '') + estadoTag(s)
                     : estadoTag(s);
-                return '<li><span class="cal-malla-n">' + (i + 1) + '</span>' +
+                return '<li class="cal-mod-li"><div class="cal-mod-fila"><span class="cal-malla-n">' + (i + 1) + '</span>' +
                     '<div class="cal-min0"><div class="cal-malla-nombre">' + esc(m.nombre) + '</div>' +
                     '<div class="cal-malla-sub">' + esc(m.ini_txt) + ' – ' + esc(m.fin_txt) + ' · ' + m.horas + ' h · ' + esc(g.docente) + '</div></div>' +
-                    '<div class="cal-mod-nota">' + der + '</div></li>';
+                    '<div class="cal-mod-nota">' + der + '</div></div>' + repeticionHtml(x, s, i) + '</li>';
             }).join('') + '</ol></div>';
 
         html += '<div class="cal-acciones-fila">' +
@@ -484,6 +498,93 @@
         else { actual = { tipo: 'estudiante', id: id }; drawer.classList.remove('is-ancho'); }
         document.getElementById('cal-ver-grupo').addEventListener('click', function () { abrirGrupo(g.id, { desdeCajon: true }); });
         document.getElementById('cal-ver-cert').addEventListener('click', function () { abrirCert(e.id); });
+        conectarRepeticion(e);
+    }
+
+    /* ── Repetir un módulo perdido (01-12-2026) ──
+       Perdido también en la habilitación (o en la repetición): se elige el grupo de la carrera donde lo repite, sin costo.
+       Lo está repitiendo: dónde y cuándo, y "Quitar" mientras el módulo no empiece allá. */
+    function repeticionHtml(x, s, i) {
+        if (!x) return '';
+        if (s === 'repite') {
+            var r = x.r;
+            return '<div class="cal-rep is-asignada"><p>Lo repite en el <strong>' + esc(r.grupo) + '</strong> (' + esc(r.codigo) + '): ese docente lo tiene en su lista en las clases del módulo y le pone la nota.</p>' +
+                '<button type="button" class="cal-link" data-quitar-rep="' + r.id + '">Quitar</button></div>';
+        }
+        if (s !== 'reprobado' || !x.opciones) return '';
+        if (!x.opciones.length) {
+            return '<div class="cal-rep"><p>Ningún grupo de la carrera va a dictar este módulo más adelante. Abre uno en Grupos para que pueda repetirlo.</p></div>';
+        }
+        return '<div class="cal-rep" data-rep="' + i + '"><button type="button" class="cal-btn cal-btn-primary cal-btn-sm" data-abrir-rep="' + i + '">Asignar repetición</button>' +
+            '<fieldset class="cal-rep-form" hidden><legend>¿En qué grupo lo repite?</legend>' +
+            x.opciones.map(function (o, k) {
+                return '<label class="cal-rep-op"><input type="radio" name="cal-rep-' + i + '" value="' + o.id + '"' + (k === 0 ? ' checked' : '') + '>' +
+                    '<span><strong>' + esc(o.nombre) + '</strong> · ' + esc(o.codigo) + ' · ' + esc(o.jornada) + '<small>El módulo va del ' + esc(fechaCorta(o.ini)) + ' al ' + esc(fechaCorta(o.fin)) +
+                    (o.docente ? ' · ' + esc(o.docente) : ' · sin docente') + '</small></span></label>';
+            }).join('') +
+            '<p class="cal-rep-err" role="alert" hidden></p>' +
+            '<div class="cal-rep-acc"><button type="button" class="cal-btn cal-btn-primary cal-btn-sm" data-guardar-rep="' + x.cid + '">Asignar</button>' +
+            '<button type="button" class="cal-btn cal-btn-ghost cal-btn-sm" data-cancelar-rep>Cancelar</button></div></fieldset></div>';
+    }
+    function fechaCorta(iso) { var p = iso.split('-'); return +p[2] + ' ' + MESES[+p[1] - 1].slice(0, 3); }
+
+    var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    function enviar(url, metodo, cuerpo) {
+        return fetch(url, {
+            method: metodo, credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF, 'X-Requested-With': 'XMLHttpRequest' },
+            body: cuerpo ? JSON.stringify(cuerpo) : null
+        }).then(function (r) {
+            if (r.status === 401 || r.status === 419) { window.location.reload(); return { ok: false, mensaje: 'Tu sesión terminó.' }; }
+            return r.json().catch(function () { return {}; }).then(function (d) {
+                if (r.ok) return d;
+                var errores = d.errors ? Object.keys(d.errors).map(function (k) { return d.errors[k][0]; }) : [];
+                return { ok: false, mensaje: errores[0] || d.message || 'No se pudo guardar. Inténtalo de nuevo.' };
+            });
+        }).catch(function () { return { ok: false, mensaje: 'No hay conexión. Inténtalo de nuevo.' }; });
+    }
+    // Después de guardar: recarga (las cifras salen del servidor) y vuelve a abrir la ficha con el aviso
+    var VOLVER_KEY = 'esat.admin.calificaciones.volver';
+    function recargar(e, mensaje) {
+        try { sessionStorage.setItem(VOLVER_KEY, JSON.stringify({ est: e.id, msg: mensaje })); } catch (err) {}
+        window.location.reload();
+    }
+    function conectarRepeticion(e) {
+        dwBody.querySelectorAll('[data-abrir-rep]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var caja = b.closest('.cal-rep'), form = caja.querySelector('.cal-rep-form');
+                b.hidden = true; form.hidden = false;
+                form.querySelector('input').focus();
+            });
+        });
+        dwBody.querySelectorAll('[data-cancelar-rep]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var caja = b.closest('.cal-rep');
+                caja.querySelector('.cal-rep-form').hidden = true;
+                caja.querySelector('[data-abrir-rep]').hidden = false;
+                caja.querySelector('[data-abrir-rep]').focus();
+            });
+        });
+        dwBody.querySelectorAll('[data-guardar-rep]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var caja = b.closest('.cal-rep'), err = caja.querySelector('.cal-rep-err');
+                var sel = caja.querySelector('input[type=radio]:checked');
+                b.disabled = true; err.hidden = true;
+                enviar(DATA.rutas.repetir.replace('__ID__', b.dataset.guardarRep), 'POST', { curso_id: sel ? +sel.value : null }).then(function (r) {
+                    if (r.ok) { recargar(e, r.mensaje); return; }
+                    b.disabled = false; err.textContent = r.mensaje; err.hidden = false;
+                });
+            });
+        });
+        dwBody.querySelectorAll('[data-quitar-rep]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                b.disabled = true;
+                enviar(DATA.rutas.quitar.replace('__ID__', b.dataset.quitarRep), 'DELETE').then(function (r) {
+                    if (r.ok) { recargar(e, r.mensaje); return; }
+                    b.disabled = false; toast(r.mensaje);
+                });
+            });
+        });
     }
 
     /* ── Certificado de notas ─────────────────── */
@@ -492,7 +593,8 @@
     var certFoco = null;
     var RESULTADO = {
         aprobado: 'Aprobado', habilito: 'Aprobado (H)', por_habilitar: 'No aprobado', reprobado: 'No aprobado',
-        sin_nota: 'Pendiente', en_curso: 'En curso', por_iniciar: 'Por cursar', no_cursado: 'Pendiente'
+        repite: 'En repetición', repitio: 'Aprobado (R)',
+        sin_nota: 'Pendiente', en_curso: 'En curso', parcial: 'En curso', por_iniciar: 'Por cursar', no_cursado: 'Pendiente'
     };
     function fechaLarga(iso) { var p = iso.split('-'); return +p[2] + ' de ' + MESES[+p[1] - 1] + ' de ' + p[0]; }
 
@@ -512,7 +614,7 @@
                     '<td class="num">' + (x ? fmt(final(x)) : '—') + '</td><td>' + RESULTADO[e.estados[i]] + '</td></tr>';
             }).join('') +
             '</tbody><tfoot><tr><td></td><td>Promedio acumulado · ' + e.aprobados + ' de ' + e.total + ' módulos aprobados</td><td class="num">' + horas + ' h</td><td class="num">' + fmt(e.prom) + '</td><td></td></tr></tfoot></table>' +
-            '<p class="cal-hoja-nota">Escala de calificación de 1,0 a 5,0; nota mínima aprobatoria 3,0. (H): aprobado en habilitación. ' +
+            '<p class="cal-hoja-nota">Escala de calificación de 1,0 a 5,0; nota mínima aprobatoria 3,0. (H): aprobado en habilitación. (R): aprobado al repetir el módulo. ' +
             'El promedio solo incluye los módulos con nota registrada.</p>' +
             '<div class="cal-hoja-firma">Firma y sello<span>Escuela Nacional de Educación ESAT</span></div>';
 
@@ -528,13 +630,7 @@
     certEl.querySelectorAll('[data-cert-cerrar]').forEach(function (b) { b.addEventListener('click', cerrarCert); });
     document.getElementById('cal-cert-imprimir').addEventListener('click', function () { window.print(); });
 
-    /* ── Exportar lo que se ve con los filtros (CSV con ; y BOM para las tildes) ── */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
+    /* ── Exportar lo que se ve con los filtros a Excel, Word o PDF (menú de exportar.js) ── */
     function csvNota(v) { return v == null ? '' : fmt(v); }
     var EXPORT = {
         grupos: function () {
@@ -559,24 +655,21 @@
                 }));
         }
     };
+    var TITULO_EXPORT = { grupos: 'Calificaciones por grupo', estudiantes: 'Calificaciones por estudiante' };
     document.querySelectorAll('[data-exportar]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var vista = btn.dataset.exportar;
-            var filas = EXPORT[vista]();
-            var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-            var hoy = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-            var nombre = 'calificaciones-' + vista + '-' + hoy.getFullYear() + '-' + dd(hoy.getMonth() + 1) + '-' + dd(hoy.getDate()) + '.csv';
-            var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-            var a = document.createElement('a');
-            a.href = url; a.download = nombre;
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-            var n = filas.length - 1;
-            toast('Se descargó ' + nombre + ' con ' + n + (n === 1 ? ' fila.' : ' filas.'));
-        });
+        var vista = btn.dataset.exportar;
+        ADM_EXPORTAR.conectar(btn, function () {
+            return { base: 'calificaciones-' + vista + '-' + ADM_EXPORTAR.hoy(), titulo: TITULO_EXPORT[vista], filas: EXPORT[vista]() };
+        }, toast);
     });
 
     /* Inicializar */
     tGrupos.aplicar();
     tEst.aplicar();
+    // Volver de asignar o quitar una repetición: la ficha del estudiante y el aviso
+    try {
+        var volver = JSON.parse(sessionStorage.getItem(VOLVER_KEY) || 'null');
+        sessionStorage.removeItem(VOLVER_KEY);
+        if (volver && estPorId[volver.est]) { abrirEstudiante(volver.est); toast(volver.msg); }
+    } catch (err) {}
 }());

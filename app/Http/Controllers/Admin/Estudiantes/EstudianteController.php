@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin\Estudiantes;
 
+use App\Services\Academico\DocumentosService;
+use App\Http\Requests\Admin\Estudiantes\RevisionRequest;
 use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Estudiantes\EstudianteRequest;
@@ -130,10 +132,33 @@ class EstudianteController extends Controller
             return response()->json(['ok' => true, 'entregado' => $entregado]);
         }
         $documento->update(['entregado_en' => $entregado ? now() : null]);
+        // Recibido en papel mientras había un archivo esperando: ese archivo queda revisado (02-12-2026)
+        if ($entregado) {
+            DocumentosService::cerrarRevision($documento, auth()->user());
+        }
 
         Auditoria::registrar('editar', $estudiante, ($entregado ? 'Recibió' : 'Marcó como pendiente')." «{$documento->documento}» de {$estudiante->name}.");
 
         return response()->json(['ok' => true, 'entregado' => $entregado]);
+    }
+
+    /** Aprueba o rechaza (con motivo) el documento que el estudiante subió escaneado desde su panel (02-12-2026). */
+    public function revisarDocumento(RevisionRequest $request, User $estudiante, EstudianteDocumento $documento, DocumentosService $documentos): JsonResponse
+    {
+        $this->asegurarEstudiante($estudiante);
+        abort_unless($documento->estudiante_id === $estudiante->id, 404);
+        $d = $documentos->revisarEstudiante($estudiante, $documento, $request->boolean('aprobar'), $request->input('motivo'), auth()->user());
+
+        return response()->json(['ok' => true, 'documento' => $d->datos(), 'mensaje' => $request->boolean('aprobar')
+            ? "Aprobaste «{$d->documento}»." : "Rechazaste «{$d->documento}»: le llega el motivo para que suba otro."]);
+    }
+
+    public function archivoDocumento(User $estudiante, EstudianteDocumento $documento, DocumentosService $documentos)
+    {
+        $this->asegurarEstudiante($estudiante);
+        abort_unless($documento->estudiante_id === $estudiante->id, 404);
+
+        return $documentos->descargar($documento);
     }
 
     /* ── Auxiliares ── */
@@ -168,6 +193,9 @@ class EstudianteController extends Controller
             'apellidos'     => $e->apellidos,
             'tipo_doc'      => $e->tipo_documento,
             'documento'     => $e->numero_documento,
+            'fecha_exp'     => $e->fecha_expedicion?->format('Y-m-d'),
+            'depto_exp'     => $e->departamento_expedicion,
+            'lugar_exp'     => $e->lugar_expedicion,
             'fecha_nac'     => $e->fecha_nacimiento?->format('Y-m-d'),
             'tipo_periodo'  => $m?->programa->tipo_periodo,
             'depto_nac'     => $e->departamento_nacimiento,
@@ -189,7 +217,7 @@ class EstudianteController extends Controller
             'fecha_ingreso' => $e->created_at->format('Y-m-d'),
             'contacto'      => $e->contactoEmergencia?->paraVista(),
             'asistencia'    => $this->estudiantes->porcentajeAsistencia($e, $grupo, $m),
-            'documentos'    => $e->documentos->map(fn ($d) => ['id' => $d->id, 'nombre' => $d->documento, 'entregado' => (bool) $d->entregado_en])->values(),
+            'documentos'    => $e->documentos->map->datos()->values(),
             'documentos_pendientes' => $e->documentos->whereNull('entregado_en')->pluck('documento')->values(),
             'trayectoria'   => $this->estudiantes->trayectoria($e),
         ], $pagos);

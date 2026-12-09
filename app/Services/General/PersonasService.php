@@ -24,7 +24,7 @@ class PersonasService
     {
         $lista = User::where('role', RolUsuario::Estudiante)->when($sedeId, fn ($q) => $q->where('sede_id', $sedeId))
             ->with(['contactoEmergencia', 'asistencias', 'cursosComoEstudiante',
-                'matriculas' => fn ($q) => $q->with(['programa', 'pagos.recaudos', 'recaudos', 'curso'])])
+                'matriculas' => fn ($q) => $q->with(['programa', 'pagos.recaudos', 'recaudos', 'curso', 'certificado'])])
             ->orderBy('nombres')->orderBy('apellidos')->get();
 
         $vigentes = $lista->map(fn (User $e) => $this->estudiantes->matriculaVigente($e))->filter();
@@ -44,6 +44,12 @@ class PersonasService
                 'ciudad'                  => (string) $e->ciudad_residencia,
                 'activo'                  => (bool) $e->activo,
                 'contacto'                => $e->contactoEmergencia?->paraVista(),
+                // Carreras terminadas con su diploma de grado (03-12-2026)
+                'terminadas'              => $e->matriculas->where('estado', 'graduado')->sortByDesc('estado_fecha')->map(fn ($mat) => [
+                    'programa' => $mat->programa->nombre, 'grado' => $mat->estado_fecha?->toDateString(),
+                    'certificado' => $mat->certificado ? ['numero' => $mat->certificado->numero,
+                        'url' => route('general.certificados.archivo', $mat->certificado)] : null,
+                ])->values()->all(),
             ];
             if (! $m) {
                 return $base + ['estado' => 'sin_matricula', 'programa' => null, 'programa_id' => null, 'grupo' => null, 'pago' => 'sin_matricula',
@@ -174,6 +180,9 @@ class PersonasService
             'fecha_nacimiento' => $u->fecha_nacimiento?->toDateString(),
             'tipo_documento'   => $u->tipo_documento,
             'numero_documento' => (string) $u->numero_documento,
+            'fecha_expedicion'        => $u->fecha_expedicion?->toDateString(),
+            'departamento_expedicion' => $u->departamento_expedicion,
+            'lugar_expedicion'        => $u->lugar_expedicion,
             'telefono'         => (string) $u->telefono,
             'email'            => $u->email,
         ];

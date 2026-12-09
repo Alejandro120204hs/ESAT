@@ -2,8 +2,11 @@
 
 namespace App\Services\Inicio;
 
+use App\Enums\RolUsuario;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\DocenteDocumento;
+use App\Models\Academico\EstudianteDocumento;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Comunicacion\ForoReporte;
 use App\Models\Finanzas\Matricula;
@@ -258,12 +261,39 @@ class InicioService
             $tareas[] = ['titulo' => $cal['por_habilitar'].($cal['por_habilitar'] === 1 ? ' estudiante por habilitar' : ' estudiantes por habilitar'),
                 'meta' => 'Módulos perdidos con la habilitación pendiente', 'tag' => 'Académico', 'color' => 'green', 'url' => route('admin.calificaciones')];
         }
+        // Docentes activos con documentos de la contratación pendientes o vencidos (solo aviso, 01-12-2026)
+        $docs = User::where('role', RolUsuario::Docente)->where('sede_id', $sedeId)
+            ->whereHas('docentePerfil', fn ($q) => $q->where('estado', 'activo'))->with('documentosDocente')->get()
+            ->map(fn (User $d) => DocenteDocumento::de($d->documentosDocente, $hoy))->filter(fn ($x) => $x['faltan'] > 0);
+        if ($docs->isNotEmpty()) {
+            $vencidos = $docs->sum('vencidos');
+            $tareas[] = ['titulo' => $docs->count().($docs->count() === 1 ? ' docente con documentos pendientes' : ' docentes con documentos pendientes'),
+                'meta' => $vencidos ? $vencidos.($vencidos === 1 ? ' antecedente vencido' : ' antecedentes vencidos') : 'Revísalos en su ficha',
+                'tag' => 'Docentes', 'color' => 'orange', 'url' => route('admin.docentes')];
+        }
+        // Inscripciones en línea que esperan matrícula (03-12-2026)
+        $insc = \App\Models\Academico\Inscripcion::where('sede_id', $sedeId)->where('estado', 'pendiente')->count();
+        if ($insc) {
+            $tareas[] = ['titulo' => $insc.($insc === 1 ? ' inscripción en línea por atender' : ' inscripciones en línea por atender'),
+                'meta' => 'Se inscribieron desde la página: matricúlalos cuando entreguen sus documentos',
+                'tag' => 'Inscripciones', 'color' => 'orange', 'url' => route('admin.matriculas').'?vista=pendientes'];
+        }
+        // Documentos que estudiantes y docentes subieron escaneados y nadie ha revisado (02-12-2026)
+        $porRevisar = fn ($q) => $q->whereNotNull('archivo_path')->whereNull('revisado_en');
+        $revEst = $porRevisar(EstudianteDocumento::query())->whereHas('estudiante', fn ($q) => $q->where('sede_id', $sedeId))->count();
+        $revDoc = $porRevisar(DocenteDocumento::query())->whereHas('docente', fn ($q) => $q->where('sede_id', $sedeId))->count();
+        if ($revEst + $revDoc) {
+            $tareas[] = ['titulo' => ($revEst + $revDoc).(($revEst + $revDoc) === 1 ? ' documento por revisar' : ' documentos por revisar'),
+                'meta' => implode(' · ', array_filter([$revEst ? $revEst.' de estudiantes' : '', $revDoc ? $revDoc.' de docentes' : ''])).': apruébalos o recházalos',
+                'tag' => 'Documentos', 'color' => 'orange', 'url' => route($revEst ? 'admin.estudiantes' : 'admin.docentes')];
+        }
         $prog = Comunicado::where('sede_id', $sedeId)->where('estado', 'programado')->where('publicado_en', '>', $hoy)->orderBy('publicado_en')->first();
         if ($prog) {
             $tareas[] = ['titulo' => 'Comunicado programado', 'meta' => '«'.$prog->titulo.'» · sale el '.$prog->publicado_en->locale('es')->translatedFormat('j \d\e F'),
                 'tag' => 'Comunicados', 'color' => 'blue', 'url' => route('admin.comunicados')];
         }
 
-        return array_slice($tareas, 0, 5);
+        // Todos: antes se cortaban en 5 y lo que venía después (documentos del docente, comunicado programado) no salía nunca
+        return $tareas;
     }
 }

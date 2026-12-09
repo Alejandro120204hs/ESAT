@@ -94,12 +94,21 @@
     function enGrupoAl(m, gid, d) { return pasos(m).some(function (p) { return p.grupo_id === gid && p.desde <= d && (!p.hasta || d < p.hasta); }); }
     function pasoPorGrupo(m, gid, ini, fin) { return pasos(m).some(function (p) { return p.grupo_id === gid && p.desde <= fin && (!p.hasta || ini < p.hasta); }); }
     /* Nota de un módulo a la fecha (solo lo que ya se había puesto) y su estado */
-    function notaAl(matId, modId, d) {
+    // fin = último día del módulo: antes de que termine la nota es parcial (Calificacion::estadoEn, 02-12-2026)
+    function notaAl(matId, modId, d, fin) {
         var k = D.notas.find(function (n) { return n.matricula_id === matId && n.modulo_id === modId; });
         if (!k || k.fecha > d) return null;
         var h = k.hab !== null && k.fecha_hab && k.fecha_hab <= d ? k.hab : null;
-        var estado = k.nota >= 3 ? 'aprobado' : (h === null ? 'por_habilitar' : (h >= 3 ? 'habilito' : 'reprobado'));
-        return { n: k.nota, h: h, estado: estado };
+        var estado = h === null && fin && d <= fin ? 'parcial' : (k.nota >= 3 ? 'aprobado' : (h === null ? 'por_habilitar' : (h >= 3 ? 'habilito' : 'reprobado')));
+        // Perdió la habilitación: la repetición asignada hasta esa fecha (la última) y su nota si ya la tenía
+        var r = null;
+        var reps = estado === 'reprobado' ? (k.reps || []).filter(function (x) { return x.desde <= d; }) : [];
+        if (reps.length) {
+            var u = reps[reps.length - 1];
+            r = u.nota !== null && u.fecha && u.fecha <= d ? u.nota : null;
+            estado = r === null ? 'repite' : (r >= 3 ? 'repitio' : 'reprobado');
+        }
+        return { n: k.nota, h: h, r: r, estado: estado, fin: r !== null ? r : (h !== null && k.nota < 3 ? h : k.nota) };
     }
     function estadoModulo(mod, d) { return !mod.ini ? 'sin_fechas' : (mod.fin < d ? 'terminado' : (mod.ini <= d ? 'en_curso' : 'por_iniciar')); }
     /* Saldo de un cobro a la fecha: el valor menos lo pagado hasta ese día */
@@ -156,6 +165,7 @@
         lista: { grupo: 'aula', titulo: 'Lista de clase', desc: 'Los estudiantes que tenía el grupo en el mes, con espacios para firmar la asistencia.', filtros: ['grupo'] },
         planilla: { grupo: 'aula', titulo: 'Planilla de notas del grupo', desc: 'Las notas de cada módulo como estaban al cierre del mes, con su situación, para firmar.', filtros: ['grupo'] },
         asistencia: { grupo: 'aula', titulo: 'Asistencia del mes', desc: 'Cada clase del mes con P, T, A o E por estudiante, sus totales y el porcentaje.', filtros: ['grupo'] },
+        aulavirtual: { grupo: 'aula', titulo: 'Notas del Aula virtual', desc: 'Cada evaluación y actividad del Aula del grupo con la nota de cada estudiante y su promedio por módulo.', filtros: ['grupo'] },
         cartera: { grupo: 'admin', titulo: 'Cartera por edades', desc: 'Lo que se debía al cierre del mes y desde hace cuánto: 1–30, 31–60, 61–90 y más de 90 días.', filtros: ['programa'] },
         riesgo: { grupo: 'admin', titulo: 'Estudiantes en riesgo', desc: 'Quién tenía al cierre del mes baja asistencia, notas perdidas o mora de más de 30 días.', filtros: ['programa'] },
         caracterizacion: { grupo: 'admin', titulo: 'Caracterización de los estudiantes', desc: 'Los estudiantes del mes por género, edad, municipio de residencia y programa.', filtros: ['programa'] }
@@ -188,7 +198,7 @@
     }
     function aprobadosAl(m, d) {
         var g = grupoPorId[m.grupo_id]; if (!g) return null;
-        var n = g.modulos.filter(function (mod) { var k = notaAl(m.id, mod.id, d); return k && (k.estado === 'aprobado' || k.estado === 'habilito'); }).length;
+        var n = g.modulos.filter(function (mod) { var k = notaAl(m.id, mod.id, d, mod.fin); return k && (k.estado === 'aprobado' || k.estado === 'habilito'); }).length;
         return n + ' de ' + g.modulos.length;
     }
 
@@ -282,19 +292,59 @@
             doc.firmas = [['Docente', g.docente || '________________'], ['Coordinación académica', 'Sede ' + D.sede.nombre]];
             return doc;
         },
+        /* Notas del Aula virtual (02-12-2026): los trabajos publicados hasta el corte, con las notas de hoy (la mejor de cada
+           evaluación, la calificación de cada actividad; lo no hecho vale 1,0) y el promedio de cada módulo */
+        aulavirtual: function (f) {
+            var g = grupoPorId[f.grupo], d = corte(), A = (D.aula || {})[g.id] || { trabajos: {}, notas: {} };
+            var pesos = (D.pesos || {})[g.id] || {};
+            var lista = D.matriculas.filter(function (m) { return m.fecha <= d && pasoPorGrupo(m, g.id, desde(), d) && (vigenteAl(m, d) || (m.estado_fecha && m.estado_fecha >= desde())); }).sort(porNombre);
+            var trabajos = Object.keys(A.trabajos).map(function (k) { return A.trabajos[k]; })
+                .filter(function (t) { return t.abre <= d; })
+                .sort(function (a, b) { return a.moduloId - b.moduloId || (a.cierra < b.cierra ? -1 : 1); });
+            var modNum = {}; g.modulos.forEach(function (m, i) { modNum[m.id] = i + 1; });
+            trabajos.forEach(function (t, i) { t.cod = (t.tipo === 'evaluacion' ? 'E' : 'A') + (i + 1); });
+            var doc = base('aulavirtual', subGrupo(g) + ' · Docente: ' + (g.docente || 'sin asignar'));
+            var notaDe = function (m, t) { return ((A.notas[m.estudiante_id] || {})[t.clave]) || null; };
+            var sinHacer = 0, conNota = 0;
+            var filas = lista.map(function (m, i) {
+                var vals = [];
+                var celdas = trabajos.map(function (t) {
+                    var x = notaDe(m, t);
+                    if (!x) return { t: '—', clase: 'is-suave' };
+                    vals.push(x.nota); conNota++;
+                    if (x.sinHacer) sinHacer++;
+                    return { t: x.nota.toFixed(1) + (x.sinHacer ? ' s/h' : ''), clase: x.nota < 3 ? 'is-mal' : '' };
+                });
+                return [i + 1, nombre(estPorId[m.estudiante_id])].concat(celdas)
+                    .concat([vals.length ? (vals.reduce(function (s, v) { return s + v; }, 0) / vals.length).toFixed(1) : '—']);
+            });
+            doc.resumen = [['Estudiantes', lista.length], ['Trabajos del Aula', trabajos.length], ['Notas', conNota], ['Sin hacer (1,0)', sinHacer]];
+            doc.tablas.push({ cuadricula: 1, cols: [{ t: 'N°', num: 1 }, { t: 'Apellidos y nombres' }].concat(trabajos.map(function (t) { return { t: t.cod, cen: 1 }; })).concat([{ t: 'Promedio', num: 1 }]),
+                filas: trabajos.length ? filas : [], vacio: trabajos.length ? 'El grupo no tenía estudiantes en este mes.' : 'El grupo no tenía trabajos en el Aula hasta el corte.' });
+            doc.tablas.push({ titulo: 'Trabajos del Aula', cols: [{ t: '' }, { t: 'Trabajo' }, { t: 'Módulo' }, { t: 'Cierre' }, { t: 'Vale en la nota' }],
+                filas: trabajos.map(function (t) {
+                    var m = g.modulos.filter(function (x) { return x.id === t.moduloId; })[0] || {}, p = pesos[t.moduloId] || 0;
+                    return [t.cod, (t.tipo === 'evaluacion' ? 'Evaluación · ' : 'Actividad · ') + t.titulo, 'M' + (modNum[t.moduloId] || '?') + ' · ' + (m.nombre || ''), corta(t.cierra), p ? p + ' % del módulo' : 'Referencia'];
+                }), vacio: 'Sin trabajos.' });
+            doc.notas.push('E = evaluación, A = actividad. La nota de una evaluación es la mejor de sus intentos; la de una actividad, su calificación. «s/h» = no lo hizo y ya cerró: vale 1,0. «—» = todavía no cuenta (sigue abierto o está entregado sin calificar) o no estaba en el grupo. Se listan los trabajos publicados hasta el corte, con las notas de hoy.');
+            doc.firmas = [['Docente', g.docente || '________________'], ['Coordinación académica', 'Sede ' + D.sede.nombre]];
+            return doc;
+        },
+
         planilla: function (f) {
             var g = grupoPorId[f.grupo], d = corte(), mods = g.modulos;
             var lista = D.matriculas.filter(function (m) { return m.fecha <= d && pasoPorGrupo(m, g.id, desde(), d) && (vigenteAl(m, d) || (m.estado_fecha && m.estado_fecha >= desde())); }).sort(porNombre);
             var doc = base('planilla', subGrupo(g) + ' · Docente: ' + (g.docente || 'sin asignar'));
-            var SIT = { aprobado: 'A', habilito: 'H', por_habilitar: 'PH', reprobado: 'R' };
+            var SIT = { parcial: 'P', aprobado: 'A', habilito: 'H', por_habilitar: 'PH', reprobado: 'R', repite: 'ER', repitio: 'AR' };
+            var aprobo = function (k) { return k.estado === 'aprobado' || k.estado === 'habilito' || k.estado === 'repitio'; };
             var estMod = mods.map(function (m) { return estadoModulo(m, d); });
-            var filas = lista.map(function (m) { return { m: m, ns: mods.map(function (mod) { return notaAl(m.id, mod.id, d); }) }; });
+            var filas = lista.map(function (m) { return { m: m, ns: mods.map(function (mod) { return notaAl(m.id, mod.id, d, mod.fin); }) }; });
             var porMod = mods.map(function (mod, j) {
                 var con = filas.map(function (x) { return x.ns[j]; }).filter(Boolean);
-                var aprob = con.filter(function (k) { return k.estado === 'aprobado' || k.estado === 'habilito'; }).length;
-                return { con: con.length, aprob: aprob, prom: con.length ? con.reduce(function (s, k) { return s + (k.h !== null && k.n < 3 ? k.h : k.n); }, 0) / con.length : null };
+                var aprob = con.filter(aprobo).length;
+                return { con: con.length, aprob: aprob, prom: con.length ? con.reduce(function (s, k) { return s + k.fin; }, 0) / con.length : null };
             });
-            var perdidos = filas.reduce(function (s, x) { return s + x.ns.filter(function (k) { return k && (k.estado === 'por_habilitar' || k.estado === 'reprobado'); }).length; }, 0);
+            var perdidos = filas.reduce(function (s, x) { return s + x.ns.filter(function (k) { return k && (k.estado === 'por_habilitar' || k.estado === 'reprobado' || k.estado === 'repite'); }).length; }, 0);
             doc.resumen = [['Estudiantes', lista.length], ['Módulos', mods.length], ['Terminados al cierre', estMod.filter(function (s) { return s === 'terminado'; }).length], ['Módulos perdidos', perdidos]];
             var conNota = porMod.map(function (x, j) { return { x: x, j: j }; }).filter(function (y) { return y.x.con; });
             doc.grafica = conNota.length ? { titulo: 'Aprobación por módulo (estudiantes con nota)', max: 100, barras: conNota.map(function (y) {
@@ -303,16 +353,17 @@
             doc.tablas.push({ cuadricula: 1, cols: [{ t: 'N°', num: 1 }, { t: 'Apellidos y nombres' }].concat(mods.map(function (m, j) { return { t: 'M' + (j + 1), cen: 1 }; })).concat([{ t: 'Promedio', num: 1 }, { t: 'Aprobados', num: 1 }]),
                 filas: filas.map(function (x, i) {
                     var e = estPorId[x.m.estudiante_id];
-                    var vals = x.ns.filter(Boolean).map(function (k) { return k.h !== null && k.n < 3 ? k.h : k.n; });
+                    var vals = x.ns.filter(Boolean).map(function (k) { return k.fin; });
                     return [i + 1, nombre(e)].concat(mods.map(function (mod, j) {
                         var k = x.ns[j];
                         if (!k) {
                             var t = estMod[j] === 'en_curso' ? 'curso' : (estMod[j] === 'terminado' ? (mod.fin < x.m.fecha ? 'n/c' : 'sin nota') : '·');
                             return { t: t, clase: 'is-suave' };
                         }
-                        return { t: k.n.toFixed(1) + (k.h !== null ? ' / ' + k.h.toFixed(1) : '') + ' ' + SIT[k.estado], clase: k.estado === 'reprobado' || k.estado === 'por_habilitar' ? 'is-mal' : '' };
+                        return { t: k.n.toFixed(1) + (k.h !== null ? ' / ' + k.h.toFixed(1) : '') + (k.r !== null ? ' / ' + k.r.toFixed(1) : '') + ' ' + SIT[k.estado],
+                            clase: k.estado === 'reprobado' || k.estado === 'por_habilitar' || k.estado === 'repite' ? 'is-mal' : '' };
                     })).concat([vals.length ? (vals.reduce(function (s, v) { return s + v; }, 0) / vals.length).toFixed(1) : '—',
-                        x.ns.filter(function (k) { return k && (k.estado === 'aprobado' || k.estado === 'habilito'); }).length + ' de ' + mods.length]);
+                        x.ns.filter(function (k) { return k && aprobo(k); }).length + ' de ' + mods.length]);
                 }),
                 pie: ['', 'Promedio del módulo'].concat(porMod.map(function (x) { return x.prom === null ? '—' : x.prom.toFixed(1); })).concat(['', '']),
                 vacio: 'El grupo no tenía estudiantes en este mes.' });
@@ -320,7 +371,7 @@
                 filas: mods.map(function (m, j) {
                     return ['M' + (j + 1), m.nombre, m.horas, m.ini ? corta(m.ini) + ' – ' + corta(m.fin) : '—', { terminado: 'Terminado', en_curso: 'En curso', por_iniciar: 'Por iniciar', sin_fechas: 'Sin horario' }[estMod[j]]];
                 }) });
-            doc.notas.push('Escala de 1.0 a 5.0; se aprueba con 3.0. "2.5 / 3.4" = nota y habilitación. A aprobado · H aprobó con habilitación · PH por habilitar · R reprobado · n/c el módulo terminó antes de su matrícula. Solo se cuentan las notas puestas hasta el cierre del mes.');
+            doc.notas.push('Escala de 1.0 a 5.0; se aprueba con 3.0. "2.5 / 2.4 / 3.6" = nota, habilitación y repetición. A aprobado · H aprobó con habilitación · PH por habilitar · R reprobado · ER en repetición (en otro grupo) · AR aprobó al repetir · P nota parcial (el módulo no había terminado) · n/c el módulo terminó antes de su matrícula. Solo se cuentan las notas puestas hasta el cierre del mes.');
             doc.firmas = [['Docente', g.docente || '________________'], ['Coordinación académica', 'Sede ' + D.sede.nombre]];
             return doc;
         },
@@ -375,7 +426,7 @@
             var d = corte(), mora = moraAl(d);
             var lista = D.matriculas.filter(function (m) { return vigenteAl(m, d) && enPrograma(m, f); }).map(function (m) {
                 var a = asistenciaAl(m, d), g = grupoPorId[m.grupo_id];
-                var ns = g ? g.modulos.map(function (mod) { return notaAl(m.id, mod.id, d); }).filter(Boolean) : [];
+                var ns = g ? g.modulos.map(function (mod) { return notaAl(m.id, mod.id, d, mod.fin); }).filter(Boolean) : [];
                 var ph = ns.filter(function (k) { return k.estado === 'por_habilitar'; }).length, rep = ns.filter(function (k) { return k.estado === 'reprobado'; }).length;
                 var mo = mora[m.id];
                 var al = { asis: !!(a && a.pct !== null && a.pct < 80), notas: ph + rep > 0, mora: !!(mo && mo.dias > 30) };
@@ -471,33 +522,22 @@
         if (img && !img.complete) { img.onload = listo; img.onerror = listo; } else listo();
     }
 
-    /* Excel: el título, los filtros, el resumen y cada tabla (CSV con ; y BOM para las tildes) */
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        // Una celda que empieza con = + - @ se toma como fórmula en Excel: se neutraliza
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function excel(doc) {
-        var filas = [[doc.titulo], [doc.sub], ['Generado el ' + fecha(doc.generado) + ' ' + doc.generado.slice(11, 16) + ' por ' + doc.por], []];
-        if (doc.resumen.length) { doc.resumen.forEach(function (r) { filas.push([r[0], r[1]]); }); filas.push([]); }
-        doc.tablas.forEach(function (t0) {
-            var t = t0.excel ? { titulo: t0.titulo, cols: t0.excel.cols, filas: t0.excel.filas, pie: null } : t0;
-            if (t.titulo) filas.push([t.titulo]);
-            filas.push(t.cols.map(function (c) { return c.t; }));
-            t.filas.forEach(function (f) { filas.push(f.map(function (v) { return celda(v).t; })); });
-            if (t.pie) filas.push(t.pie);
-            filas.push([]);
-        });
-        doc.notas.forEach(function (n) { filas.push([n]); });
-        var csv = '﻿' + filas.map(function (r) { return r.map(celdaCsv).join(';'); }).join('\r\n');
-        var nombreArchivo = (doc.titulo + ' ' + mes).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = nombreArchivo;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombreArchivo + '.');
+    /* Exportar (menú de exportar.js): el título, el resumen, cada tabla, las notas y las firmas. En Excel van todas las
+       columnas por separado (t.excel, lo que se carga en los formatos de la Secretaría); en Word y PDF, las de la hoja. */
+    function exportable(doc, formato) {
+        return {
+            base: (doc.titulo + ' ' + mes).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+            titulo: doc.titulo, sub: doc.sub, filtros: [],
+            resumen: doc.resumen.map(function (r) { return [r[0], r[1]]; }),
+            tablas: doc.tablas.map(function (t0) {
+                var t = formato === 'excel' && t0.excel ? { titulo: t0.titulo, cols: t0.excel.cols, filas: t0.excel.filas, pie: null, vacio: t0.vacio } : t0;
+                return {
+                    titulo: t.titulo, pie: t.pie || null, vacio: t.vacio || 'Sin datos.',
+                    filas: [t.cols.map(function (c) { return c.t; })].concat(t.filas.map(function (f) { return f.map(function (v) { return celda(v).t; }); }))
+                };
+            }),
+            notas: doc.notas, firmas: formato === 'excel' ? [] : doc.firmas
+        };
     }
 
     /* ── Combobox (mismo patrón que las demás pantallas) ── */
@@ -629,7 +669,10 @@
         var b = catalogo.querySelector('.rep-tarjeta'); if (b) b.focus({ preventScroll: true });
     });
     document.getElementById('rep-imprimir').addEventListener('click', function () { if (docActual) imprimir(docActual); else toast('No hay documento para imprimir en este mes.'); });
-    document.getElementById('rep-excel').addEventListener('click', function () { if (docActual) excel(docActual); else toast('No hay documento para descargar en este mes.'); });
+    ADM_EXPORTAR.conectar(document.getElementById('rep-exportar'), function (formato) {
+        if (!docActual) { toast('No hay documento para descargar en este mes.'); return null; }
+        return exportable(docActual, formato);
+    }, toast);
 
     /* Inicializar: el último mes elegido (o el mes en curso) */
     pintarCatalogo();

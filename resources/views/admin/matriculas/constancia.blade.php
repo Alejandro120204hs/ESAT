@@ -24,7 +24,7 @@
         <p class="rc-texto-titulo">Hace constar que</p>
         <p>
             <strong>{{ $e->name }}</strong>, identificad{{ $a }} con {{ $tipoDoc }}
-            n.º <strong>{{ $doc }}</strong>,
+            n.º <strong>{{ $doc }}</strong>@if ($e->lugar_expedicion) expedida en {{ $e->lugar_expedicion }}@endif,
             @if ($m->estado === 'aplazado')
                 tiene matrícula vigente en el programa <strong>{{ $m->programa->nombre }}</strong>, la cual se encuentra
                 <strong>aplazada</strong> desde el {{ $fecha($m->estado_fecha) }}.

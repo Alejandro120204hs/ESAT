@@ -36,7 +36,7 @@
             <div class="not-grupos" id="not-grupos-vigentes"></div>
         </div>
         <div class="not-grupos-fin" id="not-grupos-fin-zona" hidden>
-            <h3 class="not-seccion-titulo">Finalizados · solo consulta</h3>
+            <h3 class="not-seccion-titulo">Anteriores · solo consulta</h3>
             <div class="not-grupos" id="not-grupos-finalizados"></div>
         </div>
     </section>
@@ -80,7 +80,7 @@
                         <thead>
                             <tr>
                                 <th scope="col">Estudiante</th>
-                                <th scope="col">Nota</th>
+                                <th scope="col" id="not-th-nota">Nota</th>
                                 <th scope="col">Habilitación</th>
                                 <th scope="col">Nota final</th>
                                 <th scope="col">Estado</th>

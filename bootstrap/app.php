@@ -16,10 +16,13 @@ return Application::configure(basePath: dirname(__DIR__))
             'sede.trabajo' => \App\Http\Middleware\EnsureSedeDeTrabajo::class,
             'transaccion' => \App\Http\Middleware\TransaccionEscritura::class,
         ]);
-        // Cuenta desactivada o derecho de matrícula vencido: se corta también la sesión abierta
+        // Cuenta desactivada o bloqueada: se corta también la sesión abierta (el bloqueo por intentos fallidos solo frena
+        // ingresos nuevos)
         $middleware->web(append: [
             \App\Http\Middleware\EnsureAccountIsEnabled::class,
         ]);
+        // Las cabeceras de seguridad en toda respuesta, también las de error que arman otros middlewares (419, 404; ES20)
+        $middleware->append(\App\Http\Middleware\CabecerasDeSeguridad::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Dos envíos iguales al mismo tiempo (doble clic o dos personas): la BD rechaza el segundo por un índice único.

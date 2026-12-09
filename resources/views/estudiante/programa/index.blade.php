@@ -43,7 +43,7 @@
     {{-- Notas por módulo --}}
     <section class="mpr-panel app-anim app-anim-d2" id="mpr-panel-notas" role="tabpanel" aria-labelledby="mpr-tab-notas">
         <ol class="mpr-malla" id="mpr-malla"></ol>
-        <p class="mpr-pie">Se aprueba con 3,0. Si pierdes un módulo tienes una habilitación, después de que el módulo termina. Las notas las pone tu docente; las de las evaluaciones y actividades del Aula virtual son aparte.</p>
+        <p class="mpr-pie">Se aprueba con 3,0. Si pierdes un módulo tienes una habilitación, después de que el módulo termina. La nota del módulo la pone tu docente; si él lo elige, el Aula virtual cuenta una parte (lo ves en cada módulo). Si pierdes también la habilitación, la administración de tu sede te asigna otro grupo para repetirlo, sin costo.</p>
     </section>
 
     {{-- Asistencia --}}

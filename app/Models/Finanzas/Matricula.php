@@ -132,6 +132,12 @@ class Matricula extends Model
 
     /** Pagos recibidos (cada uno con su recibo), incluidos los anulados. */
     /** Dinero adelantado que se le devolvió al estudiante. */
+    /** El diploma de grado (solo de una matrícula graduada, 03-12-2026). */
+    public function certificado(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(\App\Models\Academico\Certificado::class);
+    }
+
     public function devoluciones(): HasMany
     {
         return $this->hasMany(Devolucion::class);
@@ -207,6 +213,21 @@ class Matricula extends Model
         }
 
         return $out;
+    }
+
+    /**
+     * ¿Un módulo que corrió de $ini a $fin pasó (al menos en parte) mientras estaba en el grupo? Si no, no lo cursó allí
+     * y su docente no puede calificarlo: la misma regla de `cursoAqui` (docente/datos.js) y NotasRequest (ES10).
+     */
+    public static function cruzaVentanas(array $ventanas, string $ini, string $fin): bool
+    {
+        foreach ($ventanas as $v) {
+            if ($v['desde'] <= $fin && (! $v['hasta'] || $ini < $v['hasta'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** ¿Ese día contaba en ese grupo? */

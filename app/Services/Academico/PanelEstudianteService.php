@@ -2,24 +2,22 @@
 
 namespace App\Services\Academico;
 
-use App\Http\Requests\Estudiante\Foro\ExigeMatriculaVigente;
-use App\Enums\RolUsuario;
 use App\Models\Academico\Asistencia;
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\CursoSesion;
 use App\Models\Academico\Programa;
 use App\Models\Comunicacion\Comunicado;
 use App\Models\Finanzas\Matricula;
 use App\Models\Finanzas\Pago;
 use App\Models\Finanzas\Recaudo;
-use App\Models\Institucional\Configuracion;
 use App\Models\User;
+use App\Services\Comunicacion\ComunicadoService;
 use App\Services\Comunicacion\ForoService;
 use App\Services\Finanzas\PagoService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 
 /**
  * Panel Estudiante: todo lo que leen sus pantallas, en la forma que documenta public/assets/js/estudiante/datos.js
@@ -35,6 +33,13 @@ class PanelEstudianteService
 
     private const DIA_ISO = ['Lunes' => 1, 'Martes' => 2, 'Miércoles' => 3, 'Jueves' => 4, 'Viernes' => 5, 'Sábado' => 6];
 
+    /** Por qué no responde ni entrega en el Aula (solo con la matrícula activa, AulaService::matriculaActivaEn). */
+    private const AULA_SIN_MATRICULA_ACTIVA = [
+        'aplazado' => 'Tu matrícula está aplazada: puedes consultar tu Aula, pero no responder ni entregar hasta que te reintegres.',
+        'retirado' => 'Te retiraste de la carrera: puedes consultar tu Aula, pero ya no responder ni entregar.',
+        'graduado' => 'Ya te graduaste: tu Aula queda para consulta.',
+    ];
+
     private const ROL = ['admin' => 'Administrativo', 'admin_general' => 'Admin', 'docente' => 'Docente', 'superadmin' => 'Administrativo'];
 
     public function __construct(
@@ -43,6 +48,7 @@ class PanelEstudianteService
         private PagoService $pagos,
         private AulaService $aula,
         private ForoService $foro,
+        private ComunicadoService $comunicados,
     ) {}
 
     /**
@@ -54,13 +60,17 @@ class PanelEstudianteService
         $estudiante->load([
             'matriculas.programa.escuela', 'matriculas.programa.modulos', 'matriculas.curso.programa.modulos',
             'matriculas.curso.sesiones', 'matriculas.curso.historialSesiones', 'matriculas.curso.docentes',
-            'matriculas.pagos', 'matriculas.recaudos.cobros', 'matriculas.calificaciones', 'matriculas.grupos',
+            'matriculas.pagos', 'matriculas.recaudos.cobros', 'matriculas.calificaciones.repeticiones', 'matriculas.grupos',
         ]);
 
         return $this->estudiantes->matriculaVigente($estudiante);
     }
 
-    public function datos(User $estudiante, ?CarbonInterface $ahora = null): array
+    /**
+     * Todo lo que leen las pantallas del panel. El foro de la sede (lo más pesado y crece sin límite) solo se arma para la
+     * pantalla del foro y sus escrituras ($conForo); las demás no lo usan (auditoría, ES15).
+     */
+    public function datos(User $estudiante, ?CarbonInterface $ahora = null, bool $conForo = false): array
     {
         $ahora ??= now();
         $estudiante->loadMissing('sede');
@@ -81,11 +91,16 @@ class PanelEstudianteService
         $a['situacion'] = AsistenciaService::situacion($a['pct']);
 
         $conNota = collect($modulos)->whereNotNull('nota');
-        $aula = $m && $curso && $m->estado !== 'anulado' ? $this->aula->paraEstudiante($estudiante, $curso, $ahora) : ['evaluaciones' => [], 'actividades' => [], 'materiales' => []];
+        // El Aula de su grupo y la de los grupos por los que pasó; solo con la matrícula activa responde y entrega (ES9, ES12)
+        $aula = $m ? $this->aula->paraMatricula($estudiante, $m, $ahora) : ['evaluaciones' => [], 'actividades' => [], 'materiales' => []];
 
         return [
             'hoy'          => $ahora->toDateString(),
+            // El reloj del servidor y su zona (Colombia): "En curso" y el cambio de día no dependen del reloj del equipo (ES26)
+            'reloj'        => $ahora->getTimestampMs(),
+            'zona'         => $ahora->utcOffset(),
             'estudiante'   => [
+                'id'        => $estudiante->id,
                 'nombres'   => $estudiante->nombres,
                 'apellidos' => $estudiante->apellidos,
                 'sede'      => $estudiante->sede?->nombre,
@@ -94,18 +109,24 @@ class PanelEstudianteService
             'matricula'    => $m ? $this->datosMatricula($m, $curso) : null,
             'modulos'      => $modulos,
             'moduloActual' => collect($modulos)->firstWhere('estado', 'en_curso'),
+            'avance'       => $m && $curso ? $this->avance($m, $curso, $ahora) : 0,
             'promedio'     => $conNota->isNotEmpty() ? round($conNota->avg('nota'), 1) : null,
-            'aprobados'    => collect($modulos)->whereIn('estadoNota', ['aprobado', 'habilito'])->count(),
+            'aprobados'    => collect($modulos)->whereIn('estadoNota', ['aprobado', 'habilito', 'repitio'])->count(),
             'clases'       => $clases,
             'asistencia'   => $a,
             'evaluaciones' => $aula['evaluaciones'],
             'actividades'  => $aula['actividades'],
             'materiales'   => $aula['materiales'],
-            'pagos'        => $m ? $this->pagosDe($m, $curso) : null,
-            'comunicados'  => $this->comunicados($estudiante, $m),
-            'foro'         => $this->foro->panel($estudiante, 'estudiante.foro.adjunto'),
+            'aulaMotivo'   => $m && $m->estado !== 'activo' ? (self::AULA_SIN_MATRICULA_ACTIVA[$m->estado] ?? null) : null,
+            'pagos'        => $m ? $this->pagosDe($m, $curso, $estudiante, $ahora) : null,
+            'comunicados'  => $this->comunicados($estudiante, $m, $ahora),
+            // Sus documentos (Mis documentos, 02-12-2026): el Inicio avisa los que faltan o le rechazaron
+            'documentos'   => $estudiante->documentos()->orderBy('id')->get()->map->datos()->values()->all(),
+            // Su inscripción en línea: la que espera matrícula (03-12-2026) o la que la sede descartó, con su motivo (09-12-2026)
+            'inscripcion'  => $this->inscripcion($estudiante),
+            'foro'         => $conForo ? $this->foro->panel($estudiante, 'estudiante.foro.adjunto') : null,
             // Abrir temas, responder y reportar: solo con matrícula vigente (los Form Requests del foro lo exigen)
-            'participaForo' => ExigeMatriculaVigente::participa($estudiante),
+            'participaForo' => ForoService::participa($estudiante),
         ];
     }
 
@@ -139,7 +160,37 @@ class PanelEstudianteService
             'horario'       => $curso ? $curso->sesiones->map(fn (CursoSesion $s) => [
                 'dia' => $s->dia, 'diaIso' => self::DIA_ISO[$s->dia] ?? 0, 'ini' => $s->inicio(), 'fin' => $s->fin(),
             ])->sortBy('diaIso')->values()->all() : [],
+            // Dónde repite un módulo (02-12-2026): el horario de ese grupo mientras dura el módulo allá
+            'repite'        => collect($this->aula->repeticionesDe($m))->where('vigente', true)->filter(fn ($r) => $r['ini'])
+                ->map(fn ($r) => ['grupo' => $r['curso']->nombre, 'codigo' => $r['curso']->codigo, 'modulo' => $r['modulo'], 'ini' => $r['ini'], 'fin' => $r['fin'],
+                    'horario' => $r['curso']->sesiones->map(fn (CursoSesion $s) => ['dia' => $s->dia, 'diaIso' => self::DIA_ISO[$s->dia] ?? 0, 'ini' => $s->inicio(), 'fin' => $s->fin()])->values()->all()])
+                ->values()->all(),
         ];
+    }
+
+    /**
+     * Cuánto lleva de la carrera: las clases de su grupo ya dictadas ÷ todas las del grupo, de su inicio a su fin (Curso::
+     * claseEn: festivos y "No hubo clase" no cuentan). Si se aplazó, retiró o graduó, se queda en ese día. Antes eran las
+     * clases de la propia ventana: un aplazado salía en 100 % y un cambio de grupo mezclaba los dos (auditoría, ES22).
+     */
+    private function avance(Matricula $m, Curso $curso, CarbonInterface $ahora): int
+    {
+        $hoy = $ahora->copy()->startOfDay();
+        $corte = $m->estado !== 'activo' && $m->estado_fecha && $m->estado_fecha->lt($hoy) ? $m->estado_fecha->copy()->startOfDay() : $hoy;
+        $total = 0;
+        $dictadas = 0;
+        for ($d = $curso->fecha_inicio->copy()->startOfDay(); $d->lt($curso->fin()); $d->addDay()) {
+            if (! $s = $curso->claseEn($d)) {
+                continue;
+            }
+            $total++;
+            // La de hoy cuenta cuando termina (como en la asistencia)
+            if ($d->lt($corte) || ($d->equalTo($hoy) && $corte->equalTo($hoy) && $ahora->gte($d->copy()->setTimeFromTimeString($s->hora_fin)))) {
+                $dictadas++;
+            }
+        }
+
+        return $total ? (int) round($dictadas * 100 / $total) : 0;
     }
 
     /** Módulos de la malla con sus fechas (las del grupo) y la nota de esta matrícula. */
@@ -147,19 +198,41 @@ class PanelEstudianteService
     {
         $notas = $m->calificaciones->keyBy('programa_modulo_id');
         $fechas = $curso ? collect($this->calificaciones->fechasModulos($curso, $ahora))->keyBy('id') : collect();
-        // Desde que llegó a su grupo (historial de grupos): lo que terminó allí antes y no tiene nota no lo cursó en él
+        // Cuándo estuvo en su grupo (historial de grupos, hasta que se aplazó o retiró): un módulo sin nota que no pasó en
+        // esas fechas no lo cursó allí, igual que para su docente (ES10)
+        // Sin ninguna ventana en el grupo (por ejemplo, se aplazó antes de que empezara) no cursó nada en él; sin grupo, los
+        // módulos no tienen fechas y no se comparan
         $ventanas = $curso ? $m->ventanasEn($curso) : [];
-        $desde = $ventanas ? $ventanas[0]['desde'] : $m->fecha_inicio->toDateString();
+        // Su Aula virtual en cada módulo, trabajo por trabajo, y cuánto vale en la nota (02-12-2026: el estudiante sabe cómo va)
+        $aula = $curso ? $this->aula->detalleAula(collect([$curso]), $ahora)[$curso->id] : ['trabajos' => [], 'notas' => []];
+        $misNotas = $aula['notas'][$m->estudiante_id] ?? [];
+        $pesos = $curso ? CursoModuloPeso::where('curso_id', $curso->id)->pluck('peso_aula', 'programa_modulo_id')->all() : [];
+        // El módulo que repite en otro grupo: su Aula es la de allá (02-12-2026)
+        $aulaRepite = [];
+        foreach ($this->aula->repeticionesDe($m, $ahora) as $r) {
+            $d = $this->aula->detalleAula(collect([$r['curso']]), $ahora)[$r['curso']->id];
+            $aulaRepite[$r['moduloId']] = [$d, $d['notas'][$m->estudiante_id] ?? [], CursoModuloPeso::de($r['curso']->id, $r['moduloId'])];
+        }
 
-        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $desde) {
+        // Grupo finalizado (o matrícula que ya terminó): ninguna nota es parcial
+        $finalizado = $curso?->estado === 'finalizado' || in_array($m->estado, ['graduado', 'retirado'], true);
+
+        return $m->programa->modulos->values()->map(function ($mod, int $i) use ($notas, $fechas, $ventanas, $aula, $misNotas, $pesos, $aulaRepite, $finalizado) {
             $f = $fechas->get($mod->id);
             /** @var Calificacion|null $c */
             $c = $notas->get($mod->id);
             $estado = $f['estado'] ?? 'por_iniciar';
             $n = $c?->nota !== null ? round((float) $c->nota, 1) : null;
             $h = $c?->habilitacion !== null ? round((float) $c->habilitacion, 1) : null;
-            $estadoNota = $n !== null ? $c->estado()
-                : ($estado === 'terminado' ? ($f && $f['fin'] < $desde ? 'no_cursado' : 'sin_nota') : $estado);
+            $cruza = ! $f || Matricula::cruzaVentanas($ventanas, $f['ini'], $f['fin']);
+            $estadoNota = $n !== null ? $c->estadoEn($estado === 'terminado' || $finalizado) : (! $cruza ? 'no_cursado' : ($estado === 'terminado' ? 'sin_nota' : $estado));
+            // Lo repite (o lo repitió) en otro grupo (01-12-2026): dónde, cuándo y su nota
+            $rep = $c?->repeticionDatos();
+            if ($rep) {
+                $g = Curso::with(['programa.modulos', 'historialSesiones'])->find($rep['grupo_id']);
+                $fr = $g ? collect($this->calificaciones->fechasModulos($g))->firstWhere('id', $mod->id) : null;
+                $rep += ['ini' => $fr['ini'] ?? null, 'fin' => $fr['fin'] ?? null];
+            }
 
             return [
                 'id'         => $mod->id,
@@ -173,10 +246,36 @@ class PanelEstudianteService
                 'h'          => $h,
                 'fechaNota'  => $c?->fecha_nota?->toDateString(),
                 'fechaHab'   => $c?->fecha_habilitacion?->toDateString(),
-                'nota'       => $n !== null ? ($h ?? $n) : null,
+                'nota'       => $n !== null ? ($rep['nota'] ?? $h ?? $n) : null,
                 'estadoNota' => $estadoNota,
+                'rep'        => $rep,
+                // nd = la nota del docente y na = el promedio del Aula con que se calculó la del módulo (si el Aula pesa)
+                'nd'         => $c?->nota_docente,
+                'na'         => $c?->nota_aula,
+                'aula'       => isset($aulaRepite[$mod->id])
+                    ? $this->aulaDelModulo($aulaRepite[$mod->id][0], $aulaRepite[$mod->id][1], $mod->id, 0) + ['grupo' => $rep['grupo'] ?? null]
+                    : $this->aulaDelModulo($aula, $misNotas, $mod->id, (int) ($pesos[$mod->id] ?? 0)),
             ];
         })->all();
+    }
+
+    /**
+     * Su Aula virtual en un módulo: {peso, promedio, trabajos: [{tipo, titulo, cierra, nota, sinHacer}]}; nota null = todavía no
+     * cuenta (abierto o entregado sin calificar). Lo que no hizo y ya cerró vale 1,0.
+     */
+    private function aulaDelModulo(array $aula, array $misNotas, int $moduloId, int $peso): array
+    {
+        $trabajos = [];
+        foreach ($aula['trabajos'] as $clave => $t) {
+            if ($t['moduloId'] === $moduloId) {
+                $n = $misNotas[$clave] ?? null;
+                $trabajos[] = ['tipo' => $t['tipo'], 'titulo' => $t['titulo'], 'cierra' => $t['cierra'], 'nota' => $n['nota'] ?? null, 'sinHacer' => $n['sinHacer'] ?? false];
+            }
+        }
+        $conNota = array_filter($trabajos, fn ($t) => $t['nota'] !== null);
+
+        return ['peso' => $peso, 'trabajos' => $trabajos,
+            'promedio' => $conNota ? round(array_sum(array_column($conNota, 'nota')) / count($conNota), 1) : null];
     }
 
     /**
@@ -188,7 +287,14 @@ class PanelEstudianteService
     private function clases(User $e, Matricula $m, Curso $curso, array $modulos, CarbonInterface $ahora): array
     {
         $hoy = $ahora->copy()->startOfDay();
-        $ids = $m->periodos()->pluck('curso_id')->push($curso->id)->unique()->values();
+        // Los grupos donde repite un módulo cuentan solo en las fechas de ese módulo (01-12-2026)
+        $repiteEn = [];
+        foreach ($m->calificaciones as $k) {
+            foreach ($k->repeticiones as $r) {
+                $repiteEn[$r->curso_id][] = $k->programa_modulo_id;
+            }
+        }
+        $ids = $m->periodos()->pluck('curso_id')->push($curso->id)->merge(array_keys($repiteEn))->unique()->values();
         $cursos = $ids->count() === 1 ? collect([$curso])
             : Curso::with(['sesiones', 'historialSesiones', 'programa.modulos'])->whereIn('id', $ids)->get();
         $registros = Asistencia::whereIn('curso_id', $ids)->where('estudiante_id', $e->id)
@@ -197,10 +303,16 @@ class PanelEstudianteService
         $out = [];
         foreach ($cursos as $c) {
             $ventanas = $m->ventanasEn($c);
+            $mods = $c->id === $curso->id ? $modulos : collect($this->calificaciones->fechasModulos($c, $ahora))->all();
+            foreach ($repiteEn[$c->id] ?? [] as $moduloId) {
+                $x = collect($mods)->firstWhere('id', $moduloId);
+                if ($x && $x['ini']) {
+                    $ventanas[] = ['desde' => $x['ini'], 'hasta' => Carbon::parse($x['fin'])->addDay()->toDateString()];
+                }
+            }
             if (! $ventanas) {
                 continue;
             }
-            $mods = $c->id === $curso->id ? $modulos : collect($this->calificaciones->fechasModulos($c, $ahora))->all();
             $fin = $c->fin();
             for ($d = $c->fecha_inicio->copy()->startOfDay(); $d->lt($fin); $d->addDay()) {
                 $f = $d->toDateString();
@@ -236,7 +348,7 @@ class PanelEstudianteService
 
     /* ── Pagos ─────────────────────────────────────────────────────────── */
 
-    private function pagosDe(Matricula $m, ?Curso $curso): array
+    private function pagosDe(Matricula $m, ?Curso $curso, User $estudiante, CarbonInterface $ahora): array
     {
         $programa = $m->programa;
         $resumen = $this->pagos->resumen($m);
@@ -262,7 +374,7 @@ class PanelEstudianteService
                 ];
             });
 
-        $hoy = today()->toDateString();
+        $hoy = $ahora->toDateString();
         $proxima = $cobros->filter(fn ($c) => $c['restante'] > 0 && $c['vence'] && $c['vence'] >= $hoy)->sortBy('vence')->first();
         $derecho = $m->pagos->firstWhere('tipo', 'matricula');
 
@@ -274,11 +386,14 @@ class PanelEstudianteService
             'cuotaSistema'  => (int) round(Programa::cuotaSistemaMensual()),
             'descuentoPct'  => (float) $m->descuento_pct,
             'opciones'      => $curso ? $this->opcionesPlan($m, $curso) : null,
-            'vencidasSiElige' => $curso ? [
-                'mensual' => $this->cuotasVencidasSiElige($m, $curso, 'mensual'),
-                'periodo' => $this->cuotasVencidasSiElige($m, $curso, 'periodo'),
+            'vencidasSiElige' => $curso && ! $m->plan_pago && $m->estado === 'activo' ? [
+                'mensual' => $this->cuotasVencidasSiElige($m, $curso, 'mensual', $ahora),
+                'periodo' => $this->cuotasVencidasSiElige($m, $curso, 'periodo', $ahora),
             ] : ['mensual' => 0, 'periodo' => 0],
             'cobros'        => $cobros->all(),
+            // Las cuotas que se le generaron (B29), no la duración de hoy de la carrera
+            'totalCuotas'   => $total,
+            'otras'         => $this->otrasDeudas($estudiante, $m),
             'recibos'       => $m->recaudos->sortByDesc(fn (Recaudo $r) => [$r->fecha_pago->timestamp, $r->id])->values()
                 ->map(fn (Recaudo $r) => [
                     'numero'     => $r->recibo,
@@ -303,6 +418,21 @@ class PanelEstudianteService
         ];
     }
 
+    /**
+     * Lo que debe en sus otras matrículas (por ejemplo una retirada que quedó debiendo): la cartera de un estudiante suma
+     * todas sus matrículas, la administración se lo cobra y sin eso no hay paz y salvo (auditoría, ES5).
+     */
+    private function otrasDeudas(User $estudiante, Matricula $m): array
+    {
+        return $estudiante->matriculas->where('id', '!=', $m->id)->where('estado', '!=', 'anulado')
+            ->map(function (Matricula $o) {
+                $r = $this->pagos->resumen($o);
+
+                return ['programa' => $o->programa->nombre, 'estado' => $o->estado, 'vencido' => $r['saldo_vencido'], 'porPagar' => $r['por_pagar']];
+            })
+            ->filter(fn (array $o) => $o['porPagar'] > 0)->values()->all();
+    }
+
     /** Lo que costaría cada plan (las cuotas las genera PagoService::generarCuotas con estos mismos valores). */
     private function opcionesPlan(Matricula $m, Curso $curso): array
     {
@@ -311,7 +441,7 @@ class PanelEstudianteService
         $primera = $this->pagos->primeraCuota($curso)->toDateString();
         $op = function (string $plan) use ($programa, $precio, $primera, $m) {
             [$base, $sistema] = $this->pagos->valoresCuota($programa, $plan, $precio);
-            $base -= round($base * min((float) $m->descuento_pct, 100) / 100);
+            $base -= $this->pagos->descuentoDe($base, (float) $m->descuento_pct);
             $cuotas = $plan === 'mensual' ? (int) $programa->duracion_meses : (int) $programa->duracion_periodos;
 
             return [
@@ -330,51 +460,28 @@ class PanelEstudianteService
         return ['mensual' => $op('mensual'), 'periodo' => $op('periodo')];
     }
 
-    /** Cuántas cuotas quedarían vencidas de una vez si elige ese plan hoy (cuentan desde el inicio de clases). */
-    private function cuotasVencidasSiElige(Matricula $m, Curso $curso, string $plan): int
+    /**
+     * Cuántas cuotas quedarían vencidas de una vez si elige ese plan hoy (cuentan desde el inicio de clases): las mismas
+     * fechas que crearía elegirPlan (también después de un reintegro, ES11). Una cuota en $ 0 (beca completa sin cuota del
+     * sistema) no se debe, y el saldo a favor cubre las primeras (ES23).
+     */
+    private function cuotasVencidasSiElige(Matricula $m, Curso $curso, string $plan, CarbonInterface $ahora): int
     {
-        $programa = $m->programa;
-        $primera = $this->pagos->primeraCuota($curso);
-        $cuotas = $plan === 'mensual' ? (int) $programa->duracion_meses : (int) $programa->duracion_periodos;
-        $n = 0;
-        for ($i = 0; $i < $cuotas; $i++) {
-            $meses = $plan === 'mensual' ? $i : $programa->inicioDelPeriodo($i);
-            if ($primera->copy()->addMonthsNoOverflow($meses)->lt(today())) {
-                $n++;
-            }
+        $cuota = $this->opcionesPlan($m, $curso)[$plan]['cuota'];
+        if ($cuota <= 0) {
+            return 0;
         }
+        $hoy = $ahora->copy()->startOfDay();
+        $vencidas = count(array_filter($this->pagos->fechasCuotas($m, $plan), fn ($f) => $f->lt($hoy)));
 
-        return $n;
+        return max(0, $vencidas - (int) floor((float) $m->saldo_favor / $cuota));
     }
 
     /* ── Comunicados y foro ─────────────────────────────────────────────── */
 
-    /**
-     * Comunicados que le llegan (los mismos destinatarios de ComunicadoService): publicados y sin archivar de su sede,
-     * para toda la sede o para estudiantes, y los de su docente a su grupo; solo con matrícula vigente y cuenta activa.
-     */
-    public function comunicadosVisibles(User $estudiante, ?Matricula $m): Collection
+    private function comunicados(User $estudiante, ?Matricula $m, CarbonInterface $ahora): array
     {
-        if (! $m || ! in_array($m->estado, Matricula::VIGENTES, true) || ! $estudiante->activo || ! $estudiante->sede_id) {
-            return collect();
-        }
-        $hoy = today()->toDateString();
-
-        return Comunicado::where('sede_id', $estudiante->sede_id)
-            ->whereNull('archivado_en')
-            ->whereIn('estado', ['publicado', 'programado'])
-            ->where(fn ($q) => $q->whereIn('destino', ['sede', 'estudiantes'])
-                ->orWhere(fn ($q2) => $q2->where('destino', 'grupo')->where('curso_id', $m->curso_id)))
-            ->where(fn ($q) => $q->whereNull('visible_hasta')->orWhereDate('visible_hasta', '>=', $hoy))
-            ->with(['autor', 'curso.programa', 'lectores' => fn ($q) => $q->where('users.id', $estudiante->id)])
-            ->get()
-            ->filter(fn (Comunicado $c) => $c->estadoActual() === 'publicado')
-            ->values();
-    }
-
-    private function comunicados(User $estudiante, ?Matricula $m): array
-    {
-        return $this->comunicadosVisibles($estudiante, $m)
+        return $this->comunicados->recibidosPorEstudiante($estudiante, $m, $ahora)
             ->sortByDesc(fn (Comunicado $c) => [(int) $c->fijado, ($c->publicado_en ?? $c->created_at)->timestamp])
             ->values()
             ->map(function (Comunicado $c) {
@@ -404,12 +511,20 @@ class PanelEstudianteService
             })->all();
     }
 
-    /** Datos legales de ESAT y la sede para los documentos imprimibles (Admin › Configuración). */
-    public function institucion(User $estudiante): array
+    /**
+     * Su última inscripción en línea si está pendiente o descartada. Una descartada deja de mostrarse cuando la sede lo
+     * matricula después (ya no es lo último que pasó).
+     */
+    private function inscripcion(User $estudiante): ?array
     {
-        return [
-            'institucion' => Configuracion::institucion(),
-            'sede'        => $estudiante->sede?->only(['nombre', 'direccion', 'ciudad']),
-        ];
+        $i = \App\Models\Academico\Inscripcion::where('estudiante_id', $estudiante->id)->with(['programa', 'sede'])->latest('id')->first();
+        if (! $i || $i->estado === 'matriculada') {
+            return null;
+        }
+        if ($i->estado === 'descartada' && $estudiante->matriculas()->where('created_at', '>=', $i->atendido_en)->exists()) {
+            return null;
+        }
+
+        return $i->datos();
     }
 }

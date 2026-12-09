@@ -61,7 +61,9 @@ Usan SQLite en memoria y no tocan la base de datos real. Necesitan la extensión
 
 ## Puesta en producción (hosting)
 
-Lista de verificación del `.env` antes de abrirlo al público (el `.env.example` trae valores para trabajar en local):
+La guía completa paso a paso (subir, dominio, base de datos, correo, tarea diaria, comprobaciones y respaldos) está en
+[`DESPLIEGUE.md`](DESPLIEGUE.md). Lista de verificación del `.env` antes de abrirlo al público (el `.env.example` trae
+valores para trabajar en local):
 
 | Variable | En producción | Por qué |
 |---|---|---|

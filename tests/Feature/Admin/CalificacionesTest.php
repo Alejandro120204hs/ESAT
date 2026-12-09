@@ -86,12 +86,31 @@ class CalificacionesTest extends TestCase
         $e = $r['estudiantes']->firstWhere('id', $m->id);
         $g = $r['grupos']->firstWhere('id', $this->grupo->id);
 
-        $this->assertSame([['n' => 4.0, 'h' => null], null, null], $e['notas']);
+        $this->assertSame([['n' => 4.0, 'h' => null], null, null], array_map(fn ($x) => $x ? ['n' => $x['n'], 'h' => $x['h']] : null, $e['notas']));
+        $this->assertNull($e['notas'][0]['r']);   // sin repetición
         $this->assertSame(['aprobado', 'sin_nota', 'en_curso'], $e['estados']);
         $this->assertSame(4.0, $e['prom']);
         $this->assertSame('al_dia', $e['situacion']);
         $this->assertSame([1], $g['sin_nota']);
         $this->assertSame(1, $r['resumen']['mod_sin_nota']);
+    }
+
+    /** Decidido con el usuario el 02-12-2026: la nota de un módulo que no ha terminado es parcial, ni aprobada ni perdida. */
+    public function test_la_nota_de_un_modulo_en_curso_es_parcial(): void
+    {
+        $m = $this->matricula('1070000005', '2026-07-20');
+        $this->nota($m, 2, 4.5);   // Práctica, en curso
+        $this->nota($m, 1, 2.0);   // Normativa, ya terminó
+
+        $e = $this->resumen()['estudiantes']->firstWhere('id', $m->id);
+        $this->assertSame(['sin_nota', 'por_habilitar', 'parcial'], $e['estados']);
+        $mods = collect(app(\App\Services\Academico\PanelEstudianteService::class)->datos($m->estudiante)['modulos']);
+        $this->assertSame('parcial', $mods[2]['estadoNota']);
+        $this->assertSame(0, app(\App\Services\Academico\PanelEstudianteService::class)->datos($m->estudiante)['aprobados']);
+
+        // En un grupo finalizado ya no es parcial
+        $this->grupo->update(['estado' => 'finalizado']);
+        $this->assertSame('aprobado', $this->resumen()['estudiantes']->firstWhere('id', $m->id)['estados'][2]);
     }
 
     public function test_quien_se_matriculo_despues_no_deja_pendiente_al_docente_pero_no_puede_graduarse(): void

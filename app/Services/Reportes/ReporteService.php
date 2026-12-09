@@ -4,12 +4,14 @@ namespace App\Services\Reportes;
 
 use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\CursoSesion;
 use App\Models\Finanzas\Matricula;
 use App\Models\Finanzas\Pago;
 use App\Models\Institucional\Sede;
 use App\Models\User;
 use App\Services\Academico\AsistenciaService;
+use App\Services\Academico\AulaService;
 use App\Services\Academico\CalificacionService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -56,15 +58,22 @@ class ReporteService
                 'pasos'        => $this->pasos($m, $porId),
             ])->values(),
             'asistencia'  => $this->asistencias($grupos, $matriculas, $porId),
-            'notas'       => Calificacion::whereIn('matricula_id', $matriculas->pluck('id'))->orderBy('id')->get()->map(fn (Calificacion $k) => [
+            'notas'       => Calificacion::whereIn('matricula_id', $matriculas->pluck('id'))->with('repeticiones')->orderBy('id')->get()->map(fn (Calificacion $k) => [
                 'matricula_id' => $k->matricula_id,
                 'modulo_id'    => $k->programa_modulo_id,
                 'nota'         => (float) $k->nota,
                 'fecha'        => $k->fecha_nota->toDateString(),
                 'hab'          => $k->habilitacion !== null ? (float) $k->habilitacion : null,
                 'fecha_hab'    => $k->fecha_habilitacion?->toDateString(),
+                // Repeticiones del módulo (perdió la habilitación; 01-12-2026): desde cuándo y su nota con fecha
+                'reps'         => $k->repeticiones->map(fn ($r) => ['desde' => $r->created_at->toDateString(),
+                    'nota' => $r->nota !== null ? (float) $r->nota : null, 'fecha' => $r->fecha_nota?->toDateString()])->values()->all(),
             ])->values(),
             'cobros'      => $this->cobros($matriculas),
+            // El Aula virtual de cada grupo, trabajo por trabajo (02-12-2026: el Administrativo y el Admin también la ven)
+            'aula'        => (object) app(AulaService::class)->detalleAula($cursos),
+            'pesos'       => (object) CursoModuloPeso::whereIn('curso_id', $cursos->pluck('id'))->get()
+                ->groupBy('curso_id')->map(fn ($ps) => $ps->pluck('peso_aula', 'programa_modulo_id'))->all(),
         ];
     }
 

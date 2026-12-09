@@ -81,13 +81,15 @@
                         <a href="#" class="social-yt" aria-label="YouTube"><svg viewBox="0 0 24 24"><use href="#ico-yt"/></svg></a>
                     </div>
                     <div class="login-form-contact">
-                        <a href="{{ $wa('información general sobre ESAT') }}" target="_blank" rel="noopener">
-                            <svg viewBox="0 0 24 24"><path d="M4.5 3h3.6l1.6 4.5-2.2 1.6a12.5 12.5 0 0 0 5.9 5.9l1.6-2.2 4.5 1.6v3.6a2 2 0 0 1-2.2 2C9.6 19.6 4.4 14.4 3 6.7a3 3 0 0 1-.1-.7A2 2 0 0 1 4.5 3Z"/></svg>
-                            315 295 75 88
-                        </a>
-                        <a href="{{ $wa('información general sobre ESAT', '573123773144') }}" target="_blank" rel="noopener">
-                            <svg viewBox="0 0 24 24"><path d="M4.5 3h3.6l1.6 4.5-2.2 1.6a12.5 12.5 0 0 0 5.9 5.9l1.6-2.2 4.5 1.6v3.6a2 2 0 0 1-2.2 2C9.6 19.6 4.4 14.4 3 6.7a3 3 0 0 1-.1-.7A2 2 0 0 1 4.5 3Z"/></svg>
-                            312 377 31 44
+                        @foreach ($sitio['whatsapp'] as [$numero, $visible])
+                            <a href="{{ $wa('información general sobre ESAT', $numero) }}" target="_blank" rel="noopener">
+                                <svg viewBox="0 0 24 24"><path d="M4.5 3h3.6l1.6 4.5-2.2 1.6a12.5 12.5 0 0 0 5.9 5.9l1.6-2.2 4.5 1.6v3.6a2 2 0 0 1-2.2 2C9.6 19.6 4.4 14.4 3 6.7a3 3 0 0 1-.1-.7A2 2 0 0 1 4.5 3Z"/></svg>
+                                {{ $visible }}
+                            </a>
+                        @endforeach
+                        <a href="mailto:{{ $sitio['correo'] }}">
+                            <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/></svg>
+                            {{ $sitio['correo'] }}
                         </a>
                     </div>
                 </div>

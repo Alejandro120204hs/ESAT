@@ -429,3 +429,7 @@
     .grp-card:hover .grp-card-ver svg { transform: none; }
     .grp-btn:active { transform: none; }
 }
+
+/* Boletín de notas de un estudiante (01-12-2026) */
+.grp-link-btn { background: none; border: 0; padding: 2px 0; font: inherit; font-size: 0.78rem; font-weight: 700; color: var(--navy-2); text-decoration: underline; cursor: pointer; }
+.grp-link-btn:hover { color: var(--orange); }

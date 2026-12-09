@@ -28,7 +28,9 @@ class ComunicacionService
             $p = $this->comunicados->personas($id);
 
             return [$id => ['estudiantes' => count($p['estudiantes']), 'docentes' => count($p['docentes']),
-                'grupos' => collect($p['estudiantes'])->countBy('grupo_id')->all()]];
+                'grupos' => collect($p['estudiantes'])->flatMap(fn ($e) => $e['grupos'] ?? [$e['grupo_id']])->countBy()->all(),
+                // Desde cuándo recibe cada estudiante, para contar los de un comunicado ya publicado (02-12-2026)
+                'lista'  => collect($p['estudiantes'])->map(fn ($e) => ['desde' => $e['desde'], 'grupos' => $e['grupos'] ?? [$e['grupo_id']]])->all()]];
         })->all();
     }
 
@@ -147,10 +149,15 @@ class ComunicacionService
             return 0;
         }
 
+        // Solo los estudiantes matriculados cuando salió (ComunicadoService::desde)
+        $dia = $c->publicado_en?->toDateString();
+        $est = collect($a['lista'] ?? [])->filter(fn ($e) => ! $dia || $e['desde'] <= $dia);
+
         return match ($c->destino) {
-            'sede'  => $a['estudiantes'] + $a['docentes'],
-            'grupo' => $a['grupos'][$c->curso_id] ?? 0,
-            default => $a[$c->destino] ?? 0,
+            'sede'        => $est->count() + $a['docentes'],
+            'estudiantes' => $est->count(),
+            'grupo'       => $est->filter(fn ($e) => in_array($c->curso_id, $e['grupos'], true))->count(),
+            default       => $a[$c->destino] ?? 0,
         };
     }
 

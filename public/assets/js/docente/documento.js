@@ -1,5 +1,6 @@
 /* ESAT — Docente: documentos imprimibles (lista de clase y planilla de notas), copiado del panel Estudiante.
-   DOC_DOC.imprimir({ titulo, numero, extra, contenido }) arma la hoja de documento.css con el encabezado de ESAT (datos
+   DOC_DOC.imprimir({ titulo, numero, extra, contenido }) —o { hojas: [ ... ] } para varias, una por página— arma la hoja
+   de documento.css con el encabezado de ESAT (datos
    legales de Admin › Configuración, que pasa docente/partials/datos.blade.php) y abre el diálogo de impresión, donde
    también se puede guardar en PDF. `contenido` ya viene escapado por quien lo arma. */
 (function () {
@@ -23,7 +24,7 @@
                 document.body.appendChild(cont);
             }
             var lineaSede = sede ? 'Sede ' + sede.nombre + (sede.direccion ? ' · ' + sede.direccion : '') + (sede.ciudad ? ' · ' + sede.ciudad : '') : '';
-            cont.innerHTML =
+            cont.innerHTML = (doc.hojas || [doc]).map(function (doc) { return '' +
                 '<main class="rc-hoja">' +
                     (doc.sello ? '<div class="rc-sello" aria-hidden="true">' + esc(doc.sello) + '</div>' : '') +
                     '<header class="rc-cabecera">' +
@@ -42,7 +43,7 @@
                         '</div>' +
                     '</header>' +
                     doc.contenido +
-                '</main>';
+                '</main>'; }).join('');
             // Esperar a que cargue el logo para que salga en la impresión
             var img = cont.querySelector('img');
             var listo = function () { window.print(); };

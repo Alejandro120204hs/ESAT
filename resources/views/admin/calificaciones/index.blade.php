@@ -30,13 +30,15 @@ $SITUACION = [
     'graduado'  => ['app-status-active', 'Graduado'],
     'al_dia'    => ['app-status-muted',  'Al día'],
     'habilitar' => ['app-status-warn',   'Por habilitar'],
-    'reprobado' => ['app-status-danger', 'Perdió la habilitación'],
+    'reprobado' => ['app-status-danger', 'Debe repetir un módulo'],
+    'repite'    => ['app-status-warn',   'Repitiendo un módulo'],
     'sin_notas' => ['app-status-muted',  'Sin notas aún'],
 ];
 $sede = auth()->user()->sedeTrabajo();
 @endphp
 
 @section('content')
+@include('admin.partials.exportar')
 <div class="cal-wrap adm-anim">
 
     {{-- Encabezado --}}
@@ -125,7 +127,7 @@ $sede = auth()->user()->sedeTrabajo();
                 <input type="hidden" id="cal-g-situacion" data-combobox-value>
             </div>
             <span class="cal-count-badge" id="cal-g-count"></span>
-            <button type="button" class="cal-btn cal-btn-ghost cal-btn-sm" data-exportar="grupos" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="cal-btn cal-btn-ghost cal-btn-sm" data-exportar="grupos" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -258,7 +260,7 @@ $sede = auth()->user()->sedeTrabajo();
                 <input type="hidden" id="cal-e-orden" data-combobox-value>
             </div>
             <span class="cal-count-badge" id="cal-e-count"></span>
-            <button type="button" class="cal-btn cal-btn-ghost cal-btn-sm" data-exportar="estudiantes" title="Descarga la lista filtrada para abrirla en Excel">
+            <button type="button" class="cal-btn cal-btn-ghost cal-btn-sm" data-exportar="estudiantes" title="Descarga la lista filtrada en Excel, Word o PDF">
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Exportar
             </button>
@@ -397,7 +399,11 @@ var CAL_DATA = {
     grupos: @json($grupos->values()),
     estudiantes: @json($estudiantes->values()),
     hoy: @json($hoy),
-    ciudad: @json($sede?->ciudad)
+    ciudad: @json($sede?->ciudad),
+    rutas: {
+        repetir: @json(route('admin.calificaciones.repeticiones.store', '__ID__')),
+        quitar: @json(route('admin.calificaciones.repeticiones.destroy', '__ID__'))
+    }
 };
 </script>
 <script src="{{ asset('assets/js/admin/calificaciones.js') }}?v={{ filemtime(public_path('assets/js/admin/calificaciones.js')) }}"></script>

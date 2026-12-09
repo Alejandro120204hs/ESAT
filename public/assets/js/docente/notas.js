@@ -24,12 +24,15 @@
         habilito:      ['app-status-active', 'Habilitó'],
         por_habilitar: ['app-status-warn', 'Por habilitar'],
         reprobado:     ['app-status-danger', 'Reprobado'],
+        repite:        ['app-status-warn', 'Lo repite en otro grupo'],
+        repitio:       ['app-status-active', 'Aprobó al repetirlo'],
         sin_nota:      ['app-status-warn', 'Sin nota'],
         no_cursado:    ['app-status-muted', 'No cursado'],
         por_iniciar:   ['app-status-muted', 'Por iniciar'],
+        parcial:       ['app-status-muted', 'Nota parcial'],
         invalida:      ['app-status-danger', 'Revisar nota']
     };
-    var MATRICULA = { aplazado: 'Aplazado', retirado: 'Retirado', trasladado: 'Cambió de grupo', graduado: 'Graduado' };
+    var MATRICULA = { aplazado: 'Aplazado', retirado: 'Retirado', trasladado: 'Cambió de grupo', graduado: 'Graduado', repite: 'Repite un módulo' };
     var ESTADO_MOD = { terminado: 'Terminado', en_curso: 'En curso', por_iniciar: 'Por iniciar' };
 
     var ICON = {
@@ -96,6 +99,7 @@
     function celda(n, h, estado, titulo) {
         var conNota = n != null && estado !== 'sin_nota' && estado !== 'no_cursado' && estado !== 'por_iniciar' && estado !== 'en_curso';
         var txt = conNota ? fmt(D.notaFinal(n, h)) + (h != null ? '<sup>H</sup>' : '') : (estado === 'sin_nota' ? '' : '·');
+        if (conNota && arguments[4]) txt = fmt(arguments[4].final) + (arguments[4].marca ? '<sup>' + arguments[4].marca + '</sup>' : '');
         return '<span class="not-celda not-c-' + estado + '"' + (titulo ? ' title="' + esc(titulo) + '"' : '') + '>' + txt + '</span>';
     }
     function aviso(clase, icono, html) {
@@ -119,9 +123,11 @@
     function grupoPorId(id) { return D.grupos.filter(function (g) { return g.id === +id; })[0] || null; }
     function moduloPorId(g, id) { return g ? g.modulos.filter(function (m) { return m.id === +id; })[0] || null : null; }
     function cuenta(e) { return e.matricula.estado === 'activo' || e.matricula.estado === 'graduado'; }
+    // Quien repite aquí un módulo va con los activos (la lista de ese módulo es suya también)
+    function deAqui(e) { return e.matricula.estado === 'activo' || e.matricula.estado === 'repite'; }
     function ordenados(g) {
         return g.estudiantes.slice().sort(function (a, b) {
-            var aa = a.matricula.estado === 'activo' ? 0 : 1, bb = b.matricula.estado === 'activo' ? 0 : 1;
+            var aa = deAqui(a) ? 0 : 1, bb = deAqui(b) ? 0 : 1;
             return (aa - bb) || a.apellidos.localeCompare(b.apellidos, 'es') || a.nombres.localeCompare(b.nombres, 'es');
         });
     }
@@ -131,7 +137,7 @@
         var r = { faltan: 0, hab: 0, conNota: 0, activos: 0 };
         if (g.soloConsulta || m.estado === 'por_iniciar') return r;
         g.estudiantes.forEach(function (e) {
-            if (e.matricula.estado !== 'activo') return;
+            if (e.matricula.estado !== 'activo' && !D.repiteVigente(e, m)) return;
             var s = e.notas[m.id].estado;
             if (s === 'no_cursado') return;
             r.activos++;
@@ -172,7 +178,8 @@
         var faltan = notasPorPoner(g), hab = g.soloConsulta ? 0 : g.porHabilitar;
         var tags = '';
         if (g.soloConsulta) {
-            tags = '<span class="not-tag not-tag-gris">Terminó el ' + esc(fechaCorta(g.fin)) + '</span>';
+            tags = g.aCargo ? '<span class="not-tag not-tag-gris">Lo dictaste hasta el ' + esc(fechaCorta(g.aCargo.ultimo)) + '</span>'
+                : '<span class="not-tag not-tag-gris">Terminó el ' + esc(fechaCorta(g.fin)) + '</span>';
         } else {
             if (faltan) tags += '<span class="not-tag not-tag-sin">' + plural(faltan, 'nota por poner', 'notas por poner') + '</span>';
             if (hab) tags += '<span class="not-tag not-tag-hab">' + hab + ' por habilitar</span>';
@@ -209,7 +216,7 @@
         var g = st.g;
         $('not-ctx-titulo').textContent = g.programa + ' · ' + g.nombre;
         var partes = [g.jornada, rango(g.inicio, g.fin)];
-        partes.push(g.soloConsulta ? 'Finalizado · solo consulta' : plural(g.activos, 'estudiante activo', 'estudiantes activos'));
+        partes.push(g.aCargo ? 'Ya no está a tu cargo · solo consulta' : g.soloConsulta ? 'Finalizado · solo consulta' : plural(g.activos, 'estudiante activo', 'estudiantes activos'));
         $('not-ctx-sub').textContent = partes.join(' · ');
     }
 
@@ -292,12 +299,19 @@
         elHoja.removeAttribute('aria-label');
         elHoja.setAttribute('aria-labelledby', 'not-tab-mod-' + m.id);
         elHojaHead.hidden = false;
+        var peso = m.pesoAula || 0;
         elHojaHead.innerHTML =
             '<div class="not-min0">' +
                 '<h3 class="not-hoja-titulo" id="not-hoja-titulo" tabindex="-1">' + esc(m.nombre) + '</h3>' +
                 '<div class="not-hoja-sub">Módulo ' + (idx + 1) + ' de ' + g.modulos.length + ' · ' + esc(rango(m.ini, m.fin)) + ' · ' + m.horas + ' horas' +
                     (enCurso ? ' · <b>en curso</b>' : '') + '</div>' +
-            '</div>';
+            '</div>' +
+            // Cuánto vale el Aula virtual en la nota de este módulo (01-12-2026)
+            '<label class="not-peso"><span>El Aula vale</span><select id="not-peso"' + (g.soloConsulta ? ' disabled' : '') + '>' +
+                [0, 10, 20, 30, 40, 50].map(function (p) { return '<option value="' + p + '"' + (p === peso ? ' selected' : '') + '>' + p + ' %</option>'; }).join('') +
+            '</select></label>';
+        $('not-th-nota').textContent = peso ? 'Tu nota (' + (100 - peso) + ' %)' : 'Nota';
+        $('not-peso').addEventListener('change', function (ev) { cambiarPeso(+ev.target.value, peso); });
 
         var personas = ordenados(g);
         var editableGrupo = !g.soloConsulta;
@@ -306,7 +320,9 @@
         // Avisos
         var av = '';
         if (g.soloConsulta) {
-            av += aviso('is-gris', ICON.candado, '<strong>Grupo finalizado: solo consulta.</strong> Terminó el ' + esc(fechaCorta(g.fin)) + ' y sus notas ya no se pueden cambiar.');
+            av += aviso('is-gris', ICON.candado, g.aCargo
+                ? '<strong>Ya no está a tu cargo: solo consulta.</strong> Ves los módulos que pasaron mientras lo dictaste, hasta el ' + esc(fechaCorta(g.aCargo.ultimo)) + '.'
+                : '<strong>Grupo finalizado: solo consulta.</strong> Terminó el ' + esc(fechaCorta(g.fin)) + ' y sus notas ya no se pueden cambiar.');
         } else if (enCurso) {
             av += aviso('is-azul', ICON.info, 'El módulo va hasta el ' + esc(fechaCorta(m.fin)) + ': ya puedes ir poniendo notas. La habilitación se abre cuando el módulo termine, para quien quede por debajo de 3,0.');
         } else if (p.faltan) {
@@ -332,17 +348,23 @@
         elTablaWrap.hidden = false;
         $('not-tabla-cap').textContent = 'Notas de ' + m.nombre + ', ' + g.programa + ' ' + g.nombre;
 
-        var html = '', separado = false, hayActivos = personas.some(function (e) { return e.matricula.estado === 'activo'; });
+        var html = '', separado = false, hayActivos = personas.some(deAqui);
         personas.forEach(function (e) {
             var x = e.notas[m.id];
             var f = {
-                e: e,
-                orig: { n: x.n, h: x.h },
+                e: e, x: x,
+                // Con el Aula en la nota, lo que escribe el docente es su parte (nd)
+                orig: { n: x.nd != null ? x.nd : x.n, h: x.h },
                 noCursado: x.estado === 'no_cursado',
+                // Repite aquí este módulo: una sola nota, sin habilitación
+                esRep: x.esRep || (e.matricula.estado === 'repite' && !!e.repite && !!e.repite[m.id]),
+                // Ya lo repite (o repitió) en otro grupo: su nota de aquí queda fija
+                fijo: !!x.rep,
                 // Quien se cambió de grupo: aquí solo se califica el módulo que terminó antes de irse
-                editable: editableGrupo && x.estado !== 'no_cursado' && (e.matricula.estado === 'activo' || (e.matricula.estado === 'trasladado' && e.hasta && m.fin < e.hasta))
+                editable: editableGrupo && x.estado !== 'no_cursado' && !x.rep &&
+                    (e.matricula.estado === 'activo' || (e.matricula.estado === 'trasladado' && e.hasta && m.fin < e.hasta) || D.repiteVigente(e, m))
             };
-            if (!separado && hayActivos && e.matricula.estado !== 'activo' && editableGrupo) {
+            if (!separado && hayActivos && !deAqui(e) && editableGrupo) {
                 separado = true;
                 html += '<tr class="not-sep"><th colspan="5" scope="rowgroup">Aplazados, retirados y graduados · solo consulta</th></tr>';
             }
@@ -364,8 +386,10 @@
         var noCursados = st.filas.filter(function (f) { return f.noCursado; }).length;
         var pie = [];
         if (noCursados) pie.push(plural(noCursados, 'estudiante se matriculó', 'estudiantes se matricularon') + ' cuando el módulo ya había terminado: aparece' + (noCursados === 1 ? '' : 'n') + ' como No cursado.');
-        if (editableGrupo && st.filas.some(function (f) { return f.e.matricula.estado !== 'activo'; })) pie.push('Las matrículas aplazadas, retiradas o graduadas solo se consultan y no cuentan en el resumen.');
-        if (st.filas.some(function (f) { return f.tr && f.tr.querySelector('.not-aula'); })) pie.push('«En el Aula» es el promedio de lo calificado en el Aula virtual de este módulo: es solo una referencia, la nota del módulo la pones tú.');
+        if (editableGrupo && st.filas.some(function (f) { return !deAqui(f.e); })) pie.push('Las matrículas aplazadas, retiradas o graduadas solo se consultan y no cuentan en el resumen.');
+        if (st.filas.some(function (f) { return f.tr && f.tr.querySelector('.not-aula'); })) pie.push(m.pesoAula
+            ? '«En el Aula» es el promedio del Aula virtual de este módulo (lo que no hizo y ya cerró vale 1,0): cuenta el ' + m.pesoAula + ' % de la nota y tu nota el ' + (100 - m.pesoAula) + ' %.'
+            : '«En el Aula» es el promedio del Aula virtual de este módulo: con 0 % es solo una referencia; arriba eliges cuánto vale en la nota.');
         if (editableGrupo) pie.push('Enter o las flechas ↑ ↓ pasan al siguiente estudiante.');
         elPie.textContent = pie.join(' ');
 
@@ -384,17 +408,23 @@
         var lista = ((A[st.g.id] || {})[e.id] || {})[st.m.id] || [];
         if (!lista.length) return '';
         var prom = Math.round(lista.reduce(function (s, x) { return s + x.nota; }, 0) / lista.length * 10) / 10;
-        var detalle = lista.map(function (x) { return (x.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' «' + x.titulo + '»: ' + fmt(x.nota); }).join(' · ');
+        var sin = lista.filter(function (x) { return x.sinHacer; }).length, peso = st.m.pesoAula || 0;
+        var detalle = lista.map(function (x) { return (x.tipo === 'evaluacion' ? 'Evaluación' : 'Actividad') + ' «' + x.titulo + '»: ' + (x.sinHacer ? 'sin hacer (1,0)' : fmt(x.nota)); }).join(' · ');
         return '<div class="not-aula" title="' + esc(detalle) + '">En el Aula: <b class="not-tono-' + tono(prom) + '">' + esc(fmt(prom)) + '</b> · ' +
-            esc(plural(lista.length, 'trabajo calificado', 'trabajos calificados')) + '<span class="sr-solo"> (' + esc(detalle) + ')</span></div>';
+            esc(plural(lista.length, 'trabajo', 'trabajos') + (sin ? ' (' + sin + ' sin hacer)' : '') + (peso ? ' · cuenta el ' + peso + ' %' : '')) +
+            '<span class="sr-solo"> (' + esc(detalle) + ')</span></div>';
     }
 
     function filaHtml(f) {
         // En un grupo finalizado todos son graduados: la etiqueta solo se pone a quien se salió del grupo
-        var e = f.e, corto = nombreCorto(e), inactiva = e.matricula.estado !== 'activo' && !(st.g.soloConsulta && e.matricula.estado === 'graduado');
+        var e = f.e, corto = nombreCorto(e), inactiva = !deAqui(e) && !(st.g.soloConsulta && e.matricula.estado === 'graduado');
         var idn = 'not-n-' + e.id, idh = 'not-h-' + e.id;
         var chips = '';
-        if (inactiva) {
+        if (e.matricula.estado === 'repite') {
+            chips = '<div class="not-person-chips"><span class="app-status-tag app-status-warn">' + esc(e.repiteTxt) + '</span></div>';
+        } else if (f.fijo) {
+            chips = '<div class="not-person-chips"><span class="app-status-tag app-status-muted">' + esc('Lo repite en el ' + f.x.rep.grupo) + '</span></div>';
+        } else if (inactiva) {
             var mat = MATRICULA[e.matricula.estado] || e.matricula.estado;
             var cuando = e.matricula.estadoFecha ? (e.matricula.estado === 'graduado' ? ' · ' : ' desde el ') + fechaCorta(e.matricula.estadoFecha) : '';
             chips = '<div class="not-person-chips"><span class="app-status-tag ' + (e.matricula.estado === 'graduado' ? 'app-status-active' : 'app-status-muted') + '">' + esc(mat + cuando) + '</span></div>';
@@ -429,23 +459,35 @@
     /* Calcula la fila con lo que está escrito ahora (sin guardar) */
     function evaluar(f) {
         if (f.noCursado) return { valido: true, estado: 'no_cursado', n: null, h: null, final: null, aplicaH: false, rn: { ok: true }, rh: { ok: true } };
-        var terminado = st.m.estado === 'terminado';
+        if (f.fijo) return { valido: true, estado: f.x.estado, n: f.x.n, h: f.x.h, final: f.x.final, marca: f.x.marca, aplicaH: false, perdio: false, rn: { ok: true }, rh: { ok: true } };
+        var terminado = st.m.estado === 'terminado' || st.g.estado === 'finalizado';
         var rn = leerNota(f.nIn.value);
-        var perdio = rn.ok && rn.v !== null && rn.v < APRUEBA;
+        if (f.esRep) {
+            // La repetición: una sola nota, sin habilitación (si la pierde, la administración le asigna otra)
+            return { valido: rn.ok, aplicaH: false, perdio: false, rn: rn, rh: { ok: true, v: null }, n: rn.ok ? rn.v : null, h: null,
+                estado: !rn.ok ? 'invalida' : (rn.v === null ? (st.m.estado === 'por_iniciar' ? 'por_iniciar' : 'sin_nota') : (rn.v >= APRUEBA ? 'aprobado' : 'reprobado')),
+                final: rn.ok ? rn.v : null };
+        }
+        // La nota del módulo: con el Aula, Aula × peso + la tuya × el resto (la habilitación la reemplaza, sin mezclar)
+        var peso = st.m.pesoAula || 0, aula = peso ? D.promedioAula(st.g.id, f.e.id, st.m.id) : null;
+        var modulo = rn.ok ? D.notaModulo(rn.v, aula, peso) : null;
+        var perdio = rn.ok && modulo !== null && modulo < APRUEBA;
         var aplicaH = perdio && terminado;
         var rh = aplicaH ? leerNota(f.hIn.value) : { ok: true, v: null };
         var valido = rn.ok && rh.ok;
         return {
             rn: rn, rh: rh, aplicaH: aplicaH, perdio: perdio, valido: valido,
-            n: rn.ok ? rn.v : null, h: rh.ok ? rh.v : null,
-            estado: valido ? D.estadoNota(rn.v, rh.v) : 'invalida',
-            final: valido && rn.v !== null ? D.notaFinal(rn.v, rh.v) : null
+            n: rn.ok ? rn.v : null, h: rh.ok ? rh.v : null, modulo: modulo, aula: aula,
+            estado: !valido ? 'invalida' : (modulo !== null && !terminado ? 'parcial' : D.estadoNota(modulo, rh.v)),
+            final: valido && modulo !== null ? D.notaFinal(modulo, rh.v) : null
         };
     }
     function esCambio(f, ev) {
         if (!f.editable) return false;
         if (!ev.rn.ok || (ev.aplicaH && !ev.rh.ok)) return true;
-        return ev.n !== f.orig.n || ev.h !== (ev.aplicaH ? f.orig.h : null) || (!ev.aplicaH && f.orig.h !== null);
+        // Cambió el Aula desde que se guardó: la nota del módulo ya no es la guardada (hay que guardar otra vez)
+        var aulaCambio = !f.esRep && ev.n !== null && f.x.n != null && ev.modulo !== f.x.n;
+        return ev.n !== f.orig.n || ev.h !== (ev.aplicaH ? f.orig.h : null) || (!ev.aplicaH && f.orig.h !== null) || aulaCambio;
     }
     function actualizarFila(f) {
         var ev = evaluar(f);
@@ -464,23 +506,26 @@
                     f.hTxt.textContent = '—';
                     f.hTxt.className = 'not-na';
                 }
-                f.hTxt.title = ev.perdio ? '' : 'Solo para quien saca menos de 3,0';
+                f.hTxt.title = f.esRep ? 'La repetición no lleva habilitación' : (ev.perdio ? '' : 'Solo para quien saca menos de 3,0');
             }
         }
         var apagado = st.m.estado === 'en_curso' || seFue(f.e);
         f.tdFinal.innerHTML = ev.final == null
             ? '<span class="not-na">—</span>'
-            : celda(ev.n, ev.h, ev.estado, ev.h != null ? 'Nota ' + fmt(ev.n) + ' · habilitación ' + fmt(ev.h) : '');
+            : celda(ev.n, ev.h, ev.estado, f.fijo && f.x.rep ? 'Nota ' + fmt(ev.n) + ' · habilitación ' + fmt(ev.h) + ' · repetición en el ' + f.x.rep.grupo
+                : (ev.aula != null && st.m.pesoAula ? 'Tuya ' + fmt(ev.n) + ' · Aula ' + fmt(ev.aula) + ' (' + st.m.pesoAula + ' %)' + (ev.h != null ? ' · habilitación ' + fmt(ev.h) : '')
+                : (ev.h != null ? 'Nota ' + fmt(ev.n) + ' · habilitación ' + fmt(ev.h) : '')),
+                f.fijo ? { final: ev.final, marca: ev.marca } : (ev.modulo !== null && ev.modulo !== ev.n ? { final: ev.final, marca: ev.h != null ? 'H' : '' } : null));
         f.tdEstado.innerHTML = chip(ev.estado, apagado);
     }
 
     function actualizarResumen() {
         var finales = [], c = { aprob: 0, hab: 0, rep: 0, sin: 0 };
         st.filas.forEach(function (f) {
-            if (!cuenta(f.e) || !f.ev) return;
+            if (!(cuenta(f.e) || f.esRep) || !f.ev) return;
             var s = f.ev.estado;
             if (f.ev.final != null) finales.push(f.ev.final);
-            if (s === 'aprobado' || s === 'habilito') c.aprob++;
+            if (s === 'aprobado' || s === 'habilito' || s === 'repitio') c.aprob++;
             else if (s === 'por_habilitar') c.hab++;
             else if (s === 'reprobado') c.rep++;
             else if (s === 'sin_nota') c.sin++;
@@ -579,6 +624,24 @@
             if (!btnGuardar.disabled) btnGuardar.focus();
             else inp.focus();
         }
+    }
+
+    /* ── El Aula en la nota del módulo (01-12-2026) ── */
+    function cambiarPeso(peso, antes) {
+        if (cambiadas().length) {
+            $('not-peso').value = antes;
+            toast('Guarda o descarta los cambios de este módulo antes de cambiar cuánto vale el Aula.');
+            return;
+        }
+        $('not-peso').disabled = true;
+        API.cambiarPeso(st.g.id, st.m.id, peso).then(function (r) {
+            toast(r && r.mensaje ? r.mensaje : 'Listo.');
+            refrescar();
+        }, function (err) {
+            $('not-peso').disabled = false;
+            $('not-peso').value = antes;
+            toast(err.message);
+        });
     }
 
     /* ── Guardar ──────────────────────────────── */
@@ -722,7 +785,7 @@
     /* ═════════ Planilla completa ═════════ */
     function pintarMatriz() {
         var g = st.g, wrap = $('not-matriz-wrap'), avisos = '';
-        if (g.soloConsulta) avisos += aviso('is-gris', ICON.candado, '<strong>Grupo finalizado: solo consulta.</strong>');
+        if (g.soloConsulta) avisos += aviso('is-gris', ICON.candado, g.aCargo ? '<strong>Ya no está a tu cargo: solo consulta.</strong>' : '<strong>Grupo finalizado: solo consulta.</strong>');
         var n = cambiadas().length;
         if (n && st.m) avisos += aviso('', ICON.lapiz, 'Tienes ' + plural(n, 'estudiante', 'estudiantes') + ' con cambios sin guardar en <strong>' + esc(st.m.nombre) + '</strong>. Aquí se ve lo que ya está guardado.');
         $('not-completa-avisos').innerHTML = avisos;
@@ -757,8 +820,8 @@
                 else tit = (ESTADO[s] || ESTADO.sin_nota)[1];
                 tit = m.nombre + ' · ' + tit +
                     (x.n != null ? ' · nota ' + fmt(x.n) + (x.h != null ? ', habilitación ' + fmt(x.h) : '') : '');
-                html += '<td class="not-mz-celda">' + celda(x.n, x.h, s, tit) + '</td>';
-                if (x.n != null && cuenta(e)) { var fin = D.notaFinal(x.n, x.h); porModulo[i].push(fin); todas.push(fin); }
+                html += '<td class="not-mz-celda">' + celda(x.n, x.h, s, tit, x) + '</td>';
+                if (x.n != null && (cuenta(e) || x.esRep)) { porModulo[i].push(x.final); todas.push(x.final); }
             });
             html += '<td class="not-mz-prom not-tono-' + tono(e.promedio) + '">' + fmt(e.promedio) + '</td></tr>';
         });
@@ -780,9 +843,9 @@
             var celdas = g.modulos.map(function (m, k) {
                 var x = e.notas[m.id];
                 if (x.n == null) return '<td class="rc-centro">' + (x.estado === 'no_cursado' ? 'NC' : '') + '</td>';
-                var fin = D.notaFinal(x.n, x.h);
-                if (cuenta(e)) { porModulo[k].push(fin); todas.push(fin); }
-                return '<td class="rc-centro' + (fin < D.APRUEBA ? ' rc-baja' : '') + '">' + fmt(fin) + (x.h != null ? '<sup>H</sup>' : '') + '</td>';
+                var fin = x.final;
+                if (cuenta(e) || x.esRep) { porModulo[k].push(fin); todas.push(fin); }
+                return '<td class="rc-centro' + (fin < D.APRUEBA ? ' rc-baja' : '') + '">' + fmt(fin) + (x.marca ? '<sup>' + x.marca + '</sup>' : '') + '</td>';
             }).join('');
             return '<tr><td class="rc-centro">' + (i + 1) + '</td><td>' + esc(e.apellidos + ', ' + e.nombres) +
                 (inactiva ? ' <small>(' + esc((MATRICULA[e.matricula.estado] || e.matricula.estado).toLowerCase()) + ')</small>' : '') + '</td>' +

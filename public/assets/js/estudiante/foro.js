@@ -11,7 +11,7 @@
 
     var MESES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     var NB = ' ';   // espacio que no parte la línea
-    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo' };
+    var ROL = { e: 'Estudiante', d: 'Docente', x: 'Administrativo', g: 'Admin' };
     var EXT = ['pdf', 'jpg', 'jpeg', 'png'];
     var ICON = {
         pin:     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 6h8"/></svg>',
@@ -163,7 +163,7 @@
     }
 
     function adjuntoHtml(id) {
-        return '<span class="for-adj"><input type="file" id="' + id + '" accept=".pdf,.jpg,.jpeg,.png">' +
+        return '<span class="for-adj"><input type="file" id="' + id + '" tabindex="-1" accept=".pdf,.jpg,.jpeg,.png">' +
             '<label for="' + id + '" class="for-btn for-btn-ghost for-btn-sm" tabindex="0" role="button" data-adj-btn>' + ICON.clip + 'Adjuntar</label>' +
             '<span class="for-adj-elegido" data-adj-nombre></span>' +
             '<button type="button" class="for-adj-quitar" data-adj-quitar hidden>Quitar</button></span>';
@@ -192,14 +192,21 @@
         if (!txt.value.trim()) { $('for-resp-error').textContent = 'Escribe tu respuesta.'; txt.classList.add('is-invalido'); txt.focus(); return; }
         enviando = true;
         $('for-resp-enviar').disabled = true;
-        API.responderTema(abierto.id, { texto: txt.value, adjunto: adjunto }).then(function (r) {
+        var id = abierto.id;
+        API.responderTema(id, { texto: txt.value, adjunto: adjunto }).then(function (r) {
             enviando = false;
-            if (!r.ok) { $('for-resp-error').textContent = r.mensaje; $('for-resp-enviar').disabled = false; return; }
+            // Si mientras tanto cerró el cajón o abrió otro tema, no se toca lo que tiene en pantalla (ES24)
+            var mismo = abierto && abierto.id === id;
+            if (!r.ok) {
+                if (mismo) { $('for-resp-error').textContent = r.mensaje; $('for-resp-enviar').disabled = false; } else { toast(r.mensaje, true); }
+                return;
+            }
             toast(r.mensaje);
-            abierto = temaDe(abierto.id);
+            pintarTemas();
+            if (!mismo) return;
+            abierto = temaDe(id);
             adjunto = null;
             pintarHilo(true);
-            pintarTemas();
             $('for-resp-texto').focus();
         });
     }
@@ -210,8 +217,10 @@
     });
 
     /* ── Diálogo: abrir tema / reportar ───────── */
-    var alEnviar = null, focoAntes = null, adjTema = null;
+    // dialogos: cuántos se han abierto; una respuesta solo toca el diálogo del que salió (si cerró ese y abrió otro, no)
+    var alEnviar = null, focoAntes = null, adjTema = null, dialogos = 0;
     function abrirDialogo(titulo, boton, cuerpo, fn) {
+        dialogos++;
         focoAntes = document.activeElement;
         alEnviar = fn;
         $('for-dlg-titulo').textContent = titulo;
@@ -252,15 +261,21 @@
                 if (titulo.value.trim().length < 5) { $('for-dlg-error').textContent = 'Escribe un título de al menos 5 letras.'; titulo.classList.add('is-invalido'); titulo.focus(); return; }
                 if (texto.value.trim().length < 10) { $('for-dlg-error').textContent = 'Escribe tu mensaje (al menos 10 caracteres).'; texto.classList.add('is-invalido'); texto.focus(); return; }
                 $('for-dlg-si').disabled = true;
+                var dlg = dialogos;
                 API.abrirTema({ categoria: cat, titulo: titulo.value, texto: texto.value, adjunto: adjTema }).then(function (r) {
-                    if (!r.ok) { $('for-dlg-error').textContent = r.mensaje; $('for-dlg-si').disabled = false; return; }
-                    cerrarDialogo();
+                    var seguia = !$('for-dialogo').hidden && dialogos === dlg;
+                    if (!r.ok) {
+                        if (seguia) { $('for-dlg-error').textContent = r.mensaje; $('for-dlg-si').disabled = false; } else { toast(r.mensaje, true); }
+                        return;
+                    }
+                    if (seguia) cerrarDialogo();
                     toast(r.mensaje);
                     categoria = 'todas';
                     $('for-buscar').value = '';
                     pintarCats();
                     pintarTemas();
-                    if (r.tema) abrir(r.tema, $('for-nuevo'));
+                    // Si cerró el diálogo mientras se enviaba, el tema queda en la lista pero no se le abre por sorpresa
+                    if (r.tema && seguia) abrir(r.tema, $('for-nuevo'));
                 });
             });
         conectarAdjunto('for-nt-adj', function (a) { adjTema = a; }, 'for-dlg-error');
@@ -274,11 +289,17 @@
                 var m = $('for-rep-motivo');
                 if (m.value.trim().length < 5) { $('for-dlg-error').textContent = 'Cuéntale al administrativo por qué lo reportas (al menos 5 caracteres).'; m.classList.add('is-invalido'); m.focus(); return; }
                 $('for-dlg-si').disabled = true;
+                var temaId = abierto && abierto.id, dlg = dialogos;
                 API.reportar(mensajeId, m.value).then(function (r) {
-                    if (!r.ok) { $('for-dlg-error').textContent = r.mensaje; $('for-dlg-si').disabled = false; return; }
-                    cerrarDialogo();
+                    var seguia = !$('for-dialogo').hidden && dialogos === dlg;
+                    if (!r.ok) {
+                        if (seguia) { $('for-dlg-error').textContent = r.mensaje; $('for-dlg-si').disabled = false; } else { toast(r.mensaje, true); }
+                        return;
+                    }
+                    if (seguia) cerrarDialogo();
                     toast(r.mensaje);
-                    abierto = temaDe(abierto.id);
+                    if (!abierto || abierto.id !== temaId) { pintarTemas(); return; }
+                    abierto = temaDe(temaId);
                     pintarHilo();
                     var el = $('for-msg-' + mensajeId);
                     if (el) el.scrollIntoView({ block: 'center' });

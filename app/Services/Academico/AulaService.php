@@ -3,19 +3,25 @@
 namespace App\Services\Academico;
 
 use App\Models\Academico\Actividad;
+use App\Models\Academico\Calificacion;
 use App\Models\Academico\Curso;
+use App\Models\Academico\CursoModuloPeso;
 use App\Models\Academico\Entrega;
 use App\Models\Academico\Evaluacion;
 use App\Models\Academico\EvaluacionIntento;
 use App\Models\Academico\Material;
 use App\Models\Academico\Opcion;
+use App\Models\Academico\Oportunidad;
 use App\Models\Academico\Pregunta;
+use App\Models\Academico\Repeticion;
 use App\Models\Academico\RespuestaEstudiante;
 use App\Models\Finanzas\Matricula;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
+use App\Support\Archivos;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +48,9 @@ use Illuminate\Validation\ValidationException;
  */
 class AulaService
 {
+    /** Una evaluación comenzada o respondida, o una actividad con entregas, no cambia de módulo: sus notas ya cuentan ahí. */
+    public const MODULO_FIJO = 'Ya hay respuestas o entregas: no cambia de módulo. Si la pusiste en el módulo equivocado, crea una nueva.';
+
     public const DISCO = 'local';
     public const MAX_ARCHIVO_KB = 10240;
     public const EXTENSIONES = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
@@ -52,26 +61,109 @@ class AulaService
 
     /* ── Estudiante ──────────────────────────────────────────────────────── */
 
-    /** La matrícula activa del estudiante en ese grupo (solo con ella responde o entrega). */
-    public function matriculaActivaEn(User $estudiante, Curso $curso): ?Matricula
+    /**
+     * La matrícula activa del estudiante en ese grupo (solo con ella responde o entrega). Al escribir se bloquea ($bloquear):
+     * así dos envíos suyos a la vez se atienden en orden sin bloquear la evaluación o la actividad, que comparte con todo el
+     * grupo (M13, auditoría ES16).
+     */
+    public function matriculaActivaEn(User $estudiante, Curso $curso, bool $bloquear = false, ?int $moduloId = null): ?Matricula
     {
-        return Matricula::where('estudiante_id', $estudiante->id)->where('curso_id', $curso->id)->where('estado', 'activo')->first();
+        $q = Matricula::where('estudiante_id', $estudiante->id)->where('estado', 'activo')
+            ->where(fn ($w) => $w->where('curso_id', $curso->id)
+                // Repite aquí ese módulo (02-12-2026): participa en el Aula de ese módulo en este grupo
+                ->orWhere(fn ($r) => $moduloId ? $r->whereHas('calificaciones', fn ($c) => $c->where('programa_modulo_id', $moduloId)
+                    ->whereHas('repeticion', fn ($x) => $x->where('curso_id', $curso->id))) : $r->whereRaw('1 = 0')));
+
+        return ($bloquear ? $q->lockForUpdate() : $q)->first();
     }
 
-    /** Evaluaciones y actividades del grupo con lo que respondió o entregó el estudiante (forma de EST_DATOS). */
-    public function paraEstudiante(User $estudiante, Curso $curso, CarbonInterface $ahora): array
+    /**
+     * Dónde repite módulos una matrícula (02-12-2026): [{curso, moduloId, ini, fin, vigente}] por cada repetición (también las
+     * que ya pasaron), con las fechas del módulo en ese grupo. vigente = la repetición que cuenta y la matrícula sigue activa.
+     */
+    public function repeticionesDe(Matricula $m, ?CarbonInterface $ahora = null): array
     {
-        $evaluaciones = Evaluacion::where('curso_id', $curso->id)
+        $out = [];
+        $m->loadMissing('calificaciones.repeticiones.curso');
+        foreach ($m->calificaciones as $c) {
+            foreach ($c->repeticiones as $r) {
+                if (! $r->curso) {
+                    continue;
+                }
+                $r->curso->loadMissing(['programa.modulos', 'historialSesiones', 'sesiones']);
+                $mod = collect($this->calificaciones->fechasModulos($r->curso, $ahora))->firstWhere('id', $c->programa_modulo_id);
+                $out[] = ['curso' => $r->curso, 'moduloId' => $c->programa_modulo_id, 'modulo' => $mod['nombre'] ?? '', 'ini' => $mod['ini'] ?? null,
+                    'fin' => $mod['fin'] ?? null, 'vigente' => $m->estado === 'activo' && $c->repeticion?->id === $r->id];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * El Aula de una matrícula: la de su grupo actual y la de los grupos por los que pasó (historial de grupos), para que
+     * un cambio de grupo no le borre sus resultados ni el material (ES12). Solo responde o entrega en su grupo actual y con
+     * la matrícula activa (`participa`); lo demás es de consulta (ES9).
+     */
+    public function paraMatricula(User $estudiante, Matricula $m, CarbonInterface $ahora): array
+    {
+        $ids = $m->grupos->sortBy('desde')->pluck('curso_id')->push($m->curso_id)->filter()->unique()->values();
+        $cursos = Curso::whereIn('id', $ids)->get()->keyBy('id');
+        $todo = ['evaluaciones' => [], 'actividades' => [], 'materiales' => []];
+        foreach ($ids as $id) {
+            if (! $c = $cursos->get($id)) {
+                continue;
+            }
+            $actual = (int) $id === (int) $m->curso_id;
+            $parte = $this->paraEstudiante($estudiante, $c, $ahora, $actual && $m->estado === 'activo', $actual ? null : $c->nombre, $m->ventanasEn($c));
+            foreach ($todo as $k => $v) {
+                $todo[$k] = array_merge($v, $parte[$k]);
+            }
+        }
+        // El módulo que repite en otro grupo (02-12-2026): solo lo de ese módulo, en las fechas del módulo allá
+        foreach ($this->repeticionesDe($m, $ahora) as $r) {
+            if (! $r['ini']) {
+                continue;
+            }
+            $ventana = [['desde' => $r['ini'], 'hasta' => Carbon::parse($r['fin'])->addDay()->toDateString()]];
+            $parte = $this->paraEstudiante($estudiante, $r['curso'], $ahora, $r['vigente'], $r['curso']->nombre.' (repetición)', $ventana, $r['moduloId']);
+            foreach ($todo as $k => $v) {
+                $todo[$k] = array_merge($v, $parte[$k]);
+            }
+        }
+
+        return $todo;
+    }
+
+    /**
+     * Evaluaciones y actividades del grupo con lo que respondió o entregó el estudiante (forma de EST_DATOS).
+     * $participa = puede comenzar, responder y entregar aquí; $grupo = nombre del grupo si no es el actual; $ventanas =
+     * cuándo estuvo en el grupo (Matricula::ventanasEn): `leToco` es false si estuvo abierta solo cuando no estaba (antes
+     * de llegar o mientras estaba aplazado), y entonces no cuenta como pendiente ni como "no respondida".
+     */
+    public function paraEstudiante(User $estudiante, Curso $curso, CarbonInterface $ahora, bool $participa = true, ?string $grupo = null, ?array $ventanas = null, ?int $soloModulo = null): array
+    {
+        $leToco = fn ($abre, $cierra) => $ventanas === null || Matricula::cruzaVentanas($ventanas, $abre->toDateString(), $cierra->toDateString());
+        $evaluaciones = Evaluacion::where('curso_id', $curso->id)->when($soloModulo, fn ($q) => $q->where('programa_modulo_id', $soloModulo))
             ->with(['preguntas.opciones', 'respuestasEstudiante' => fn ($q) => $q->where('estudiante_id', $estudiante->id),
-                    'intentos' => fn ($q) => $q->where('estudiante_id', $estudiante->id)])
+                    'intentos' => fn ($q) => $q->where('estudiante_id', $estudiante->id),
+                    'oportunidades' => fn ($q) => $q->where('estudiante_id', $estudiante->id)])
             ->orderBy('fecha_limite')->get()
-            ->map(function (Evaluacion $ev) use ($ahora) {
-                $cerrada = $ev->fecha_limite->lte($ahora);
+            ->map(function (Evaluacion $ev) use ($ahora, $participa, $grupo, $leToco) {
+                // Con otro intento (01-12-2026) su cierre es el que le dio el docente
+                $cierre = $this->cierreDe($ev, $ev->oportunidades->last());
+                $cerrada = $cierre->lte($ahora);
+                // Las correctas no salen mientras alguien todavía pueda enviar (la gracia después del cierre, ES1); a quien
+                // tiene otro intento, tampoco antes de su propio cierre
+                $verCorrectas = $ev->correctasVisibles($ahora) && $ahora->gt($cierre->copy()->addSeconds(Evaluacion::GRACIA_SEGUNDOS));
                 $resp = $ev->respuestasEstudiante;
                 $total = $ev->preguntas->count();
                 $aciertos = $resp->where('es_correcta', true)->count();
                 $intento = $ev->intentos->first();
-                $termina = $intento && $ev->duracion_minutos ? $ev->terminaPara($intento->iniciada_en) : null;
+                $termina = $intento && $ev->duracion_minutos ? $ev->terminaPara($intento->iniciada_en, $cierre) : null;
+                $anteriores = $ev->oportunidades->map->datos()->values()->all();
+                $notas = collect($anteriores)->pluck('nota')->push($resp->isEmpty() ? null : Evaluacion::nota($aciertos, $total))->filter(fn ($n) => $n !== null);
+                $op = $ev->oportunidades->last();
                 $expirada = $termina && $resp->isEmpty() && $ahora->gt($termina->copy()->addSeconds(Evaluacion::GRACIA_SEGUNDOS));
                 // Con tiempo límite las preguntas se ven al comenzarla (o ya respondida, o después del cierre)
                 $verPreguntas = ! $ev->duracion_minutos || $resp->isNotEmpty() || $cerrada || ($intento && ! $expirada);
@@ -83,8 +175,16 @@ class AulaService
                     'descripcion' => (string) $ev->descripcion,
                     'moduloId'    => $ev->programa_modulo_id,
                     'abre'        => $ev->created_at->toDateString(),
-                    'cierra'      => $ev->fecha_limite->format('Y-m-d H:i'),
+                    'cierra'      => $cierre->format('Y-m-d H:i'),
                     'cerrada'     => $cerrada,
+                    'verCorrectas' => $verCorrectas,
+                    // Otro intento abierto (todavía no lo responde) y lo que tuvo en los anteriores; cuenta la mejor nota
+                    'otroIntento' => $op && $resp->isEmpty() && ! $cerrada ? ['motivo' => $op->motivo, 'hasta' => $op->hasta->format('Y-m-d H:i')] : null,
+                    'anteriores'  => $anteriores,
+                    'notaCuenta'  => $notas->isEmpty() ? null : $notas->max(),
+                    'participa'   => $participa,
+                    'leToco'      => $leToco($ev->created_at, $ev->fecha_limite),
+                    'grupo'       => $grupo,
                     'duracion'    => $ev->duracion_minutos,
                     'numPreguntas' => $total,
                     'intento'     => $intento && $resp->isEmpty() ? [
@@ -97,8 +197,8 @@ class AulaService
                         'id'        => $p->id,
                         'enunciado' => $p->enunciado,
                         'opciones'  => $p->opciones->sortBy('id')->map(fn (Opcion $o) => ['id' => $o->id, 'texto' => $o->texto])->values()->all(),
-                        // Las correctas solo salen después del cierre (así no se pasan las respuestas)
-                        'correcta'  => $cerrada ? $p->opciones->firstWhere('es_correcta', true)?->id : null,
+                        // Las correctas solo salen cuando ya nadie puede enviar (así no se pasan las respuestas)
+                        'correcta'  => $verCorrectas ? $p->opciones->firstWhere('es_correcta', true)?->id : null,
                     ])->values()->all(),
                     'respuesta'   => $resp->isEmpty() ? null : [
                         'fecha'    => $resp->min('created_at')->format('Y-m-d H:i'),
@@ -109,11 +209,15 @@ class AulaService
                 ];
             })->values()->all();
 
-        $actividades = Actividad::where('curso_id', $curso->id)
-            ->with(['entregas' => fn ($q) => $q->where('estudiante_id', $estudiante->id)])
+        $actividades = Actividad::where('curso_id', $curso->id)->when($soloModulo, fn ($q) => $q->where('programa_modulo_id', $soloModulo))
+            ->with(['entregas' => fn ($q) => $q->where('estudiante_id', $estudiante->id),
+                    'oportunidades' => fn ($q) => $q->where('estudiante_id', $estudiante->id)])
             ->orderBy('fecha_limite')->get()
-            ->map(function (Actividad $a) use ($ahora) {
+            ->map(function (Actividad $a) use ($ahora, $participa, $grupo, $leToco) {
                 $e = $a->entregas->first();
+                // Con una corrección pedida (01-12-2026) recibe otro archivo hasta la fecha que le dio el docente
+                $op = $a->oportunidades->last();
+                $cierre = $this->cierreDe($a, $op);
 
                 return [
                     'id'            => $a->id,
@@ -122,23 +226,35 @@ class AulaService
                     'instrucciones' => (string) $a->instrucciones,
                     'moduloId'      => $a->programa_modulo_id,
                     'abre'          => $a->created_at->toDateString(),
-                    'cierra'        => $a->fecha_limite->format('Y-m-d H:i'),
-                    'cerrada'       => $a->fecha_limite->lte($ahora),
+                    'cierra'        => $cierre->format('Y-m-d H:i'),
+                    'cerrada'       => $cierre->lte($ahora),
+                    'correccion'    => $op && $e && $e->calificacion === null && $cierre->gt($ahora) ? ['motivo' => $op->motivo, 'hasta' => $op->hasta->format('Y-m-d H:i')] : null,
+                    'anteriores'    => $a->oportunidades->map->datos()->values()->all(),
+                    'participa'     => $participa,
+                    'leToco'        => $leToco($a->created_at, $a->fecha_limite),
+                    'grupo'         => $grupo,
                     'adjunto'       => $this->adjuntoDatos($a, route('estudiante.aula.guia', $a)),
                     'entrega'       => $e ? $this->entregaDatos($e, route('estudiante.aula.archivo', $e)) : null,
                 ];
             })->values()->all();
 
-        $materiales = Material::where('curso_id', $curso->id)->latest()->get()
-            ->map(fn (Material $m) => $this->materialDatos($m, route('estudiante.aula.material', $m)))->values()->all();
+        $materiales = Material::where('curso_id', $curso->id)->when($soloModulo, fn ($q) => $q->where('programa_modulo_id', $soloModulo))->latest()->get()
+            ->map(fn (Material $m) => $this->materialDatos($m, route('estudiante.aula.material', $m)) + ['grupo' => $grupo])->values()->all();
 
         return ['evaluaciones' => $evaluaciones, 'actividades' => $actividades, 'materiales' => $materiales];
     }
 
-    /** El estudiante tuvo (o tiene) matrícula en el grupo: puede descargar su guía y su material. */
+    /**
+     * El estudiante tuvo (o tiene) matrícula en el grupo: puede descargar su guía y su material. Cuenta también el grupo
+     * del que se cambió (historial de grupos de la matrícula, ES12).
+     */
     public function estudioEn(User $estudiante, int $cursoId): bool
     {
-        return Matricula::where('estudiante_id', $estudiante->id)->where('curso_id', $cursoId)->where('estado', '!=', 'anulado')->exists();
+        return Matricula::where('estudiante_id', $estudiante->id)->where('estado', '!=', 'anulado')
+            ->where(fn ($q) => $q->where('curso_id', $cursoId)->orWhereHas('grupos', fn ($g) => $g->where('curso_id', $cursoId))
+                // También el grupo donde repite (o repitió) un módulo (02-12-2026)
+                ->orWhereHas('calificaciones.repeticiones', fn ($r) => $r->where('curso_id', $cursoId)))
+            ->exists();
     }
 
     /**
@@ -147,9 +263,12 @@ class AulaService
      */
     public function iniciar(User $estudiante, Evaluacion $evaluacion): EvaluacionIntento
     {
-        return DB::transaction(function () use ($estudiante, $evaluacion) {
-            $ev = Evaluacion::whereKey($evaluacion->id)->lockForUpdate()->with('curso.programa')->firstOrFail();
-            $this->puedeResponder($estudiante, $ev);
+        // La hora en que llegó: esperar el turno de otro envío no la corre (ES16)
+        $ahora = now();
+
+        return DB::transaction(function () use ($estudiante, $evaluacion, $ahora) {
+            $ev = $this->evaluacionParaResponder($estudiante, $evaluacion, ['curso.programa']);
+            $this->puedeResponder($estudiante, $ev, $ahora);
             if (! $ev->duracion_minutos) {
                 throw ValidationException::withMessages(['evaluacion' => 'Esta evaluación no tiene tiempo límite: respóndela cuando quieras.']);
             }
@@ -157,7 +276,7 @@ class AulaService
             if ($intento) {
                 return $intento;
             }
-            $intento = EvaluacionIntento::create(['evaluacion_id' => $ev->id, 'estudiante_id' => $estudiante->id, 'iniciada_en' => now()]);
+            $intento = EvaluacionIntento::create(['evaluacion_id' => $ev->id, 'estudiante_id' => $estudiante->id, 'iniciada_en' => $ahora]);
             Auditoria::registrar('crear', $ev, sprintf('Comenzó la evaluación «%s» de %s · %s (%d minutos).',
                 $ev->titulo, $ev->curso->programa->nombre, $ev->curso->nombre, $ev->duracion_minutos), $ev->curso->sede_id);
 
@@ -172,21 +291,24 @@ class AulaService
      */
     public function responder(User $estudiante, Evaluacion $evaluacion, array $marcadas): array
     {
-        return DB::transaction(function () use ($estudiante, $evaluacion, $marcadas) {
-            $ev = Evaluacion::whereKey($evaluacion->id)->lockForUpdate()->with(['preguntas.opciones', 'curso.programa'])->firstOrFail();
+        // La hora en que llegó: esperar el turno de otro envío no la corre (ES16)
+        $ahora = now();
+
+        return DB::transaction(function () use ($estudiante, $evaluacion, $marcadas, $ahora) {
+            $ev = $this->evaluacionParaResponder($estudiante, $evaluacion, ['preguntas.opciones', 'curso.programa']);
             $conTiempo = (bool) $ev->duracion_minutos;
             if ($conTiempo) {
                 $intento = EvaluacionIntento::where('evaluacion_id', $ev->id)->where('estudiante_id', $estudiante->id)->first();
                 if (! $intento) {
                     throw ValidationException::withMessages(['respuestas' => 'Primero comienza la evaluación: tiene tiempo límite.']);
                 }
-                if (now()->gt($ev->terminaPara($intento->iniciada_en)->addSeconds(Evaluacion::GRACIA_SEGUNDOS))) {
+                if ($ahora->gt($ev->terminaPara($intento->iniciada_en, $this->cierrePara($ev, $estudiante->id))->addSeconds(Evaluacion::GRACIA_SEGUNDOS))) {
                     throw ValidationException::withMessages(['respuestas' => 'Se acabó tu tiempo para esta evaluación: ya no recibe respuestas.']);
                 }
                 // Dentro de su tiempo el cierre no lo corta (su tiempo ya termina en el cierre como máximo)
-                $this->puedeResponder($estudiante, $ev, false);
+                $this->puedeResponder($estudiante, $ev, $ahora, false);
             } else {
-                $this->puedeResponder($estudiante, $ev);
+                $this->puedeResponder($estudiante, $ev, $ahora);
             }
 
             $aciertos = 0;
@@ -205,76 +327,225 @@ class AulaService
             $nota = Evaluacion::nota($aciertos, $total);
             Auditoria::registrar('crear', $ev, sprintf('Respondió la evaluación «%s» de %s · %s: %d de %d (nota %s).',
                 $ev->titulo, $ev->curso->programa->nombre, $ev->curso->nombre, $aciertos, $total, number_format($nota, 1, ',', '')), $ev->curso->sede_id);
+            $this->recalcularModulo($ev->curso_id, $estudiante->id, $ev->programa_modulo_id);
 
             return [$aciertos, $total, $nota];
         });
     }
 
-    /** Lo que se exige para comenzar o responder: matrícula activa en el grupo, sin cerrar (si $cierre) y sin responder. */
-    private function puedeResponder(User $estudiante, Evaluacion $ev, bool $cierre = true): void
+    /**
+     * La evaluación para comenzarla o responderla: primero se bloquea la matrícula del estudiante (orden de M13) y después
+     * se lee la evaluación con un bloqueo compartido, que deja responder a todo el grupo a la vez y solo espera si el
+     * docente la está editando (ES16).
+     */
+    private function evaluacionParaResponder(User $estudiante, Evaluacion $evaluacion, array $con): Evaluacion
     {
-        if (! $this->matriculaActivaEn($estudiante, $ev->curso)) {
+        $curso = Curso::findOrFail($evaluacion->curso_id);
+        $this->bloquearEstudiante($estudiante);
+        if (! $this->matriculaActivaEn($estudiante, $curso, bloquear: true, moduloId: $evaluacion->programa_modulo_id)) {
             throw ValidationException::withMessages(['respuestas' => 'Solo responde quien tiene la matrícula activa en el grupo.']);
         }
-        if ($cierre && $ev->cerrada()) {
-            throw ValidationException::withMessages(['respuestas' => 'La evaluación cerró el '.$ev->fecha_limite->format('d/m/Y \a \l\a\s H:i').': ya no recibe respuestas.']);
+
+        return Evaluacion::whereKey($evaluacion->id)->sharedLock()->with($con)->firstOrFail();
+    }
+
+    /** Lo que se exige para comenzar o responder: sin cerrar (si $cierre) y sin responder (la matrícula ya se revisó). */
+    private function puedeResponder(User $estudiante, Evaluacion $ev, CarbonInterface $ahora, bool $cierre = true): void
+    {
+        $fin = $this->cierrePara($ev, $estudiante->id);
+        if ($cierre && $fin->lte($ahora)) {
+            throw ValidationException::withMessages(['respuestas' => 'La evaluación cerró el '.$fin->format('d/m/Y \a \l\a\s H:i').': ya no recibe respuestas.']);
         }
         if (RespuestaEstudiante::where('evaluacion_id', $ev->id)->where('estudiante_id', $estudiante->id)->exists()) {
             throw ValidationException::withMessages(['respuestas' => 'Ya respondiste esta evaluación. Solo se responde una vez.']);
         }
     }
 
-    /** Entrega o cambia el archivo de una actividad. Devuelve true si cambió uno que ya había entregado. */
+    /** Su cierre: el de la evaluación o la actividad, o el de la otra oportunidad que le dio el docente si es después. */
+    public function cierreDe(Evaluacion|Actividad $x, ?Oportunidad $op): Carbon
+    {
+        return $op && $op->hasta->gt($x->fecha_limite) ? $op->hasta->copy() : $x->fecha_limite->copy();
+    }
+
+    private function cierrePara(Evaluacion|Actividad $x, int $estudianteId): Carbon
+    {
+        return $this->cierreDe($x, $x->oportunidades()->where('estudiante_id', $estudianteId)->get()->last());
+    }
+
+    /**
+     * "Dar otro intento" (01-12-2026): a un estudiante con la matrícula activa que ya la respondió, se le acabó el tiempo o
+     * no la respondió antes del cierre. Lo que tenía se guarda en la oportunidad (aciertos y nota: cuenta la mejor de sus
+     * intentos), se borran sus respuestas y su comienzo, y puede responderla otra vez hasta $hasta.
+     */
+    public function darOtroIntento(User $docente, Evaluacion $evaluacion, int $estudianteId, string $motivo, string $hasta): Oportunidad
+    {
+        $ahora = now();
+
+        return DB::transaction(function () use ($docente, $evaluacion, $estudianteId, $motivo, $hasta, $ahora) {
+            $estudiante = User::findOrFail($estudianteId);
+            $this->bloquearEstudiante($estudiante);
+            $ev = Evaluacion::whereKey($evaluacion->id)->lockForUpdate()->with(['preguntas', 'curso.programa'])->firstOrFail();
+            if (! $this->matriculaActivaEn($estudiante, $ev->curso, bloquear: true, moduloId: $ev->programa_modulo_id)) {
+                throw ValidationException::withMessages(['estudiante_id' => 'Solo se da otro intento a quien tiene la matrícula activa en el grupo.']);
+            }
+            $resp = RespuestaEstudiante::where('evaluacion_id', $ev->id)->where('estudiante_id', $estudianteId)->get();
+            $intento = EvaluacionIntento::where('evaluacion_id', $ev->id)->where('estudiante_id', $estudianteId)->first();
+            $cierre = $this->cierrePara($ev, $estudianteId);
+            $vencido = $intento && $ev->duracion_minutos && $ahora->gt($ev->terminaPara($intento->iniciada_en, $cierre)->addSeconds(Evaluacion::GRACIA_SEGUNDOS));
+            if ($resp->isEmpty() && ! $vencido && $cierre->gt($ahora)) {
+                throw ValidationException::withMessages(['estudiante_id' => 'Todavía puede responderla: el otro intento es para quien ya la respondió o ya no alcanza.']);
+            }
+            $aciertos = $resp->where('es_correcta', true)->count();
+            $op = Oportunidad::create([
+                'evaluacion_id' => $ev->id, 'estudiante_id' => $estudianteId, 'motivo' => $motivo, 'hasta' => $hasta, 'otorgado_por' => $docente->id,
+                'aciertos' => $resp->isEmpty() ? null : $aciertos,
+                'nota' => $resp->isEmpty() ? null : Evaluacion::nota($aciertos, $ev->preguntas->count()),
+                'respondida_en' => $resp->min('created_at'),
+            ]);
+            RespuestaEstudiante::where('evaluacion_id', $ev->id)->where('estudiante_id', $estudianteId)->delete();
+            $intento?->delete();
+            $this->recalcularModulo($ev->curso_id, $estudianteId, $ev->programa_modulo_id);
+            Auditoria::registrar('editar', $ev->curso, sprintf('Dio otro intento a %s en la evaluación «%s» (%s · %s) hasta el %s: %s.',
+                trim($estudiante->nombres.' '.$estudiante->apellidos), $ev->titulo, $ev->curso->programa->nombre, $ev->curso->nombre,
+                $op->hasta->format('d/m/Y H:i'), $motivo));
+
+            return $op;
+        });
+    }
+
+    /**
+     * "Pedir corrección" (01-12-2026): a una entrega ya calificada. La calificación y el comentario se guardan en la
+     * oportunidad, la entrega queda sin calificar y el estudiante puede subir otro archivo hasta $hasta.
+     */
+    public function pedirCorreccion(User $docente, Entrega $entrega, string $motivo, string $hasta): Oportunidad
+    {
+        return DB::transaction(function () use ($docente, $entrega, $motivo, $hasta) {
+            $estudiante = User::findOrFail($entrega->estudiante_id);
+            $this->bloquearEstudiante($estudiante);
+            $e = Entrega::whereKey($entrega->id)->lockForUpdate()->with('actividad.curso.programa')->firstOrFail();
+            if (! $this->matriculaActivaEn($estudiante, $e->actividad->curso, bloquear: true, moduloId: $e->actividad->programa_modulo_id)) {
+                throw ValidationException::withMessages(['estudiante_id' => 'Solo se pide corrección a quien tiene la matrícula activa en el grupo.']);
+            }
+            if ($e->calificacion === null) {
+                throw ValidationException::withMessages(['estudiante_id' => 'Esa entrega todavía no tiene nota: puede cambiar su archivo sin pedirle corrección.']);
+            }
+            $op = Oportunidad::create([
+                'actividad_id' => $e->actividad_id, 'estudiante_id' => $e->estudiante_id, 'motivo' => $motivo, 'hasta' => $hasta,
+                'otorgado_por' => $docente->id, 'nota' => round((float) $e->calificacion, 1), 'comentario' => $e->comentario_docente,
+                'respondida_en' => $e->fecha_entrega,
+            ]);
+            $e->update(['calificacion' => null, 'comentario_docente' => null, 'calificado_en' => null, 'calificado_por' => null]);
+            $this->recalcularModulo($e->actividad->curso_id, $e->estudiante_id, $e->actividad->programa_modulo_id);
+            $c = $e->actividad->curso;
+            Auditoria::registrar('editar', $c, sprintf('Pidió corregir la entrega de %s en «%s» (%s · %s) hasta el %s: %s.',
+                trim($estudiante->nombres.' '.$estudiante->apellidos), $e->actividad->titulo, $c->programa->nombre, $c->nombre,
+                $op->hasta->format('d/m/Y H:i'), $motivo));
+
+            return $op;
+        });
+    }
+
+    /**
+     * Entrega o cambia el archivo de una actividad. Devuelve true si cambió uno que ya había entregado. La fecha límite se
+     * compara con la hora en que llegó la entrega, el archivo se guarda antes de bloquear nada y se bloquea la matrícula
+     * del estudiante, no la actividad que comparte con el grupo (ES16). El archivo anterior se borra solo cuando la
+     * petición confirma (ES13).
+     */
     public function entregar(User $estudiante, Actividad $actividad, UploadedFile $archivo): bool
     {
+        $ahora = now();
+        $curso = Curso::findOrFail($actividad->curso_id);
+        $ruta = $archivo->store("aula/{$curso->sede_id}/actividad-{$actividad->id}", self::DISCO);
         $viejo = null;
-        $cambio = DB::transaction(function () use ($estudiante, $actividad, $archivo, &$viejo) {
-            $a = Actividad::whereKey($actividad->id)->lockForUpdate()->with('curso.programa')->firstOrFail();
-            if (! $this->matriculaActivaEn($estudiante, $a->curso)) {
-                throw ValidationException::withMessages(['archivo' => 'Solo entrega quien tiene la matrícula activa en el grupo.']);
-            }
-            if ($a->cerrada()) {
-                throw ValidationException::withMessages(['archivo' => 'La fecha límite ya pasó: esta actividad no recibe más entregas.']);
-            }
-            $e = Entrega::where('actividad_id', $a->id)->where('estudiante_id', $estudiante->id)->lockForUpdate()->first();
-            if ($e && $e->calificacion !== null) {
-                throw ValidationException::withMessages(['archivo' => 'Tu docente ya calificó esta entrega: no se puede cambiar.']);
-            }
-            $viejo = $e?->archivo_path;
-            $ruta = $archivo->store("aula/{$a->curso->sede_id}/actividad-{$a->id}", self::DISCO);
-            $datos = [
-                'archivo_path'   => $ruta,
-                'archivo_nombre' => mb_substr($archivo->getClientOriginalName(), 0, 150),
-                'archivo_tamano' => $archivo->getSize(),
-                'fecha_entrega'  => now(),
-            ];
-            $e ? $e->update($datos) : Entrega::create($datos + ['actividad_id' => $a->id, 'estudiante_id' => $estudiante->id]);
-            Auditoria::registrar($e ? 'editar' : 'crear', $a, sprintf('%s la actividad «%s» de %s · %s.',
-                $e ? 'Cambió el archivo de' : 'Entregó', $a->titulo, $a->curso->programa->nombre, $a->curso->nombre), $a->curso->sede_id);
+        try {
+            $cambio = DB::transaction(function () use ($estudiante, $actividad, $archivo, $curso, $ruta, $ahora, &$viejo) {
+                $this->bloquearEstudiante($estudiante);
+                if (! $this->matriculaActivaEn($estudiante, $curso, bloquear: true, moduloId: $actividad->programa_modulo_id)) {
+                    throw ValidationException::withMessages(['archivo' => 'Solo entrega quien tiene la matrícula activa en el grupo.']);
+                }
+                $a = Actividad::whereKey($actividad->id)->sharedLock()->with('curso.programa')->firstOrFail();
+                if ($this->cierrePara($a, $estudiante->id)->lte($ahora)) {
+                    throw ValidationException::withMessages(['archivo' => 'La fecha límite ya pasó: esta actividad no recibe más entregas.']);
+                }
+                $e = Entrega::where('actividad_id', $a->id)->where('estudiante_id', $estudiante->id)->lockForUpdate()->first();
+                if ($e && $e->calificacion !== null) {
+                    throw ValidationException::withMessages(['archivo' => 'Tu docente ya calificó esta entrega: no se puede cambiar.']);
+                }
+                $viejo = $e?->archivo_path;
+                $datos = [
+                    'archivo_path'   => $ruta,
+                    'archivo_nombre' => Archivos::nombre($archivo),
+                    'archivo_tamano' => $archivo->getSize(),
+                    'fecha_entrega'  => $ahora,
+                ];
+                $e ? $e->update($datos) : Entrega::create($datos + ['actividad_id' => $a->id, 'estudiante_id' => $estudiante->id]);
+                Auditoria::registrar($e ? 'editar' : 'crear', $a, sprintf('%s la actividad «%s» de %s · %s.',
+                    $e ? 'Cambió el archivo de' : 'Entregó', $a->titulo, $a->curso->programa->nombre, $a->curso->nombre), $a->curso->sede_id);
 
-            return (bool) $e;
-        });
-        // El archivo anterior se borra solo cuando el nuevo ya quedó guardado
-        if ($viejo) {
-            Storage::disk(self::DISCO)->delete($viejo);
+                return (bool) $e;
+            });
+        } catch (\Throwable $error) {
+            // No se guardó: el archivo nuevo no queda huérfano
+            Storage::disk(self::DISCO)->delete($ruta);
+            throw $error;
         }
+        // Si la petición se deshace después (por ejemplo, falla al armar la respuesta), tampoco
+        DB::afterRollBack(fn () => Storage::disk(self::DISCO)->delete($ruta));
+        $this->borrarAlConfirmar($viejo);
 
         return $cambio;
     }
 
+    /**
+     * Bloquea la fila del estudiante antes que su matrícula: el orden de M13 (estudiante → matrícula → grupo). Al revés,
+     * una escritura del Aula y un cambio de carrera de la secretaría podían bloquearse entre sí (reauditoría, N2).
+     */
+    private function bloquearEstudiante(User $estudiante): void
+    {
+        User::whereKey($estudiante->id)->lockForUpdate()->first();
+    }
+
+    /**
+     * Borra un archivo cuando la petición confirma (TransaccionEscritura): si algo falla después y se deshace, la fila
+     * sigue apuntando a un archivo que existe (auditoría, ES13). Sin transacción abierta se borra en el acto.
+     */
+    private function borrarAlConfirmar(?string $ruta): void
+    {
+        if ($ruta) {
+            DB::afterCommit(fn () => Storage::disk(self::DISCO)->delete($ruta));
+        }
+    }
+
     /* ── Docente ─────────────────────────────────────────────────────────── */
 
-    /** Grupos del docente con su malla, sus estudiantes activos y lo que tiene en el Aula (forma de docente/aula.js). */
-    public function paraDocente(User $docente, Collection $cursos, CarbonInterface $ahora): array
+    /**
+     * Grupos del docente con su malla, sus estudiantes activos y lo que tiene en el Aula (forma de docente/aula.js).
+     * $aCargo = [curso_id => {desde, hasta}] de los grupos que ya no tiene: solo consulta y solo lo publicado en esas fechas.
+     */
+    public function paraDocente(User $docente, Collection $cursos, CarbonInterface $ahora, array $aCargo = []): array
     {
         $ids = $cursos->pluck('id');
-        $evaluaciones = Evaluacion::whereIn('curso_id', $ids)->with(['preguntas.opciones', 'respuestasEstudiante', 'intentos'])->orderBy('fecha_limite')->get()->groupBy('curso_id');
-        $actividades = Actividad::whereIn('curso_id', $ids)->with('entregas')->orderBy('fecha_limite')->get()->groupBy('curso_id');
+        $suyo = fn ($x) => ! isset($aCargo[$x->curso_id]) || PanelDocenteService::enPeriodo($aCargo[$x->curso_id], $x->created_at->toDateString());
+        $evaluaciones = Evaluacion::whereIn('curso_id', $ids)->with(['preguntas.opciones', 'respuestasEstudiante', 'intentos', 'oportunidades'])->orderBy('fecha_limite')->get()->groupBy('curso_id');
+        $actividades = Actividad::whereIn('curso_id', $ids)->with(['entregas', 'oportunidades'])->orderBy('fecha_limite')->get()->groupBy('curso_id');
         $materiales = Material::whereIn('curso_id', $ids)->latest()->get()->groupBy('curso_id');
 
-        return $cursos->map(function (Curso $c) use ($evaluaciones, $actividades, $materiales, $ahora) {
+        $evaluaciones = $evaluaciones->map(fn (Collection $xs) => $xs->filter($suyo));
+        $actividades = $actividades->map(fn (Collection $xs) => $xs->filter($suyo));
+        $materiales = $materiales->map(fn (Collection $xs) => $xs->filter($suyo));
+
+        return $cursos->map(function (Curso $c) use ($evaluaciones, $actividades, $materiales, $ahora, $aCargo) {
             $estudiantes = $c->matriculas->where('estado', 'activo')->sortBy(fn (Matricula $m) => $m->estudiante->apellidos.' '.$m->estudiante->nombres)
-                ->map(fn (Matricula $m) => ['id' => $m->estudiante_id, 'nombre' => trim($m->estudiante->nombres.' '.$m->estudiante->apellidos)])->values();
+                ->map(fn (Matricula $m) => ['id' => $m->estudiante_id, 'nombre' => trim($m->estudiante->nombres.' '.$m->estudiante->apellidos), 'modulos' => null])->values();
+            // Quien repite aquí un módulo (02-12-2026): está en el Aula de ese módulo (modulos = los que repite)
+            $repiten = Repeticion::where('curso_id', $c->id)->with('calificacion.matricula.estudiante')->get()
+                ->filter(fn (Repeticion $r) => $r->calificacion->matricula->estado === 'activo' && $r->calificacion->repeticion?->id === $r->id)
+                ->groupBy(fn (Repeticion $r) => $r->calificacion->matricula->estudiante_id)
+                ->reject(fn ($rs, $estId) => $estudiantes->contains('id', $estId))
+                ->map(fn ($rs) => ['id' => $rs->first()->calificacion->matricula->estudiante_id,
+                    'nombre' => trim($rs->first()->calificacion->matricula->estudiante->nombres.' '.$rs->first()->calificacion->matricula->estudiante->apellidos),
+                    'modulos' => $rs->map(fn ($r) => $r->calificacion->programa_modulo_id)->values()->all()]);
+            $estudiantes = $estudiantes->concat($repiten->values());
 
             return [
                 'id'          => $c->id,
@@ -283,7 +554,8 @@ class AulaService
                 'programa'    => $c->programa->nombre,
                 'jornada'     => $c->jornada,
                 'estado'      => $c->estado,
-                'soloConsulta' => $c->estado === 'finalizado',
+                'soloConsulta' => $c->estado === 'finalizado' || isset($aCargo[$c->id]),
+                'aCargo'      => $aCargo[$c->id] ?? null,
                 'modulos'     => collect($this->calificaciones->fechasModulos($c, $ahora))
                     ->map(fn (array $m) => array_intersect_key($m, array_flip(['id', 'nombre', 'ini', 'fin', 'estado'])))->values()->all(),
                 'estudiantes' => $estudiantes->all(),
@@ -300,9 +572,11 @@ class AulaService
                     'comenzadas'  => (object) $ev->intentos->whereNotIn('estudiante_id', $ev->respuestasEstudiante->pluck('estudiante_id')->unique()->all())
                         ->mapWithKeys(fn (EvaluacionIntento $i) => [$i->estudiante_id => [
                             'inicio'  => $i->iniciada_en->format('Y-m-d H:i'),
-                            'vencido' => $ahora->gt($ev->terminaPara($i->iniciada_en)->addSeconds(Evaluacion::GRACIA_SEGUNDOS)),
+                            'vencido' => $ahora->gt($ev->terminaPara($i->iniciada_en, $this->cierreDe($ev, $ev->oportunidades->where('estudiante_id', $i->estudiante_id)->last()))->addSeconds(Evaluacion::GRACIA_SEGUNDOS)),
                         ]])->all(),
-                    'conIntentos' => $ev->intentos->isNotEmpty() || $ev->respuestasEstudiante->isNotEmpty(),
+                    'conIntentos' => $ev->intentos->isNotEmpty() || $ev->respuestasEstudiante->isNotEmpty() || $ev->oportunidades->isNotEmpty(),
+                    // Otros intentos que dio (01-12-2026): {estudianteId: [{motivo, hasta, nota, aciertos, fecha}]}, el último rige
+                    'oportunidades' => (object) $ev->oportunidades->groupBy('estudiante_id')->map(fn (Collection $os) => $os->map->datos()->values())->all(),
                     'preguntas'   => $ev->preguntas->map(fn (Pregunta $p) => [
                         'id'        => $p->id,
                         'enunciado' => $p->enunciado,
@@ -325,6 +599,8 @@ class AulaService
                     'adjunto'       => $this->adjuntoDatos($a, route('docente.aula.guia', $a)),
                     'entregas'      => (object) $a->entregas->keyBy('estudiante_id')
                         ->map(fn (Entrega $e) => $this->entregaDatos($e, route('docente.aula.archivo', $e)) + ['id' => $e->id])->all(),
+                    // Correcciones que pidió (01-12-2026): {estudianteId: [{motivo, hasta, nota, comentario}]}
+                    'oportunidades' => (object) $a->oportunidades->groupBy('estudiante_id')->map(fn (Collection $os) => $os->map->datos()->values())->all(),
                 ])->values()->all(),
                 'materiales'  => ($materiales->get($c->id) ?? collect())
                     ->map(fn (Material $m) => $this->materialDatos($m, route('docente.aula.material', $m)))->values()->all(),
@@ -345,13 +621,21 @@ class AulaService
             $usada = false;
             if ($evaluacion) {
                 $evaluacion = Evaluacion::whereKey($evaluacion->id)->lockForUpdate()->with('preguntas.opciones')->firstOrFail();
-                $usada = RespuestaEstudiante::where('evaluacion_id', $evaluacion->id)->exists() || EvaluacionIntento::where('evaluacion_id', $evaluacion->id)->exists();
+                if ($evaluacion->cerrada() && $evaluacion->fecha_limite->format('Y-m-d H:i') !== Carbon::parse($datos['cierra'])->format('Y-m-d H:i')) {
+                    throw ValidationException::withMessages(['cierra' => Evaluacion::NO_REABRIR]);
+                }
+                $usada = RespuestaEstudiante::where('evaluacion_id', $evaluacion->id)->exists() || EvaluacionIntento::where('evaluacion_id', $evaluacion->id)->exists()
+                    || Oportunidad::where('evaluacion_id', $evaluacion->id)->exists();
             }
             $duracion = $datos['duracion'] ?? null;
             if ($usada) {
                 $this->mismaEstructura($evaluacion, $datos['preguntas']);
                 if ((int) $evaluacion->duracion_minutos !== (int) $duracion) {
                     throw ValidationException::withMessages(['duracion' => 'Alguien ya la comenzó o la respondió: el tiempo límite no se cambia.']);
+                }
+                // Sus notas ya cuentan en "En el Aula" de su módulo (decidido con el usuario el 01-12-2026)
+                if ((int) $evaluacion->programa_modulo_id !== (int) $datos['modulo_id']) {
+                    throw ValidationException::withMessages(['modulo_id' => self::MODULO_FIJO]);
                 }
             }
             $ev = $evaluacion ?? new Evaluacion(['curso_id' => $curso->id]);
@@ -395,6 +679,10 @@ class AulaService
                 $evaluacion ? 'Editó' : 'Publicó', $ev->titulo, count($datos['preguntas']), $duracion ? ", {$duracion} minutos" : '',
                 $curso->programa->nombre, $curso->nombre, $recalculadas ? " y cambió una respuesta correcta: se recalcularon {$recalculadas} respuestas" : ''));
             $ev->recalculadas = $recalculadas;
+            if ($recalculadas) {
+                // Cambiaron notas del Aula: la del módulo, si el Aula pesa, se vuelve a calcular para todo el grupo
+                $this->recalcularModulo($ev->curso_id, null, $ev->programa_modulo_id);
+            }
 
             return $ev;
         });
@@ -415,8 +703,9 @@ class AulaService
     {
         DB::transaction(function () use ($evaluacion) {
             $ev = Evaluacion::whereKey($evaluacion->id)->lockForUpdate()->with('curso.programa')->firstOrFail();
-            if (RespuestaEstudiante::where('evaluacion_id', $ev->id)->exists()) {
-                throw ValidationException::withMessages(['evaluacion' => 'Alguien ya respondió esta evaluación: no se puede eliminar.']);
+            if (RespuestaEstudiante::where('evaluacion_id', $ev->id)->exists() || EvaluacionIntento::where('evaluacion_id', $ev->id)->exists()
+                || Oportunidad::where('evaluacion_id', $ev->id)->exists()) {
+                throw ValidationException::withMessages(['evaluacion' => 'Alguien ya comenzó o respondió esta evaluación: no se puede eliminar.']);
             }
             Auditoria::registrar('eliminar', $ev->curso, sprintf('Eliminó la evaluación «%s» de %s · %s.', $ev->titulo, $ev->curso->programa->nombre, $ev->curso->nombre));
             $ev->delete();
@@ -433,6 +722,10 @@ class AulaService
         $viejo = null;
         $a = DB::transaction(function () use ($docente, $curso, $actividad, $datos, $adjunto, $quitarAdjunto, &$viejo) {
             $a = $actividad ? Actividad::whereKey($actividad->id)->lockForUpdate()->firstOrFail() : new Actividad(['curso_id' => $curso->id]);
+            // Con entregas, sus notas ya cuentan en "En el Aula" de su módulo: no cambia de módulo (01-12-2026)
+            if ($actividad && (int) $a->programa_modulo_id !== (int) $datos['modulo_id'] && Entrega::where('actividad_id', $a->id)->exists()) {
+                throw ValidationException::withMessages(['modulo_id' => self::MODULO_FIJO]);
+            }
             $a->fill(['titulo' => $datos['titulo'], 'instrucciones' => $datos['instrucciones'], 'programa_modulo_id' => $datos['modulo_id'], 'fecha_limite' => $datos['cierra']]);
             $a->docente_id = $docente->id;
             $a->save();
@@ -446,8 +739,8 @@ class AulaService
 
             return $a;
         });
-        if ($viejo && $viejo !== $a->adjunto_path) {
-            Storage::disk(self::DISCO)->delete($viejo);
+        if ($viejo !== $a->adjunto_path) {
+            $this->borrarAlConfirmar($viejo);
         }
 
         return $a;
@@ -465,9 +758,7 @@ class AulaService
 
             return $a->adjunto_path;
         });
-        if ($archivo) {
-            Storage::disk(self::DISCO)->delete($archivo);
-        }
+        $this->borrarAlConfirmar($archivo);
     }
 
     /**
@@ -498,8 +789,8 @@ class AulaService
 
             return $m;
         });
-        if ($viejo && $viejo !== $m->archivo_path) {
-            Storage::disk(self::DISCO)->delete($viejo);
+        if ($viejo !== $m->archivo_path) {
+            $this->borrarAlConfirmar($viejo);
         }
 
         return $m;
@@ -514,37 +805,152 @@ class AulaService
 
             return $m->archivo_path;
         });
-        if ($archivo) {
-            Storage::disk(self::DISCO)->delete($archivo);
-        }
+        $this->borrarAlConfirmar($archivo);
     }
 
     /**
-     * Lo que cada estudiante hizo en el Aula de cada módulo (la referencia que el docente ve en Notas):
-     * [curso_id => [estudiante_id => [modulo_id => [{tipo, titulo, nota}]]]]. Solo lo calificado (evaluaciones
-     * respondidas y entregas con nota).
+     * Lo calificado en el Aula virtual por grupo, estudiante y módulo: [curso][estudiante][módulo] = [{tipo, titulo, nota,
+     * sinHacer}]. Sale de detalleAula (las mismas reglas).
      */
-    public function notasPorModulo(Collection $cursos): array
+    public function notasPorModulo(Collection $cursos, ?CarbonInterface $ahora = null): array
     {
+        $out = [];
+        foreach ($this->detalleAula($cursos, $ahora) as $cursoId => $d) {
+            foreach ($d['notas'] as $estId => $porTrabajo) {
+                foreach ($d['trabajos'] as $clave => $t) {
+                    if (isset($porTrabajo[$clave])) {
+                        $out[$cursoId][$estId][$t['moduloId']][] = ['tipo' => $t['tipo'], 'titulo' => $t['titulo']] + $porTrabajo[$clave];
+                    }
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * El Aula virtual de cada grupo trabajo por trabajo (decidido con el usuario el 01-12-2026; también lo ven el estudiante y
+     * Reportes, 02-12-2026): [curso] = {trabajos: {clave: {clave, tipo, titulo, moduloId, abre, cierra}}, notas: {estudiante: {clave:
+     * {nota, sinHacer}}}}. Evaluación: la mejor nota de sus intentos. Actividad: su calificación (mientras corrige, la
+     * anterior); una entregada sin calificar todavía no cuenta. Lo que no respondió o no entregó, ya cerrado (su propio cierre)
+     * y abierto mientras estaba en el grupo, cuenta 1,0 (sinHacer). Solo los trabajos de un módulo.
+     */
+    public function detalleAula(Collection $cursos, ?CarbonInterface $ahora = null): array
+    {
+        $ahora ??= now();
         $ids = $cursos->pluck('id');
         $out = [];
-        Evaluacion::whereIn('curso_id', $ids)->whereNotNull('programa_modulo_id')->with(['preguntas:id,evaluacion_id', 'respuestasEstudiante'])->orderBy('fecha_limite')->get()
-            ->each(function (Evaluacion $ev) use (&$out) {
+        // Quiénes estuvieron en cada grupo y cuándo (Matricula::ventanasEn)
+        $ventanas = [];
+        $soloModulos = [];
+        foreach ($cursos as $c) {
+            $out[$c->id] = ['trabajos' => [], 'notas' => []];
+            $c->loadMissing(['matriculas.grupos', 'matriculasDelHistorial.grupos']);
+            foreach ($c->matriculasEnGrupo()->where('estado', '!=', 'anulado') as $m) {
+                $v = $m->ventanasEn($c);
+                if ($v) {
+                    $ventanas[$c->id][$m->estudiante_id] = array_merge($ventanas[$c->id][$m->estudiante_id] ?? [], $v);
+                }
+            }
+            // Quien repite aquí un módulo (02-12-2026): solo en ese módulo y en sus fechas
+            foreach (Repeticion::where('curso_id', $c->id)->with('calificacion.matricula')->get() as $r) {
+                $estId = $r->calificacion->matricula->estudiante_id;
+                if (isset($ventanas[$c->id][$estId]) && ! isset($soloModulos[$c->id][$estId])) {
+                    continue;
+                }
+                $mod = collect($this->calificaciones->fechasModulos($c, $ahora))->firstWhere('id', $r->calificacion->programa_modulo_id);
+                if ($mod) {
+                    $ventanas[$c->id][$estId][] = ['desde' => $mod['ini'], 'hasta' => Carbon::parse($mod['fin'])->addDay()->toDateString()];
+                    $soloModulos[$c->id][$estId][] = $mod['id'];
+                }
+            }
+        }
+        $deSuModulo = fn ($cursoId, $estId, $moduloId) => ! isset($soloModulos[$cursoId][$estId]) || in_array($moduloId, $soloModulos[$cursoId][$estId], true);
+        $leToco = fn ($x, $v) => Matricula::cruzaVentanas($v, $x->created_at->toDateString(), $x->fecha_limite->toDateString());
+        $trabajo = fn ($x, string $tipo) => ['clave' => ($tipo === 'evaluacion' ? 'e' : 'a').$x->id, 'tipo' => $tipo, 'titulo' => $x->titulo,
+            'moduloId' => $x->programa_modulo_id, 'abre' => $x->created_at->toDateString(), 'cierra' => $x->fecha_limite->format('Y-m-d H:i')];
+
+        Evaluacion::whereIn('curso_id', $ids)->whereNotNull('programa_modulo_id')->with(['preguntas:id,evaluacion_id', 'respuestasEstudiante', 'oportunidades'])->orderBy('fecha_limite')->get()
+            ->each(function (Evaluacion $ev) use (&$out, $ventanas, $leToco, $ahora, $trabajo, $deSuModulo) {
+                $t = $trabajo($ev, 'evaluacion');
+                $out[$ev->curso_id]['trabajos'][$t['clave']] = $t;
                 $total = $ev->preguntas->count();
-                $ev->respuestasEstudiante->groupBy('estudiante_id')->each(function (Collection $rs, $estId) use ($ev, $total, &$out) {
-                    $out[$ev->curso_id][$estId][$ev->programa_modulo_id][] = [
-                        'tipo' => 'evaluacion', 'titulo' => $ev->titulo, 'nota' => Evaluacion::nota($rs->where('es_correcta', true)->count(), $total),
-                    ];
-                });
+                // Cuenta la mejor nota de sus intentos (otro intento, 01-12-2026)
+                $notas = [];
+                foreach ($ev->respuestasEstudiante->groupBy('estudiante_id') as $estId => $rs) {
+                    $notas[$estId][] = Evaluacion::nota($rs->where('es_correcta', true)->count(), $total);
+                }
+                foreach ($ev->oportunidades->whereNotNull('nota') as $o) {
+                    $notas[$o->estudiante_id][] = (float) $o->nota;
+                }
+                foreach ($ventanas[$ev->curso_id] ?? [] as $estId => $v) {
+                    if (! $deSuModulo($ev->curso_id, $estId, $ev->programa_modulo_id)) {
+                        continue;
+                    }
+                    if (isset($notas[$estId])) {
+                        $out[$ev->curso_id]['notas'][$estId][$t['clave']] = ['nota' => max($notas[$estId]), 'sinHacer' => false];
+                    } elseif ($leToco($ev, $v) && $this->cierreDe($ev, $ev->oportunidades->where('estudiante_id', $estId)->last())->lte($ahora)) {
+                        $out[$ev->curso_id]['notas'][$estId][$t['clave']] = ['nota' => 1.0, 'sinHacer' => true];
+                    }
+                }
             });
-        Actividad::whereIn('curso_id', $ids)->whereNotNull('programa_modulo_id')->with(['entregas' => fn ($q) => $q->whereNotNull('calificacion')])->orderBy('fecha_limite')->get()
-            ->each(function (Actividad $a) use (&$out) {
-                foreach ($a->entregas as $e) {
-                    $out[$a->curso_id][$e->estudiante_id][$a->programa_modulo_id][] = ['tipo' => 'actividad', 'titulo' => $a->titulo, 'nota' => round((float) $e->calificacion, 1)];
+        Actividad::whereIn('curso_id', $ids)->whereNotNull('programa_modulo_id')->with(['entregas', 'oportunidades'])->orderBy('fecha_limite')->get()
+            ->each(function (Actividad $a) use (&$out, $ventanas, $leToco, $ahora, $trabajo, $deSuModulo) {
+                $t = $trabajo($a, 'actividad');
+                $out[$a->curso_id]['trabajos'][$t['clave']] = $t;
+                $entregas = $a->entregas->keyBy('estudiante_id');
+                foreach ($ventanas[$a->curso_id] ?? [] as $estId => $v) {
+                    if (! $deSuModulo($a->curso_id, $estId, $a->programa_modulo_id)) {
+                        continue;
+                    }
+                    $e = $entregas->get($estId);
+                    if ($e) {
+                        // Mientras corrige, cuenta la calificación anterior; la nueva la reemplaza
+                        $nota = $e->calificacion !== null ? round((float) $e->calificacion, 1) : $a->oportunidades->where('estudiante_id', $estId)->last()?->nota;
+                        if ($nota !== null) {
+                            $out[$a->curso_id]['notas'][$estId][$t['clave']] = ['nota' => $nota, 'sinHacer' => false];
+                        }
+                    } elseif ($leToco($a, $v) && $this->cierreDe($a, $a->oportunidades->where('estudiante_id', $estId)->last())->lte($ahora)) {
+                        $out[$a->curso_id]['notas'][$estId][$t['clave']] = ['nota' => 1.0, 'sinHacer' => true];
+                    }
                 }
             });
 
         return $out;
+    }
+
+    /** Promedio del Aula de un estudiante en un módulo de un grupo (un decimal), o null si no tiene nada que cuente. */
+    public function promedioAula(Curso $curso, int $estudianteId, int $moduloId, ?CarbonInterface $ahora = null): ?float
+    {
+        $lista = $this->notasPorModulo(collect([$curso]), $ahora)[$curso->id][$estudianteId][$moduloId] ?? [];
+
+        return $lista ? round(collect($lista)->avg('nota'), 1) : null;
+    }
+
+    /**
+     * Vuelve a calcular la nota del módulo de un estudiante en el grupo con el peso del Aula (01-12-2026): la nota del
+     * docente se conserva (nota_docente) y la del módulo = Aula × peso + docente × el resto. Se llama cuando cambia algo
+     * del Aula (responder, calificar, otro intento, corrección) y cuando el docente cambia el peso. Sin nota, no hace nada.
+     */
+    public function recalcularModulo(int $cursoId, ?int $estudianteId, ?int $moduloId): void
+    {
+        if (! $moduloId) {
+            return;
+        }
+        $curso = Curso::find($cursoId);
+        $peso = CursoModuloPeso::de($cursoId, $moduloId);
+        $notas = Calificacion::where('curso_id', $cursoId)->where('programa_modulo_id', $moduloId)
+            ->when($estudianteId, fn ($q) => $q->whereHas('matricula', fn ($m) => $m->where('estudiante_id', $estudianteId)))
+            ->with('matricula')->lockForUpdate()->get();
+        foreach ($notas as $c) {
+            $docente = $c->nota_docente ?? $c->nota;
+            $aula = $peso ? $this->promedioAula($curso, $c->matricula->estudiante_id, $moduloId) : null;
+            $c->fill(['nota' => CursoModuloPeso::nota($docente, $aula, $peso), 'nota_docente' => $peso ? $docente : null,
+                'nota_aula' => $peso ? $aula : null, 'peso_aula' => $peso ?: null]);
+            if ($c->isDirty()) {
+                $c->save();
+            }
+        }
     }
 
     /** Califica (o corrige la calificación de) una entrega: nota 1,0 a 5,0 con un decimal y un comentario opcional. */
@@ -554,6 +960,7 @@ class AulaService
             $e = Entrega::whereKey($entrega->id)->lockForUpdate()->with(['actividad.curso.programa', 'estudiante'])->firstOrFail();
             $corrige = $e->calificacion !== null;
             $e->update(['calificacion' => $nota, 'comentario_docente' => $comentario, 'calificado_en' => now(), 'calificado_por' => $docente->id]);
+            $this->recalcularModulo($e->actividad->curso_id, $e->estudiante_id, $e->actividad->programa_modulo_id);
             $c = $e->actividad->curso;
             Auditoria::registrar('editar', $c, sprintf('%s la entrega de %s en «%s» (%s · %s): %s.',
                 $corrige ? 'Corrigió la nota de' : 'Calificó', trim($e->estudiante->nombres.' '.$e->estudiante->apellidos), $e->actividad->titulo,
@@ -568,7 +975,7 @@ class AulaService
     {
         return [
             $prefijo.'_path'   => $archivo->store($carpeta, self::DISCO),
-            $prefijo.'_nombre' => mb_substr($archivo->getClientOriginalName(), 0, 150),
+            $prefijo.'_nombre' => Archivos::nombre($archivo),
             $prefijo.'_tamano' => $archivo->getSize(),
         ];
     }

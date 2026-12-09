@@ -36,7 +36,8 @@ class ProgramaController extends Controller
             ->get();
 
         // Lo que la sede todavía no ofrece del catálogo (los inactivos no se ofrecen)
-        $catalogo = Programa::where('estado', '!=', 'inactivo')->whereNotIn('id', $programas->pluck('id'))
+        // Sin las del afiche que el Admin todavía no completa (sin duración ni precio, 03-12-2026)
+        $catalogo = Programa::where('estado', '!=', 'inactivo')->where('duracion_meses', '>', 0)->where('precio_total', '>', 0)->whereNotIn('id', $programas->pluck('id'))
             ->with('escuela')->orderBy('nombre')->get()
             ->map(fn (Programa $p) => ['id' => $p->id, 'nombre' => $p->nombre, 'codigo' => $p->codigo, 'escuela' => $p->escuela->nombre,
                 'meses' => $p->duracion_meses, 'precio_total' => (float) $p->precio_total]);

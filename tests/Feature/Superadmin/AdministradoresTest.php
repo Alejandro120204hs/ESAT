@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * Panel Superadmin › Admin de ESAT: el Superadmin crea y maneja la cuenta del Admin (rol admin_general, una sola, sin
+ * Panel Superadmin › Admin de ESAT: el Superadmin crea y maneja las cuentas del Admin (rol admin_general, puede haber varias, sin
  * sede); las secretarías las crea el Admin. Editar, activar/desactivar y restablecer la clave solo tocan esa cuenta,
  * aunque la ruta reciba cualquier id de users (HALLAZGOS C4).
  */
@@ -39,16 +39,27 @@ class AdministradoresTest extends TestCase
         $this->assertTrue(Hash::check('52123456', $admin->password));
         $this->assertSame('Sasaima', $admin->lugar_nacimiento);
         $this->assertDatabaseHas('auditorias', ['accion' => 'crear', 'entidad_tipo' => 'User', 'entidad_id' => $admin->id]);
-        $this->get(route('superadmin.administradores'))->assertSee('Marta Lucía')->assertDontSee('data-open-wizard', false);
+        $this->get(route('superadmin.administradores'))->assertSee('Marta Lucía')->assertSee('Crear otro Admin');
     }
 
-    public function test_solo_hay_un_admin(): void
+    /** 02-12-2026 (lo pidió el usuario): puede haber varios Admin, pero el último activo no se desactiva. */
+    public function test_se_crea_otro_admin_y_el_ultimo_activo_no_se_desactiva(): void
     {
-        User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $viejo = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
+        $this->actingAs($this->superadmin);
 
-        $this->actingAs($this->superadmin)->postJson(route('superadmin.administradores.store'), $this->datos())
-            ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Ya existe'));
-        $this->assertSame(1, User::where('role', 'admin_general')->count());
+        // Solo: no se desactiva
+        $this->patchJson(route('superadmin.administradores.toggle', $viejo))->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'único Admin activo'));
+        $this->assertTrue($viejo->fresh()->activo);
+
+        // Se crea otro (cambio de la persona encargada) y entonces sí se desactiva el anterior
+        $this->postJson(route('superadmin.administradores.store'), $this->datos())->assertOk();
+        $this->assertSame(2, User::where('role', 'admin_general')->count());
+        $this->patchJson(route('superadmin.administradores.toggle', $viejo))->assertOk()->assertJson(['activo' => false]);
+        $nuevo = User::where('role', 'admin_general')->where('activo', true)->sole();
+        $this->patchJson(route('superadmin.administradores.toggle', $nuevo))->assertStatus(422);
+        $this->get(route('superadmin.administradores'))->assertSee($nuevo->nombres)->assertSee($viejo->nombres);
     }
 
     public function test_valida_mayor_de_edad_celular_y_documento_unico(): void
@@ -69,6 +80,8 @@ class AdministradoresTest extends TestCase
         $this->assertSame('Marta Lucía', $admin->fresh()->nombres);
         $this->assertNull($admin->fresh()->sede_id);
 
+        // Con otro Admin activo sí se desactiva (el último activo no: ver la prueba de varios Admin)
+        User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
         $this->patchJson(route('superadmin.administradores.toggle', $admin))->assertOk()->assertJson(['activo' => false]);
         $this->assertFalse($admin->fresh()->activo);
 
@@ -103,6 +116,7 @@ class AdministradoresTest extends TestCase
             'departamento_nacimiento' => 'Cundinamarca',
             'ciudad_nacimiento'       => 'Sasaima',
             'tipo_documento'          => 'CC',
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'numero_documento'        => '52.123.456',
             'telefono'                => '310 123 4567',
             'correo'                  => 'Marta.Rojas@esat.edu.co',

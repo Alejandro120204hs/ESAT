@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers\Admin\Docentes;
 
+use App\Services\Academico\DocumentosService;
+use App\Http\Requests\Admin\Docentes\RevisionRequest as RevisionDocumentoRequest;
 use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Docentes\DocenteRequest;
+use App\Http\Requests\Admin\Docentes\DocumentoRequest;
+use App\Models\Academico\DocenteDocumento;
 use App\Models\Academico\DocentePerfil;
 use App\Models\Academico\Escuela;
 use App\Models\Sistema\Auditoria;
@@ -23,7 +27,7 @@ class DocenteController extends Controller
         $docentes = User::where('role', RolUsuario::Docente)
             ->where('sede_id', $this->sedeId())
             ->whereHas('docentePerfil')
-            ->with(['docentePerfil.escuela', 'cursosComoDocente' => fn ($q) => $q->where('estado', '!=', 'finalizado')->with(['programa', 'sesiones'])])
+            ->with(['docentePerfil.escuela', 'documentosDocente', 'cursosComoDocente' => fn ($q) => $q->where('estado', '!=', 'finalizado')->with(['programa', 'sesiones'])])
             ->orderBy('apellidos')
             ->orderBy('nombres')
             ->get();
@@ -73,6 +77,47 @@ class DocenteController extends Controller
         return response()->json(['ok' => true, 'mensaje' => "Se guardaron los cambios de {$docente->name}."]);
     }
 
+    /** Marca un documento de la contratación: recibido (con su fecha), pendiente o "no aplica" (01-12-2026). */
+    public function documento(DocumentoRequest $request, User $docente): JsonResponse
+    {
+        $this->asegurarDocenteDeSede($docente);
+        $nombre = $request->input('documento');
+        $estado = $request->input('estado');
+        $fila = DocenteDocumento::where('docente_id', $docente->id)->where('documento', $nombre)->first();
+        if ($estado === 'pendiente') {
+            // Si subió un archivo, la fila se conserva (con su archivo); si no, se borra como antes
+            $fila?->archivo_path ? $fila->update(['entregado_en' => null, 'no_aplica' => false]) : $fila?->delete();
+        } else {
+            $fila = DocenteDocumento::updateOrCreate(['docente_id' => $docente->id, 'documento' => $nombre],
+                ['entregado_en' => $estado === 'recibido' ? $request->input('fecha') : null, 'no_aplica' => $estado === 'no_aplica']);
+            // Recibido en papel (o "no aplica") mientras había un archivo esperando: ese archivo queda revisado (02-12-2026)
+            DocumentosService::cerrarRevision($fila, auth()->user());
+        }
+        $texto = ['recibido' => 'Recibió', 'pendiente' => 'Marcó como pendiente', 'no_aplica' => 'Marcó que no aplica'][$estado];
+        Auditoria::registrar('editar', $docente, "{$texto} «{$nombre}» de {$docente->name}".($estado === 'recibido' ? ' (del '.$request->input('fecha').')' : '').'.');
+
+        return response()->json(['ok' => true, 'documentos' => DocenteDocumento::de($docente->documentosDocente()->get(), today())]);
+    }
+
+    /** Aprueba o rechaza (con motivo) el documento que el docente subió escaneado desde su panel (02-12-2026). */
+    public function revisarDocumento(RevisionDocumentoRequest $request, User $docente, DocenteDocumento $documento, DocumentosService $documentos): JsonResponse
+    {
+        $this->asegurarDocenteDeSede($docente);
+        abort_unless($documento->docente_id === $docente->id, 404);
+        $documentos->revisarDocente($docente, $documento, $request->boolean('aprobar'), $request->input('motivo'), auth()->user());
+
+        return response()->json(['ok' => true, 'documentos' => DocenteDocumento::de($docente->documentosDocente()->get(), today()),
+            'mensaje' => $request->boolean('aprobar') ? "Aprobaste «{$documento->documento}»." : "Rechazaste «{$documento->documento}»: le llega el motivo para que suba otro."]);
+    }
+
+    public function archivoDocumento(User $docente, DocenteDocumento $documento, DocumentosService $documentos)
+    {
+        $this->asegurarDocenteDeSede($docente);
+        abort_unless($documento->docente_id === $docente->id, 404);
+
+        return $documentos->descargar($documento);
+    }
+
     /** Activo ⇄ inactivo (un docente en proceso pasa a activo). */
     public function cambiarEstado(User $docente): JsonResponse
     {
@@ -120,6 +165,9 @@ class DocenteController extends Controller
             'apellidos'               => $d['apellidos'],
             'tipo_documento'          => $d['tipo_documento'],
             'numero_documento'        => $d['numero_documento'],
+            'fecha_expedicion'        => $d['fecha_expedicion'] ?? null,
+            'departamento_expedicion' => $d['departamento_expedicion'] ?? null,
+            'lugar_expedicion'        => $d['lugar_expedicion'] ?? null,
             'email'                   => $d['email'],
             'telefono'                => $d['telefono'],
             'fecha_nacimiento'        => $d['fecha_nacimiento'] ?? null,
@@ -155,6 +203,9 @@ class DocenteController extends Controller
             'apellidos'      => $d->apellidos,
             'tipo_doc'       => $d->tipo_documento,
             'documento'      => $d->numero_documento,
+            'fecha_exp'      => $d->fecha_expedicion?->format('Y-m-d'),
+            'depto_exp'      => $d->departamento_expedicion,
+            'lugar_exp'      => $d->lugar_expedicion,
             'cedula'         => ctype_digit((string) $d->numero_documento)
                 ? number_format((int) $d->numero_documento, 0, ',', '.')
                 : $d->numero_documento,
@@ -174,6 +225,8 @@ class DocenteController extends Controller
             'especialidad'   => $d->titulo_academico,
             'vinculacion'    => $perfil->vinculacion,
             'estado'         => $perfil->estado,
+            // Documentos de la contratación (01-12-2026): lista, cuántos faltan y cuántos antecedentes vencieron
+            'documentos'     => DocenteDocumento::de($d->documentosDocente, today()),
             // Grupos vigentes (no finalizados) que tiene asignados en Grupos
             'programas'      => $d->cursosComoDocente->pluck('programa.nombre')->filter()->unique()->values(),
             'cursos'         => $d->cursosComoDocente->map(fn ($c) => [

@@ -131,21 +131,6 @@
     function plata(n) { return '$ ' + num(n); }
     var MES_C = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
     function fechaMini(f) { var d = new Date(f.length === 10 ? f + 'T12:00:00' : f); return d.getDate() + ' ' + MES_C[d.getMonth()] + ' ' + d.getFullYear(); }
-    function celdaCsv(v) {
-        var t = v == null ? '' : String(v);
-        if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
-        return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-    }
-    function descargarCsv(base, filas) {
-        var csv = '﻿' + filas.map(function (f) { return f.map(celdaCsv).join(';'); }).join('\r\n');
-        var h = new Date(), dd = function (n) { return (n < 10 ? '0' : '') + n; };
-        var nombre = base + '-' + h.getFullYear() + '-' + dd(h.getMonth() + 1) + '-' + dd(h.getDate()) + '.csv';
-        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        var a = document.createElement('a'); a.href = url; a.download = nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Se descargó ' + nombre + ' con ' + (filas.length - 1) + (filas.length === 2 ? ' fila.' : ' filas.'));
-    }
     function digitos(t) { return String(t || '').replace(/\D/g, ''); }
 
     /* ── Estado de la pantalla ──────────────────── */
@@ -394,15 +379,16 @@
 
     /* ── Exportar ───────────────────────────────── */
     document.querySelectorAll('[data-exportar]').forEach(function (b) {
-        b.addEventListener('click', function () {
-            var t = b.dataset.exportar;
-            if (t === 'recaudo') descargarCsv('recibos-' + inicioMes(mes).toISOString().slice(0, 7), [['Recibo', 'Fecha', 'Estudiante', 'Documento', 'Sede', 'Concepto', 'Medio', 'Referencia', 'Registró', 'Valor', 'Estado', 'Motivo de anulación']]
-                .concat(recFiltrados.map(function (r) { var e = estudiante(r.est_id); return [r.numero, fechaMini(r.fecha), nombreEst(e), e.numero_documento, sedePorId(r.sede_id).nombre, r.concepto, r.medio, r.referencia, r.quien.nombre, r.valor, r.anulado ? 'Anulado' : 'Vigente', r.motivo || '']; })));
-            if (t === 'cartera') descargarCsv('cartera-vencida', [['Estudiante', 'Documento', 'Sede', 'Carrera', 'Grupo', 'Cuotas vencidas', 'Vencida desde', 'Debe', 'Celular', 'Contacto de emergencia', 'Celular del contacto']]
-                .concat(carFiltrados.map(function (e) { return [nombreEst(e), e.numero_documento, sedePorId(e.sede_id).nombre, e.programa, e.grupo, e.cuotas_vencidas.length, vieja(e), e.saldo_vencido, e.telefono, e.contacto ? e.contacto.nombre : '', e.contacto ? e.contacto.celular : '']; })));
-            if (t === 'egresos') descargarCsv('egresos-' + inicioMes(mes).toISOString().slice(0, 7), [['Comprobante', 'Fecha', 'Sede', 'Categoría', 'Beneficiario', 'Medio', 'Registró', 'Valor']]
-                .concat(D.egresos.filter(function (g) { return enSede(g) && enMes(g.fecha, mes); }).map(function (g) { return [g.numero, fechaMini(g.fecha), sedePorId(g.sede_id).nombre, g.categoria, g.beneficiario, g.medio, g.quien, g.valor]; })));
-        });
+        GEN_EXPORTAR.conectar(b, function () {
+            var t = b.dataset.exportar, mesIso = inicioMes(mes).toISOString().slice(0, 7);
+            if (t === 'recaudo') return { base: 'recibos-' + mesIso, titulo: 'Recibos de ' + nombreMes(mes), dinero: [9], filas: [['Recibo', 'Fecha', 'Estudiante', 'Documento', 'Sede', 'Concepto', 'Medio', 'Referencia', 'Registró', 'Valor', 'Estado', 'Motivo de anulación']]
+                .concat(recFiltrados.map(function (r) { var e = estudiante(r.est_id); return [r.numero, fechaMini(r.fecha), nombreEst(e), e.numero_documento, sedePorId(r.sede_id).nombre, r.concepto, r.medio, r.referencia, r.quien.nombre, r.valor, r.anulado ? 'Anulado' : 'Vigente', r.motivo || '']; })) };
+            if (t === 'cartera') return { base: 'cartera-vencida-' + GEN_EXPORTAR.hoy(), titulo: 'Cartera vencida a hoy', dinero: [7], filas: [['Estudiante', 'Documento', 'Sede', 'Carrera', 'Grupo', 'Cuotas vencidas', 'Vencida desde', 'Debe', 'Celular', 'Contacto de emergencia', 'Celular del contacto']]
+                .concat(carFiltrados.map(function (e) { return [nombreEst(e), e.numero_documento, sedePorId(e.sede_id).nombre, e.programa, e.grupo, e.cuotas_vencidas.length, vieja(e), e.saldo_vencido, e.telefono, e.contacto ? e.contacto.nombre : '', e.contacto ? e.contacto.celular : '']; })) };
+            if (t === 'egresos') return { base: 'egresos-' + mesIso, titulo: 'Egresos de ' + nombreMes(mes), dinero: [7], filas: [['Comprobante', 'Fecha', 'Sede', 'Categoría', 'Beneficiario', 'Medio', 'Registró', 'Valor']]
+                .concat(D.egresos.filter(function (g) { return enSede(g) && enMes(g.fecha, mes); }).map(function (g) { return [g.numero, fechaMini(g.fecha), sedePorId(g.sede_id).nombre, g.categoria, g.beneficiario, g.medio, g.quien, g.valor]; })) };
+            return null;
+        }, toast);
     });
 
     /* ── Pintar ─────────────────────────────────── */
