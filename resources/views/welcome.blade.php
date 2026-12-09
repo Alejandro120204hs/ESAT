@@ -194,7 +194,9 @@
                 @endforeach
 
                 <aside class="escuelas-asesor" data-revelar>
-                    <div>
+                    {{-- La estudiante recortada del login (fondo transparente): llena el recuadro y le pone cara a la asesoría --}}
+                    <img class="escuelas-asesor-foto" src="{{ asset('assets/img/login.webp') }}" alt="" width="408" height="612" loading="lazy" decoding="async">
+                    <div class="escuelas-asesor-texto">
                         <h3>¿No encuentras tu programa?</h3>
                         <p>Escríbenos y te asesoramos sin costo.</p>
                     </div>

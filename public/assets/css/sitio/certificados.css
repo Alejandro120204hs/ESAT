@@ -1,0 +1,75 @@
+/* =========================================================
+   ESAT — Sitio público: Consulta de certificados (09-12-2026)
+   Copia la estructura de inscripcion.css (migas, cabecera, campo y lateral).
+   Tokens de base.css (DESIGN.md): naranja = acción, azul = estados, verde solo WhatsApp.
+   ========================================================= */
+
+.migas { padding: 20px 0 16px; }
+.migas ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.9rem; }
+.migas li { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.migas a { color: var(--muted); font-weight: 600; transition: color 0.2s; }
+.migas a:hover { color: var(--navy); text-decoration: underline; }
+.migas svg { width: 14px; height: 14px; transform: rotate(-90deg); stroke-width: 2; }
+.migas li[aria-current] { color: var(--navy); font-weight: 700; }
+
+.cer { padding: 8px 0 var(--section-y); }
+.cer-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: clamp(32px, 5vw, 80px); align-items: start; }
+
+.cer-cabeza h1 { font-family: var(--font-display); font-size: var(--t-h2); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; color: var(--navy); }
+.cer-cabeza h1 em { font-style: normal; color: var(--orange-ink); }
+.cer-lead { margin-top: 14px; font-size: var(--t-lead); line-height: 1.55; color: var(--muted); max-width: 60ch; }
+
+/* Formulario: el campo y el botón en una fila */
+.cer-form { margin-top: 36px; max-width: 640px; }
+.cer-campo { display: flex; flex-direction: column; gap: 8px; }
+.cer-campo label { font-family: var(--font-display); font-weight: 700; font-size: 0.95rem; color: var(--navy); }
+.cer-buscar { display: flex; gap: 12px; }
+.cer-buscar input {
+    flex: 1; min-width: 0; min-height: 56px; padding: 0 18px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-md);
+    background: var(--white); font-size: 1.1rem; letter-spacing: 0.02em; color: var(--text); transition: border-color 0.2s, box-shadow 0.2s;
+}
+.cer-buscar input::placeholder { color: #6E7785; letter-spacing: 0; }
+.cer-buscar input:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 4px rgba(217, 123, 46, 0.18); }
+.cer-buscar input[aria-invalid="true"] { border-color: #B42318; }
+.cer-error { font-size: 0.9rem; font-weight: 600; color: #B42318; }
+
+/* Resultado */
+.cer-resultado { margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--line); max-width: 760px; }
+.cer-resultado:focus { outline: none; }
+.cer-resultado h2 { font-family: var(--font-display); font-size: var(--t-h3); font-weight: 800; color: var(--navy); }
+.cer-texto { margin-top: 8px; font-size: 1rem; color: var(--muted); line-height: 1.6; }
+.cer-lista { list-style: none; padding: 0; margin: 20px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.cer-item {
+    display: flex; align-items: center; gap: 16px; padding: 18px 20px;
+    border: 1.5px solid var(--line); border-radius: var(--radius-md); background: var(--white);
+}
+.cer-item-ico { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--navy); }
+.cer-item-ico svg { width: 20px; height: 20px; fill: none; stroke: var(--white); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.cer-item-datos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cer-item-datos strong { font-family: var(--font-display); font-weight: 800; color: var(--navy); font-size: 1.05rem; line-height: 1.3; }
+.cer-item-datos span { font-size: 0.9rem; color: var(--muted); }
+.cer-descargar { flex: none; }
+.cer-descargar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cer-pendiente { flex: none; max-width: 200px; font-size: 0.875rem; font-weight: 600; color: var(--muted); text-align: right; }
+
+/* Lateral */
+.cer-lado { position: sticky; top: 140px; padding: 28px; background: var(--bg-soft); border-radius: var(--radius-lg); display: flex; flex-direction: column; gap: 18px; }
+.cer-lado h2 { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; color: var(--navy); }
+.cer-notas { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.cer-notas li { position: relative; padding-left: 22px; font-size: 0.95rem; color: var(--muted); line-height: 1.5; }
+.cer-notas li::before { content: ""; position: absolute; left: 2px; top: 0.6em; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+.cer-notas strong { color: var(--navy); }
+.cer-lado-nota { font-size: 0.95rem; color: var(--muted); padding-top: 16px; border-top: 1px solid var(--line); }
+.cer-lado .btn { align-self: flex-start; }
+
+@media (max-width: 1100px) {
+    .cer-grid { grid-template-columns: 1fr; }
+    .cer-lado { position: static; }
+}
+@media (max-width: 640px) {
+    .cer-buscar { flex-direction: column; }
+    .cer-buscar .btn { justify-content: center; }
+    .cer-item { flex-wrap: wrap; }
+    .cer-descargar { width: 100%; justify-content: center; }
+    .cer-pendiente { max-width: none; text-align: left; padding-left: 56px; }
+}

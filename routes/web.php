@@ -82,6 +82,12 @@ Route::post('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::c
 // Revisa que el documento y el correo no tengan ya una cuenta (no guarda nada)
 Route::post('inscripcion/revisar', [\App\Http\Controllers\Sitio\InscripcionController::class, 'revisar'])->middleware('throttle:10,1')->name('inscripcion.revisar');
 
+// Consulta pública de certificados (09-12-2026): con el número de documento, las carreras terminadas y su diploma
+Route::get('certificados', [\App\Http\Controllers\Sitio\CertificadoController::class, 'index'])->name('certificados');
+Route::post('certificados', [\App\Http\Controllers\Sitio\CertificadoController::class, 'consultar'])->middleware('throttle:10,1')->name('certificados.consultar');
+Route::get('certificados/{certificado}/descargar', [\App\Http\Controllers\Sitio\CertificadoController::class, 'descargar'])
+    ->whereNumber('certificado')->middleware(['signed', 'throttle:30,1'])->name('certificados.descargar');
+
 Route::get('/dashboard', function () {
     return view('dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
