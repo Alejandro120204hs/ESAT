@@ -260,9 +260,13 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   reemplazar el archivo lo conserva. El **estudiante** los ve y descarga en **Mis certificados** (`estudiante/certificados`,
   menú Matrícula; funciona sin matrícula vigente) con sus carreras terminadas y las que cursa; la administración los ve en la
   Trayectoria de la ficha de Estudiantes y el Admin en su ficha de Estudiantes ("Carreras terminadas",
-  `general/certificados/{c}/archivo`). **Sin página pública de verificación ni código** (se quitaron el mismo día, lo pidió el
-  usuario; migración `2026_12_03_000003`). Pruebas en
-  `tests/Feature/Admin/CertificadosTest.php`.
+  `general/certificados/{c}/archivo`). Sin código de verificación (se quitó el 03-12-2026; migración `2026_12_03_000003`).
+  Pruebas en `tests/Feature/Admin/CertificadosTest.php`. **Consulta pública** (decidido con el usuario el 09-12-2026,
+  `Sitio/CertificadoController`, vista `certificados/index` + `sitio/certificados.css`): "Mi certificado" del sitio lleva a
+  `/certificados`; con **solo el número de documento** muestra el nombre, las carreras graduadas y el diploma para descargar,
+  sin sesión y aunque la cuenta esté desactivada (el usuario lo eligió así sabiendo que cualquiera con la cédula de otro lo
+  ve). Sin carreras terminadas responde igual exista o no la persona; `POST` con `throttle:10,1`; la descarga es solo por
+  enlace firmado que vence a los 30 min (`signed`). Pruebas en `tests/Feature/Sitio/CertificadosPublicosTest.php`.
 - **Expedición del documento** (pedido por el usuario el 03-12-2026; migración `2026_12_03_000004`, `users.fecha_expedicion`,
   `departamento_expedicion`, `lugar_expedicion`): obligatoria en **todos** los formularios que registran una persona
   (estudiantes y docentes de la administración y del Admin, administrativos, la cuenta del Admin en el Superadmin y la

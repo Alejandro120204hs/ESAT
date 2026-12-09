@@ -50,6 +50,11 @@ muestre `public/` y niega los archivos ocultos: **no borrarlo**. `public_html` t
 repositorio. Después se sigue en el paso 3 (por SSH, dentro de `public_html`). Para actualizar: "Implementar" en hPanel →
 GIT, o `git pull` por SSH.
 
+Al desplegar, Hostinger corre `composer install`; si falla con *"The Process class relies on proc_open"*, quitar `proc_open`
+de **disableFunctions** (hPanel → Avanzado → Configuración de PHP → Opciones de PHP), guardar y "Redistribuir". Por SSH la
+carpeta es `~/domains/el-dominio/public_html`. `storage:link` no hace falta (todo va al disco privado; además `symlink`
+está desactivado en Hostinger).
+
 **Subiendo un archivo comprimido:**
 
 1. En el panel del hosting, subir el archivo comprimido **fuera** de `public_html` (por ejemplo a `/home/usuario/esat`) y
@@ -170,7 +175,7 @@ igual lo calculan solas, pero conviene que corra. En el panel del hosting → **
 1. Abrir `https://el-dominio` → debe salir el sitio público de ESAT.
 2. Abrir `https://el-dominio/login` → entrar con el correo del Admin y su documento como clave.
 3. Cerrar sesión, pulsar **"¿Olvidaste tu contraseña?"** con ese correo y revisar que llegue el mensaje (también en spam).
-4. Abrir `https://el-dominio/.env` → debe dar **error 404**. Si se descarga algo, el paso 2 quedó mal: arreglarlo antes de
+4. Abrir `https://el-dominio/.env` → debe dar **error 404 o 403 (Forbidden)**. Si se descarga algo, el paso 2 quedó mal: arreglarlo antes de
    seguir.
 5. Por SSH, `php artisan about` → en "Environment" debe decir **production** y en "Debug Mode" **OFF**. Si dice ENABLED,
    un error le mostraría el código y las claves a cualquiera: poner `APP_DEBUG=false` y correr `php artisan config:cache`.
