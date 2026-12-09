@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin\Estudiantes;
 
 use App\Enums\RolUsuario;
 use App\Rules\CiudadDeColombia;
+use App\Http\Requests\Concerns\ValidaExpedicion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -16,7 +17,7 @@ use Illuminate\Validation\Validator;
  */
 class EstudianteRequest extends FormRequest
 {
-    use ValidaContacto;
+    use ValidaContacto, ValidaExpedicion;
 
     public const GENEROS = ['femenino' => 'Femenino', 'masculino' => 'Masculino', 'otro' => 'Otro'];
     public const TIPOS_DOCUMENTO = [
@@ -55,6 +56,7 @@ class EstudianteRequest extends FormRequest
             'lugar_nacimiento' => trim(preg_replace('/\s+/', ' ', (string) $this->input('lugar_nacimiento'))),
         ]);
         $this->limpiarContacto();
+        $this->limpiarExpedicion();
     }
 
     public function rules(): array
@@ -89,12 +91,13 @@ class EstudianteRequest extends FormRequest
         $reglas['departamento_residencia'][] = new CiudadDeColombia();
         $reglas['ciudad_residencia'][] = new CiudadDeColombia((string) $this->input('departamento_residencia'));
 
-        return array_merge($reglas, $this->reglasContacto());
+        return array_merge($reglas, $this->reglasContacto(), $this->reglasExpedicion());
     }
 
     public function after(): array
     {
         return [function (Validator $v) {
+            $this->validarExpedicion($v);
             if ($v->errors()->isNotEmpty()) {
                 return;
             }
@@ -127,6 +130,8 @@ class EstudianteRequest extends FormRequest
             'telefono', 'email', 'direccion', 'departamento_residencia', 'ciudad_residencia',
         ]);
 
+        $datos += $this->datosExpedicion();
+
         // Nacido en otro país: sin departamento; en Colombia: sin país
         return $this->nacioFuera()
             ? ['departamento_nacimiento' => null, 'pais_nacimiento' => $this->input('pais_nacimiento')] + $datos
@@ -158,7 +163,7 @@ class EstudianteRequest extends FormRequest
             'direccion'               => 'dirección de residencia',
             'departamento_residencia' => 'departamento de residencia',
             'ciudad_residencia'       => 'ciudad de residencia',
-        ], $this->atributosContacto());
+        ], $this->atributosContacto(), $this->atributosExpedicion());
     }
 
     public function messages(): array
@@ -170,7 +175,7 @@ class EstudianteRequest extends FormRequest
             'numero_documento.unique'          => 'Ya hay un usuario registrado con ese número de documento.',
             'telefono.regex'                   => 'El celular debe tener 10 dígitos y empezar por 3.',
             'email.unique'                     => 'Ese correo ya está registrado por otro usuario.',
-        ], $this->mensajesContacto());
+        ], $this->mensajesContacto(), $this->mensajesExpedicion());
     }
 
     /** Sede en la que se valida: la de trabajo (secretaría o Admin dentro de una sede). El panel general la sobrescribe. */

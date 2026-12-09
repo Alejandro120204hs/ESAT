@@ -295,7 +295,27 @@
     var paso = 1, editando = null;
     // Pasaporte: letras y números en mayúscula; los demás documentos, solo dígitos (SecretariaRequest)
     function limpiarDoc() { var d = f('documento').value; return f('tipo').value === 'PA' ? d.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : d.replace(/\D/g, ''); }
-    var CAMPOS = { 1: ['nombres', 'apellidos', 'genero', 'nacimiento'], 2: ['documento', 'telefono', 'correo'], 3: ['sede'] };
+    var CAMPOS = { 1: ['nombres', 'apellidos', 'genero', 'nacimiento'], 2: ['documento', 'expedicion', 'depto-exp', 'ciudad-exp', 'telefono', 'correo'], 3: ['sede'] };
+
+    /* Lugar de expedición del documento (03-12-2026): departamento y municipio de Colombia; con pasaporte, el país que lo expidió */
+    function llenarSel(sel, lista, vacio) { sel.innerHTML = '<option value="">' + esc(vacio) + '</option>' + lista.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join(''); }
+    var colombiaExp = [], paisesExp = [];
+    var expListo = Promise.all([
+        fetch('/assets/data/co-departamentos-ciudades.json').then(function (r) { return r.json(); }).then(function (d) { colombiaExp = d; llenarSel($('sec-f-depto-exp'), d.map(function (x) { return x.departamento; }), 'Selecciona'); }),
+        fetch('/assets/data/paises.json').then(function (r) { return r.json(); }).then(function (p) { paisesExp = ['Colombia'].concat(p); })
+    ]).catch(function () { toast('No se pudieron cargar los departamentos y países. Recarga la página.'); });
+    function ciudadesExp(dep) { var x = colombiaExp.find(function (c) { return c.departamento === dep; }); return x ? x.ciudades : []; }
+    function pintarExp(depto, lugar) {
+        var pa = $('sec-f-tipo').value === 'PA';
+        $('sec-f-depto-exp').closest('.sec-field').hidden = pa;
+        $('sec-lbl-ciudad-exp').textContent = pa ? 'País de expedición' : 'Municipio de expedición';
+        if (pa) llenarSel($('sec-f-ciudad-exp'), paisesExp, 'Selecciona');
+        else { $('sec-f-depto-exp').value = depto || ''; llenarSel($('sec-f-ciudad-exp'), ciudadesExp(depto), depto ? 'Selecciona' : 'Elige el departamento primero'); }
+        $('sec-f-ciudad-exp').value = lugar || '';
+    }
+    function anosEntre(desde, hasta) { var a = +hasta.slice(0, 4) - +desde.slice(0, 4); return hasta.slice(5) < desde.slice(5) ? a - 1 : a; }
+    $('sec-f-tipo').addEventListener('change', function () { pintarExp('', ''); });
+    $('sec-f-depto-exp').addEventListener('change', function () { llenarSel($('sec-f-ciudad-exp'), ciudadesExp(this.value), this.value ? 'Selecciona' : 'Elige el departamento primero'); err('depto-exp', ''); });
     function f(id) { return $('sec-f-' + id); }
     function err(campo, msg) {
         var e = document.querySelector('#sec-form [data-error="' + campo + '"]');
@@ -318,6 +338,12 @@
                 : (!/^\d{6,12}$/.test(doc) ? 'Escribe el número de documento (solo números, de 6 a 12).' : ''));
             err('telefono', !/^3\d{9}$/.test(tel) ? 'Escribe un celular de 10 dígitos que empiece por 3.' : '');
             err('correo', !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo) ? 'Escribe un correo válido.' : '');
+            var exp = v('expedicion'), nac = v('nacimiento'), pa = f('tipo').value === 'PA';
+            err('expedicion', !exp ? 'Escribe la fecha de expedición del documento.' : exp > new Date().toISOString().slice(0, 10) ? 'No puede ser futura.'
+                : nac && exp < nac ? 'No puede ser anterior al nacimiento.'
+                : nac && f('tipo').value === 'CC' && anosEntre(nac, exp) < 18 ? 'La cédula se expide desde los 18 años.' : '');
+            err('depto-exp', pa || v('depto-exp') ? '' : 'Elige el departamento donde se expidió.');
+            err('ciudad-exp', v('ciudad-exp') ? '' : pa ? 'Elige el país que expidió el pasaporte.' : 'Elige el municipio donde se expidió.');
         }
         if (p === 3) err('sede', cbFormSede.value() ? '' : 'Elige la sede.');
         var malo = CAMPOS[p].find(function (c) { return !document.querySelector('#sec-form [data-error="' + c + '"]').hidden; });
@@ -327,6 +353,7 @@
     function resumen() {
         var s = sedePorId(cbFormSede.value()), g = { femenino: 'Femenino', masculino: 'Masculino', otro: 'Otro' };
         var filas = [['Nombre', f('nombres').value.trim() + ' ' + f('apellidos').value.trim()], ['Documento', f('tipo').value + ' ' + limpiarDoc()],
+            ['Expedido en', [f('ciudad-exp').value, f('tipo').value === 'PA' ? '' : f('depto-exp').value].filter(Boolean).join(', ') + (f('expedicion').value ? ' · ' + fechaLarga(f('expedicion').value) : '')],
             ['Celular', f('telefono').value.replace(/\D/g, '')], ['Correo', f('correo').value.trim().toLowerCase()],
             ['Género', g[f('genero').value] || ''], ['Edad', edad(f('nacimiento').value) + ' años'], ['Sede', s ? s.nombre : 'Sin elegir']];
         $('sec-resumen').innerHTML = filas.map(function (x) { return '<div><span class="sec-info-lbl">' + esc(x[0]) + '</span><span class="sec-info-val">' + esc(x[1]) + '</span></div>'; }).join('');
@@ -352,12 +379,14 @@
         f('nombres').value = x.nombres || ''; f('apellidos').value = x.apellidos || ''; f('genero').value = x.genero || '';
         f('nacimiento').value = x.fecha_nacimiento || ''; f('tipo').value = x.tipo_documento || 'CC'; f('documento').value = x.numero_documento || '';
         f('telefono').value = x.telefono || ''; f('correo').value = x.email || '';
+        f('expedicion').value = x.fecha_expedicion || ''; f('expedicion').max = new Date().toISOString().slice(0, 10);
+        expListo.then(function () { pintarExp(x.departamento_expedicion, x.lugar_expedicion); });
         f('nacimiento').max = new Date().toISOString().slice(0, 10);
         f('nacimiento').dispatchEvent(new Event('input'));
         var sid = x.sede_id || sedeInicial;
         if (sid && sedePorId(sid)) cbFormSede.setValue(String(sid), sedePorId(sid).nombre + ' · ' + sedePorId(sid).ciudad, { silent: true });
         else cbFormSede.setValue('', 'Selecciona una sede', { silent: true });
-        ['nombres', 'apellidos', 'genero', 'nacimiento', 'documento', 'telefono', 'correo', 'sede'].forEach(function (c) { err(c, ''); });
+        ['nombres', 'apellidos', 'genero', 'nacimiento', 'documento', 'expedicion', 'depto-exp', 'ciudad-exp', 'telefono', 'correo', 'sede'].forEach(function (c) { err(c, ''); });
         $('sec-modal-titulo').textContent = editando ? 'Editar a ' + nombre(x) : 'Nuevo administrativo';
         $('sec-nota-clave').hidden = !!editando;
         $('sec-restablecer').hidden = !editando;
@@ -365,7 +394,7 @@
         irPaso(1);
     }
     $('sec-nueva').addEventListener('click', function () { abrirForm(null); });
-    ['nombres', 'apellidos', 'genero', 'nacimiento', 'documento', 'telefono', 'correo'].forEach(function (c) { f(c).addEventListener('input', function () { err(c, ''); }); f(c).addEventListener('change', function () { err(c, ''); }); });
+    ['nombres', 'apellidos', 'genero', 'nacimiento', 'documento', 'expedicion', 'ciudad-exp', 'telefono', 'correo'].forEach(function (c) { f(c).addEventListener('input', function () { err(c, ''); }); f(c).addEventListener('change', function () { err(c, ''); }); });
     $('sec-atras').addEventListener('click', function () { if (paso > 1) irPaso(paso - 1); });
     $('sec-form').addEventListener('submit', function (e) {
         e.preventDefault();
@@ -373,7 +402,9 @@
         if (paso < 3) { irPaso(paso + 1); return; }
         var reg = {
             nombres: f('nombres').value.trim(), apellidos: f('apellidos').value.trim(), genero: f('genero').value, fecha_nacimiento: f('nacimiento').value,
-            tipo_documento: f('tipo').value, numero_documento: limpiarDoc(), telefono: f('telefono').value.replace(/\D/g, ''),
+            tipo_documento: f('tipo').value, numero_documento: limpiarDoc(),
+            fecha_expedicion: f('expedicion').value, departamento_expedicion: f('tipo').value === 'PA' ? '' : f('depto-exp').value, lugar_expedicion: f('ciudad-exp').value,
+            telefono: f('telefono').value.replace(/\D/g, ''),
             email: f('correo').value.trim().toLowerCase(), sede_id: +cbFormSede.value()
         };
         var btn = $('sec-siguiente'); btn.disabled = true;
@@ -383,7 +414,8 @@
                 btn.disabled = false;
                 /* Lleva al paso del primer campo con error */
                 var CAMPO = { nombres: 'nombres', apellidos: 'apellidos', genero: 'genero', fecha_nacimiento: 'nacimiento', numero_documento: 'documento',
-                    tipo_documento: 'documento', telefono: 'telefono', email: 'correo', sede_id: 'sede' };
+                    tipo_documento: 'documento', telefono: 'telefono', email: 'correo', sede_id: 'sede',
+                    fecha_expedicion: 'expedicion', departamento_expedicion: 'depto-exp', lugar_expedicion: 'ciudad-exp' };
                 var k = Object.keys(fallo.errores || {}).find(function (c) { return CAMPO[c]; });
                 if (!k) { toast(fallo.message); return; }
                 var c = CAMPO[k], p = +Object.keys(CAMPOS).find(function (n) { return CAMPOS[n].indexOf(c) >= 0; });

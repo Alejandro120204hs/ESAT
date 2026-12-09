@@ -132,6 +132,12 @@ class Matricula extends Model
 
     /** Pagos recibidos (cada uno con su recibo), incluidos los anulados. */
     /** Dinero adelantado que se le devolvió al estudiante. */
+    /** El diploma de grado (solo de una matrícula graduada, 03-12-2026). */
+    public function certificado(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(\App\Models\Academico\Certificado::class);
+    }
+
     public function devoluciones(): HasMany
     {
         return $this->hasMany(Devolucion::class);

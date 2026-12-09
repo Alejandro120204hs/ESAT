@@ -276,6 +276,9 @@ class EstudiantesTest extends TestCase
             'lugar_nacimiento'        => 'Honda',
             'genero'                  => 'femenino',
             'tipo_documento'          => 'CC',
+            'fecha_expedicion'        => '2020-11-20',
+            'departamento_expedicion' => 'Cundinamarca',
+            'lugar_expedicion'        => 'Sasaima',
             'numero_documento'        => '1070123456',
             'telefono'                => '3157720419',
             'email'                   => 'laura.gomez@example.com',
@@ -284,6 +287,28 @@ class EstudiantesTest extends TestCase
             'ciudad_residencia'       => 'Villeta',
             'contacto'                => ['nombre' => 'Rosa Patiño', 'celular' => '3104445566', 'parentesco' => 'Madre'],
         ], $cambios);
+    }
+
+    /** Fecha y lugar de expedición del documento (03-12-2026): obligatorios y coherentes con el nacimiento y el tipo. */
+    public function test_la_expedicion_del_documento_es_obligatoria_y_coherente(): void
+    {
+        $this->registrar(['fecha_expedicion' => null, 'lugar_expedicion' => null])
+            ->assertJsonValidationErrors(['fecha_expedicion', 'lugar_expedicion']);
+        $this->registrar(['fecha_expedicion' => now()->addDay()->toDateString()])->assertJsonValidationErrors(['fecha_expedicion' => 'futura']);
+        // Nació el 05-11-2002: la cédula no pudo expedirse antes de cumplir 18
+        $this->registrar(['fecha_expedicion' => '2020-11-04'])->assertJsonValidationErrors(['fecha_expedicion' => '18 años']);
+        $this->registrar(['lugar_expedicion' => 'Honda'])->assertJsonValidationErrors(['lugar_expedicion']);   // Honda no es de Cundinamarca
+        $this->registrar(['departamento_expedicion' => 'Tolima', 'lugar_expedicion' => 'Honda', 'fecha_expedicion' => '2020-11-05'])->assertOk();
+        $this->assertDatabaseHas('users', ['numero_documento' => '1070123456', 'departamento_expedicion' => 'Tolima', 'lugar_expedicion' => 'Honda']);
+        $this->assertSame('2020-11-05', User::where('numero_documento', '1070123456')->value('fecha_expedicion')->toDateString());
+    }
+
+    public function test_la_tarjeta_de_identidad_se_expide_desde_los_7_anos(): void
+    {
+        $nacio = now()->subYears(16);
+        $this->registrar($this->menor() + ['fecha_expedicion' => $nacio->copy()->addYears(6)->toDateString()])
+            ->assertJsonValidationErrors(['fecha_expedicion' => '7 años']);
+        $this->registrar($this->menor() + ['fecha_expedicion' => $nacio->copy()->addYears(8)->toDateString()])->assertOk();
     }
 
     private function registrar(array $cambios = [])

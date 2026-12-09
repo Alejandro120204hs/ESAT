@@ -84,6 +84,8 @@ class EstudianteService
                 'inicio'        => $m->fecha_inicio->format('Y-m-d'),
                 'fin'           => $m->curso?->fecha_fin?->format('Y-m-d'),
                 'debe'          => $pagos->resumen($m)['por_pagar'],
+                // Diploma de grado (03-12-2026): número y dónde descargarlo (la ruta de la administración de la sede)
+                'certificado'   => $m->certificado ? ['numero' => $m->certificado->numero, 'url' => route('admin.matriculas.certificado.archivo', $m)] : null,
             ])->values()->all();
     }
 

@@ -52,7 +52,11 @@ class InstalacionTest extends TestCase
     {
         $this->sembrar();
 
-        $this->assertSame(['Bogotá', 'Guaduas', 'La Dorada', 'Sasaima'], Sede::orderBy('nombre')->pluck('nombre')->all());
+        $this->assertSame(['Guaduas', 'La Dorada', 'Marquetalia', 'Sasaima'], Sede::orderBy('nombre')->pluck('nombre')->all());
+        // El catálogo del afiche: 8 escuelas y 41 carreras En aprobación, con los nombres del sitio público
+        $this->assertSame(8, \App\Models\Academico\Escuela::count());
+        $this->assertSame(41, \App\Models\Academico\Programa::where('estado', 'en_aprobacion')->count());
+        $this->assertTrue(\App\Models\Academico\Programa::where('nombre', 'Técnico Laboral en Chef de Alta Cocina')->exists());
         $super = User::where('role', 'superadmin')->first();
         $this->assertSame('super@esat.test', $super->email);
         $this->assertSame('10101010', $super->numero_documento);
@@ -69,6 +73,7 @@ class InstalacionTest extends TestCase
         $this->sembrar();
 
         $this->assertSame(4, Sede::count());
+        $this->assertSame(41, \App\Models\Academico\Programa::count());
         $this->assertSame(2, User::count());
     }
 

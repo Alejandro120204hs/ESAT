@@ -116,6 +116,7 @@ class AdministradoresTest extends TestCase
             'departamento_nacimiento' => 'Cundinamarca',
             'ciudad_nacimiento'       => 'Sasaima',
             'tipo_documento'          => 'CC',
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'numero_documento'        => '52.123.456',
             'telefono'                => '310 123 4567',
             'correo'                  => 'Marta.Rojas@esat.edu.co',

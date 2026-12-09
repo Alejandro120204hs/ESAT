@@ -122,6 +122,8 @@ class PanelEstudianteService
             'comunicados'  => $this->comunicados($estudiante, $m, $ahora),
             // Sus documentos (Mis documentos, 02-12-2026): el Inicio avisa los que faltan o le rechazaron
             'documentos'   => $estudiante->documentos()->orderBy('id')->get()->map->datos()->values()->all(),
+            // Su inscripción en línea: la que espera matrícula (03-12-2026) o la que la sede descartó, con su motivo (09-12-2026)
+            'inscripcion'  => $this->inscripcion($estudiante),
             'foro'         => $conForo ? $this->foro->panel($estudiante, 'estudiante.foro.adjunto') : null,
             // Abrir temas, responder y reportar: solo con matrícula vigente (los Form Requests del foro lo exigen)
             'participaForo' => ForoService::participa($estudiante),
@@ -507,5 +509,22 @@ class PanelEstudianteService
                     ] : null,
                 ];
             })->all();
+    }
+
+    /**
+     * Su última inscripción en línea si está pendiente o descartada. Una descartada deja de mostrarse cuando la sede lo
+     * matricula después (ya no es lo último que pasó).
+     */
+    private function inscripcion(User $estudiante): ?array
+    {
+        $i = \App\Models\Academico\Inscripcion::where('estudiante_id', $estudiante->id)->with(['programa', 'sede'])->latest('id')->first();
+        if (! $i || $i->estado === 'matriculada') {
+            return null;
+        }
+        if ($i->estado === 'descartada' && $estudiante->matriculas()->where('created_at', '>=', $i->atendido_en)->exists()) {
+            return null;
+        }
+
+        return $i->datos();
     }
 }

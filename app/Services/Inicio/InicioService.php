@@ -271,6 +271,13 @@ class InicioService
                 'meta' => $vencidos ? $vencidos.($vencidos === 1 ? ' antecedente vencido' : ' antecedentes vencidos') : 'Revísalos en su ficha',
                 'tag' => 'Docentes', 'color' => 'orange', 'url' => route('admin.docentes')];
         }
+        // Inscripciones en línea que esperan matrícula (03-12-2026)
+        $insc = \App\Models\Academico\Inscripcion::where('sede_id', $sedeId)->where('estado', 'pendiente')->count();
+        if ($insc) {
+            $tareas[] = ['titulo' => $insc.($insc === 1 ? ' inscripción en línea por atender' : ' inscripciones en línea por atender'),
+                'meta' => 'Se inscribieron desde la página: matricúlalos cuando entreguen sus documentos',
+                'tag' => 'Inscripciones', 'color' => 'orange', 'url' => route('admin.matriculas').'?vista=pendientes'];
+        }
         // Documentos que estudiantes y docentes subieron escaneados y nadie ha revisado (02-12-2026)
         $porRevisar = fn ($q) => $q->whereNotNull('archivo_path')->whereNull('revisado_en');
         $revEst = $porRevisar(EstudianteDocumento::query())->whereHas('estudiante', fn ($q) => $q->where('sede_id', $sedeId))->count();

@@ -298,6 +298,7 @@ class AuditoriaLogicaTest extends TestCase
         $general = User::factory()->create(['role' => 'admin_general', 'sede_id' => null]);
         $this->actingAs($general)->postJson('/general/secretarias', [
             'nombres' => 'Ana', 'apellidos' => 'Ruiz', 'genero' => 'femenino', 'fecha_nacimiento' => '1990-05-04', 'tipo_documento' => 'PA',
+            'fecha_expedicion' => now()->toDateString(), 'lugar_expedicion' => 'Colombia',
             'numero_documento' => 'ab-123456', 'telefono' => '3101234567', 'email' => 'ana.ruiz@correo.com', 'sede_id' => $this->sede->id,
         ])->assertCreated();
         $this->assertSame('AB123456', User::where('email', 'ana.ruiz@correo.com')->value('numero_documento'));
@@ -310,6 +311,7 @@ class AuditoriaLogicaTest extends TestCase
         $datos = [
             'nombres' => $e->nombres, 'apellidos' => $e->apellidos, 'fecha_nacimiento' => $e->fecha_nacimiento->toDateString(),
             'departamento_nacimiento' => 'Cundinamarca', 'lugar_nacimiento' => 'Sasaima', 'genero' => 'femenino', 'tipo_documento' => 'TI',
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'numero_documento' => $e->numero_documento, 'telefono' => '3109998877', 'email' => $e->email, 'direccion' => 'Calle 1 # 2-3',
             'departamento_residencia' => 'Cundinamarca', 'ciudad_residencia' => 'Sasaima',
             'contacto' => ['nombre' => 'Rosa Patiño', 'celular' => '3104445566', 'parentesco' => 'Madre'],
@@ -339,6 +341,7 @@ class AuditoriaLogicaTest extends TestCase
     public function test_la_residencia_del_docente_sale_del_listado_de_colombia(): void
     {
         $datos = fn (array $c = []) => array_merge([
+            'fecha_expedicion' => now()->toDateString(), 'departamento_expedicion' => 'Cundinamarca', 'lugar_expedicion' => 'Sasaima',
             'nombres' => 'Carlos Andrés', 'apellidos' => 'Rojas Díaz', 'tipo_documento' => 'CC', 'numero_documento' => '80123456',
             'email' => 'carlos.rojas@example.com', 'telefono' => '3125550101', 'profesion' => 'Administrador de empresas',
             'titulo_academico' => 'Especialista en gerencia', 'escuela_id' => $this->escuela->id, 'vinculacion' => 'hora_catedra', 'estado' => 'activo',

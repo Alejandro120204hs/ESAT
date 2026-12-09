@@ -178,7 +178,17 @@
     }
     /* Las horas son la suma de la malla; un programa todavía sin malla muestra las que tiene registradas */
     function horas(p) { return (p.modulos || []).length ? p.modulos.reduce(function (t, m) { return t + m.horas; }, 0) : (p.horas || 0); }
-    function mensual(p) { return Math.round(p.precio_total / p.duracion_meses); }
+    function mensual(p) { return p.duracion_meses ? Math.round(p.precio_total / p.duracion_meses) : 0; }
+    // Carreras del afiche cargadas sin precio, duración ni malla (03-12-2026): el Admin las completa con «Editar»
+    function porCompletar(p) { return !p.duracion_meses || !p.precio_total || !p.modulos.length; }
+    // En aprobación o inactiva se activa desde la ficha; un solo botón naranja: Activar si ya está completa, si no Editar
+    function botonEstado(p) {
+        var b = $('prg-dw-estado'), e = $('prg-dw-editar'), activar = p.estado !== 'activo', naranja = activar && !porCompletar(p);
+        b.textContent = activar ? 'Activar carrera' : 'Desactivar carrera';
+        b.classList.toggle('prg-btn-ghost', !naranja); b.classList.toggle('prg-btn-primary', naranja);
+        e.classList.toggle('prg-btn-ghost', naranja); e.classList.toggle('prg-btn-primary', !naranja);
+    }
+    var POR_COMPLETAR = '<span class="prg-pendiente">Por completar</span>';
     function tag(e) { return '<span class="app-status-tag app-status-' + ESTADO[e][1] + '">' + ESTADO[e][0] + '</span>'; }
 
     /* ── Pestañas: Escuelas primero (se crean antes que sus carreras). Tras guardar, la página vuelve a la misma ── */
@@ -234,8 +244,9 @@
             return '<tr class="prg-row" tabindex="0" data-id="' + p.id + '">' +
                 '<td><div class="prg-strong">' + esc(p.nombre.replace('Técnico Laboral en ', '')) + '</div><div class="prg-muted">' + esc(p.codigo + ' · ' + p.modalidad) + '</div></td>' +
                 '<td>' + esc(es ? es.nombre : '—') + '</td>' +
+                (porCompletar(p) ? '<td>' + POR_COMPLETAR + '<div class="prg-muted">Duración, malla y precio</div></td><td class="prg-num">—</td>' :
                 '<td>' + p.duracion_meses + ' meses<div class="prg-muted">' + num(horas(p)) + ' horas · ' + p.modulos.length + ' módulos</div></td>' +
-                '<td class="prg-num"><span class="prg-strong">' + esc(plata(p.precio_total)) + '</span><div class="prg-muted">Matrícula ' + esc(plata(p.matricula)) + '</div></td>' +
+                '<td class="prg-num"><span class="prg-strong">' + esc(plata(p.precio_total)) + '</span><div class="prg-muted">Matrícula ' + esc(plata(p.matricula)) + '</div></td>') +
                 '<td>' + (of.length ? '<div class="prg-tags">' + of.map(function (x) { return '<span class="prg-tag">' + esc(x.nombre) + '</span>'; }).join('') + '</div>' : '<span class="prg-muted">Ninguna todavía</span>') + '</td>' +
                 '<td class="prg-num">' + num(activosDe(p)) + '</td><td>' + tag(p.estado) + '</td></tr>';
         }).join('');
@@ -260,8 +271,19 @@
         var es = escuela(p.escuela_id), cuota = D.configuracion.cuota_sistema;
         $('prg-dw-nombre').textContent = p.nombre;
         $('prg-dw-sub').innerHTML = esc(p.codigo + ' · ' + (es ? 'Escuela ' + es.nombre : '')) + ' ' + tag(p.estado);
+        if (porCompletar(p)) {
+            $('prg-dw-datos').innerHTML = '<p class="prg-aviso-completar">Es una carrera del afiche que todavía no tiene precio, duración, jornadas, cupo ni malla. Complétalos con «Editar» y pásala a «Activa»: desde ese momento las sedes la pueden ofrecer y aparece en la inscripción en línea.</p>' +
+                info([['Nivel', p.nivel], ['Modalidad', p.modalidad]]);
+            $('prg-dw-malla').innerHTML = '<p class="prg-muted">Todavía no tiene malla: agrégale los módulos con «Editar».</p>';
+            pintarSedesDrawer();
+            tab(pestana || 'datos');
+            botonEstado(p);
+            drawer.classList.add('is-open'); drawer.setAttribute('aria-hidden', 'false');
+            drawer.querySelector('.prg-close').focus();
+            return;
+        }
         $('prg-dw-datos').innerHTML = info([['Nivel', p.nivel], ['Modalidad', p.modalidad], ['Resolución', p.resolucion, true], ['Jornadas', p.jornadas.join(', '), true],
-            ['Cupo por grupo', p.cupo + ' estudiantes'], ['Duración', p.duracion_meses + ' meses · ' + p.duracion_periodos + ' ' + p.tipo_periodo + 's'], ['Horas', num(horas(p)) + ' horas en ' + p.modulos.length + ' módulos']]) +
+            ['Cupo por grupo', p.cupo + ' estudiantes'], ['Duración', p.duracion_meses + ' meses · ' + p.duracion_periodos + ' ' + p.tipo_periodo + 's'], ['Horas', num(horas(p)) + ' horas en ' + p.modulos.length + (p.modulos.length === 1 ? ' módulo' : ' módulos')]]) +
             '<h3 class="prg-seccion">Precio (igual en todas las sedes)</h3>' + info([['Precio total', plata(p.precio_total)], ['Derecho de matrícula', plata(p.matricula)],
             ['Valor de la carrera por mes', plata(mensual(p))], ['Cuota del sistema por mes', plata(cuota)], ['El estudiante paga por mes', plata(mensual(p) + cuota), true]]);
         var max = Math.max.apply(null, p.modulos.map(function (m) { return m.horas; }));
@@ -270,7 +292,7 @@
         }).join('') + '</ol><p class="prg-malla-total">Total: ' + num(horas(p)) + ' horas</p>';
         pintarSedesDrawer();
         tab(pestana || 'datos');
-        $('prg-dw-estado').textContent = p.estado === 'inactivo' ? 'Activar carrera' : 'Desactivar carrera';
+        botonEstado(p);
         drawer.classList.add('is-open'); drawer.setAttribute('aria-hidden', 'false');
         drawer.querySelector('.prg-close').focus();
     }
@@ -324,7 +346,12 @@
     /* Activar / desactivar */
     $('prg-dw-estado').addEventListener('click', function () {
         var p = actual;
-        if (p.estado !== 'inactivo') {
+        if (p.estado === 'en_aprobacion') {
+            if (porCompletar(p)) { toast('Antes de activarla complétala con «Editar»: precio, duración, jornadas, cupo y malla.'); return; }
+            confirmar('¿Activar ' + p.nombre + '?', 'Sale en la inscripción en línea y las sedes que la ofrecen pueden abrir grupos y matricular.', 'Activar', function () {
+                return enviar('PATCH', '/general/programas/' + p.id + '/estado').then(function (r) { recargarConAviso(r.mensaje); });
+            });
+        } else if (p.estado !== 'inactivo') {
             var gv = vigentes(p).length;
             if (gv) { toast('No se puede desactivar: tiene ' + gv + ' grupo(s) vigente(s) en las sedes. Se desactiva cuando terminen.'); return; }
             confirmar('¿Desactivar ' + p.nombre + '?', 'Ninguna sede podrá abrir grupos nuevos de esta carrera. Los estudiantes que ya la terminaron conservan su historial.', 'Desactivar', function () {
@@ -471,9 +498,9 @@
         editando = id ? programa(id) : null;
         var p = editando || { nombre: '', codigo: '', escuela_id: '', nivel: 'Técnico Laboral', modalidad: 'Presencial', estado: 'activo', resolucion: '', jornadas: [], cupo: 25, duracion_meses: 10, tipo_periodo: 'trimestre', precio_total: '', matricula: '', modulos: [{ nombre: '', horas: 0 }] };
         f('nombre').value = p.nombre; f('codigo').value = p.codigo; f('escuela').value = p.escuela_id || ''; f('modalidad').value = p.modalidad; f('nivel').value = p.nivel || 'Técnico Laboral';
-        f('estado').value = p.estado === 'inactivo' ? 'activo' : p.estado; f('resolucion').value = p.resolucion; f('cupo').value = p.cupo;
+        f('estado').value = p.estado === 'inactivo' ? 'activo' : p.estado; f('resolucion').value = p.resolucion; f('cupo').value = p.cupo || '';
         document.querySelectorAll('#prg-f-jornadas input').forEach(function (i) { i.checked = p.jornadas.indexOf(i.value) >= 0; });
-        f('meses').value = p.duracion_meses; f('periodo').value = p.tipo_periodo;
+        f('meses').value = p.duracion_meses || ''; f('periodo').value = p.tipo_periodo;
         f('precio').value = p.precio_total ? num(p.precio_total) : ''; f('matricula').value = p.matricula !== '' ? num(p.matricula) : '';
         malla = p.modulos.length ? p.modulos.map(function (m) { return { nombre: m.nombre, horas: m.horas }; }) : [{ nombre: '', horas: 0 }];
         document.querySelectorAll('#prg-form .prg-field-error').forEach(function (e) { e.hidden = true; });

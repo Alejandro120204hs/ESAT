@@ -165,6 +165,9 @@ class DocenteController extends Controller
             'apellidos'               => $d['apellidos'],
             'tipo_documento'          => $d['tipo_documento'],
             'numero_documento'        => $d['numero_documento'],
+            'fecha_expedicion'        => $d['fecha_expedicion'] ?? null,
+            'departamento_expedicion' => $d['departamento_expedicion'] ?? null,
+            'lugar_expedicion'        => $d['lugar_expedicion'] ?? null,
             'email'                   => $d['email'],
             'telefono'                => $d['telefono'],
             'fecha_nacimiento'        => $d['fecha_nacimiento'] ?? null,
@@ -200,6 +203,9 @@ class DocenteController extends Controller
             'apellidos'      => $d->apellidos,
             'tipo_doc'       => $d->tipo_documento,
             'documento'      => $d->numero_documento,
+            'fecha_exp'      => $d->fecha_expedicion?->format('Y-m-d'),
+            'depto_exp'      => $d->departamento_expedicion,
+            'lugar_exp'      => $d->lugar_expedicion,
             'cedula'         => ctype_digit((string) $d->numero_documento)
                 ? number_format((int) $d->numero_documento, 0, ',', '.')
                 : $d->numero_documento,

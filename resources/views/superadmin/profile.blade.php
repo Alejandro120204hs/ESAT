@@ -31,7 +31,7 @@
                 <dl class="app-identity-list">
                     <div>
                         <dt>Documento</dt>
-                        <dd>{{ $user->tipo_documento }} {{ $user->numero_documento }}</dd>
+                        <dd>{{ $user->tipo_documento }} {{ $user->numero_documento }}@if ($user->lugar_expedicion) · de {{ $user->lugar_expedicion }}@endif</dd>
                     </div>
                     <div>
                         <dt>Nacimiento</dt>

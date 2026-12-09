@@ -89,6 +89,10 @@
                         {{ $visible }}
                     </a></li>
                 @endforeach
+                <li><a href="mailto:{{ $sitio['correo'] }}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/></svg>
+                    {{ $sitio['correo'] }}
+                </a></li>
                 <li><a href="{{ $wa('consultar mi certificado') }}" target="_blank" rel="noopener">¿Eres egresado? Verifica tu certificado</a></li>
                 <li><a href="{{ route('login') }}">Iniciar sesión en la plataforma</a></li>
             </ul>

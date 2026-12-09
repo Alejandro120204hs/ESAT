@@ -47,6 +47,9 @@ use App\Http\Controllers\Docente\Documentos\DocumentoController as DocenteDocume
 use App\Http\Controllers\Estudiante\Aula\AulaController as EstudianteAulaController;
 use App\Http\Controllers\Estudiante\Comunicados\ComunicadoController as EstudianteComunicadoController;
 use App\Http\Controllers\Estudiante\Foro\ForoController as EstudianteForoController;
+use App\Http\Controllers\Estudiante\Certificados\CertificadoController as EstudianteCertificadoController;
+use App\Http\Controllers\Admin\Matriculas\CertificadoController as MatriculaCertificadoController;
+use App\Http\Controllers\AdminGeneral\Estudiantes\CertificadoController as GeneralCertificadoController;
 use App\Http\Controllers\Estudiante\Documentos\DocumentoController as EstudianteDocumentoController;
 use App\Http\Controllers\Estudiante\Inicio\InicioController as EstudianteInicioController;
 use App\Http\Controllers\Estudiante\Pagos\PagoController as EstudiantePagoController;
@@ -73,9 +76,16 @@ foreach (config('sitio.redirecciones') as $antes => $ahora) {
 }
 
 // ============ ACADEMICO (Breeze) ============
+// Inscripción en línea (03-12-2026): crea la cuenta del estudiante y su inscripción
+Route::get('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'index'])->name('inscripcion');
+Route::post('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'store'])->middleware('throttle:5,1')->name('inscripcion.store');
+// Revisa que el documento y el correo no tengan ya una cuenta (no guarda nada)
+Route::post('inscripcion/revisar', [\App\Http\Controllers\Sitio\InscripcionController::class, 'revisar'])->middleware('throttle:10,1')->name('inscripcion.revisar');
+
 Route::get('/dashboard', function () {
     return view('dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
+
 
 // ============ PANEL SUPERADMIN ============
 // El creador del sistema (02-12-2026, decidido con el usuario): el estado técnico del sistema y la cuenta del Admin de ESAT.
@@ -138,6 +148,7 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::patch('matriculas/{matricula}/descuento', [MatriculaController::class, 'descuento'])->name('matriculas.descuento');
     // El plan lo elige el estudiante desde su panel; si todavía no lo eligió, la secretaría (24-11-2026)
     Route::patch('matriculas/{matricula}/plan', [MatriculaController::class, 'plan'])->name('matriculas.plan');
+    Route::patch('matriculas/inscripciones/{inscripcion}/descartar', [MatriculaController::class, 'descartarInscripcion'])->name('matriculas.inscripciones.descartar');
     Route::post('matriculas/{matricula}/pagos', [PagoController::class, 'store'])->name('matriculas.pagos.store');
     Route::patch('matriculas/{matricula}/recaudos/{recaudo}/anular', [PagoController::class, 'anular'])->name('matriculas.pagos.anular');
     Route::get('matriculas/recibos/{recaudo}', [PagoController::class, 'recibo'])->name('matriculas.recibo');
@@ -145,6 +156,9 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::post('matriculas/{matricula}/devoluciones', [PagoController::class, 'devolucion'])->name('matriculas.devoluciones.store');
     Route::get('matriculas/devoluciones/{devolucion}', [PagoController::class, 'comprobanteDevolucion'])->name('matriculas.devolucion');
     Route::get('matriculas/{matricula}/constancia', [DocumentoController::class, 'constancia'])->name('matriculas.constancia');
+    // Diploma de grado de una carrera terminada (03-12-2026)
+    Route::post('matriculas/{matricula}/certificado', [MatriculaCertificadoController::class, 'subir'])->name('matriculas.certificado.subir');
+    Route::get('matriculas/{matricula}/certificado', [MatriculaCertificadoController::class, 'archivo'])->name('matriculas.certificado.archivo');
     Route::get('matriculas/{matricula}/paz-y-salvo', [DocumentoController::class, 'pazYSalvo'])->name('matriculas.paz-y-salvo');
 
     // Panel "Asistencia": solo consulta (la toma el docente)
@@ -241,6 +255,7 @@ Route::middleware(['auth', 'role:admin_general', 'transaccion'])->prefix('genera
     Route::patch('comunicados/{comunicado}/archivar', [GeneralComunicadoController::class, 'archivar'])->name('comunicados.archivar');
     Route::delete('comunicados/{comunicado}', [GeneralComunicadoController::class, 'destroy'])->name('comunicados.destroy');
 
+    Route::get('certificados/{certificado}/archivo', [GeneralCertificadoController::class, 'archivo'])->name('certificados.archivo');
     Route::get('foro', [GeneralForoController::class, 'index'])->name('foro');
     Route::post('foro/temas', [GeneralForoController::class, 'store'])->name('foro.temas.store');
     Route::post('foro/temas/{tema}/responder', [GeneralForoController::class, 'responder'])->name('foro.responder');
@@ -323,6 +338,9 @@ Route::middleware(['auth', 'role:estudiante', 'transaccion'])->prefix('estudiant
     Route::get('/', [EstudianteInicioController::class, 'index'])->name('dashboard');
     // Mis documentos (02-12-2026): los que pide la matrícula, escaneados; la administración de su sede los revisa
     Route::get('documentos', [EstudianteDocumentoController::class, 'index'])->name('documentos');
+    // Mis certificados (03-12-2026): sus carreras terminadas con el diploma que sube la administración
+    Route::get('certificados', [EstudianteCertificadoController::class, 'index'])->name('certificados');
+    Route::get('certificados/{certificado}/archivo', [EstudianteCertificadoController::class, 'archivo'])->whereNumber('certificado')->name('certificados.archivo');
     Route::post('documentos/{documento}', [EstudianteDocumentoController::class, 'subir'])->whereNumber('documento')->middleware('throttle:estudiante-publicar')->name('documentos.subir');
     Route::get('documentos/{documento}/archivo', [EstudianteDocumentoController::class, 'archivo'])->whereNumber('documento')->name('documentos.archivo');
     Route::get('programa', [EstudianteProgramaController::class, 'index'])->name('programa');

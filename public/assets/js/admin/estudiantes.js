@@ -106,6 +106,11 @@
         if (m < 0 || (m === 0 && h.getDate() < n.getDate())) a--;
         return a;
     }
+    // Años cumplidos entre dos fechas AAAA-MM-DD (la edad que tenía al expedirse el documento)
+    function anosEntre(desde, hasta) {
+        var a = +hasta.slice(0, 4) - +desde.slice(0, 4);
+        return hasta.slice(5) < desde.slice(5) ? a - 1 : a;
+    }
     function fmtDoc(d) { return String(d).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
     // El teléfono puede venir de /profile: solo se formatea si son 10 dígitos, lo demás se escapa
     function fmtTel(t) { t = String(t == null ? '' : t); return /^\d{10}$/.test(t) ? t.slice(0,3) + ' ' + t.slice(3,6) + ' ' + t.slice(6) : esc(t); }
@@ -617,7 +622,8 @@
     /* Todas las matrículas de la persona (la más reciente primero): programas terminados, retiros y la actual */
     function trayectoriaHTML(e) {
         var t = e.trayectoria || [];
-        if (t.length < 2) return '';
+        // Con una sola matrícula no hay trayectoria que mostrar, salvo que esté terminada (para ver su diploma)
+        if (t.length < 2 && !(t[0] && t[0].estado === 'graduado')) return '';
         var n = { graduado: 0, curso: 0, retirado: 0 };
         t.forEach(function (x) { if (x.estado === 'graduado') n.graduado++; else if (x.estado === 'retirado') n.retirado++; else n.curso++; });
         var resumen = [];
@@ -635,6 +641,9 @@
                 (x.estado === 'retirado' && x.estado_motivo ? '<span class="est-tray-meta">Motivo: ' + esc(x.estado_motivo) + '</span>' : '') +
                 (x.estado === 'graduado' || x.estado === 'retirado'
                     ? '<span class="est-tray-deuda' + (x.debe > 0 ? ' is-deuda' : '') + '">' + (x.debe > 0 ? 'Quedó debiendo ' + fmtPesos(x.debe) : 'A paz y salvo') + '</span>' : '') +
+                (x.estado === 'graduado'
+                    ? (x.certificado ? '<a class="est-tray-diploma" href="' + esc(x.certificado.url) + '" target="_blank" rel="noopener">' + ICONOS.documentos + 'Diploma ' + esc(x.certificado.numero) + '</a>'
+                        : '<span class="est-tray-meta">Sin diploma subido: súbelo en Matrículas › Finalizadas</span>') : '') +
             '</div></li>';
         }).join('') + '</ol>', '<span class="est-sec-dato">' + resumen.join(' · ') + '</span>');
     }
@@ -681,6 +690,8 @@
                 dato('Celular', fmtTel(e.telefono)) +
                 dato('Tipo de documento', { TI: 'Tarjeta de identidad', CC: 'Cédula de ciudadanía', CE: 'Cédula de extranjería', PPT: 'Permiso por Protección Temporal' }[e.tipo_doc] || esc(e.tipo_doc)) +
                 dato('Número de documento', fmtDoc(e.documento)) +
+                dato('Expedición del documento', e.lugar_exp ? esc(e.lugar_exp) + (e.depto_exp ? ' (' + esc(e.depto_exp) + ')' : '') + ' · ' + fmtFecha(e.fecha_exp)
+                    : '<span class="est-muted">Sin registrar: complétala con «Editar datos»</span>') +
                 dato('Fecha de nacimiento', fmtFecha(e.fecha_nac) + ' · ' + ed + ' años') +
                 dato('Género', esc(e.genero)) +
                 dato('Lugar de nacimiento', e.ciudad_nac ? esc(e.ciudad_nac) + ' (' + esc(e.pais_nac || e.depto_nac) + ')' : '—') +
@@ -920,7 +931,8 @@
     var cbDeptoNac  = document.getElementById('ins-cb-depto-nac');
     var cbCiudadNac = document.getElementById('ins-cb-ciudad-nac');
     var cbPaisNac   = document.getElementById('ins-cb-pais-nac');
-    [cbGenero, cbTipo, cbDepto, cbCiudad, cbDeptoNac, cbCiudadNac, cbPaisNac].forEach(initCombobox);
+    var cbExp       = document.getElementById('ins-cb-exp');
+    [cbGenero, cbTipo, cbDepto, cbCiudad, cbDeptoNac, cbCiudadNac, cbPaisNac, cbExp].forEach(initCombobox);
 
     // Mismos valores que valida el servidor (EstudianteRequest::GENEROS y TIPOS_DOCUMENTO)
     function aOpciones(obj) { return Object.keys(obj || {}).map(function (k) { return { value: k, label: obj[k] }; }); }
@@ -937,6 +949,10 @@
             var deptos = d.map(function (x) { return x.departamento; });
             cbDepto.setOptions(deptos);
             cbDeptoNac.setOptions(deptos);
+            // Lugar de expedición: todos los municipios en una lista ("Sasaima · Cundinamarca"); el valor lleva los dos
+            var municipios = [];
+            d.forEach(function (x) { x.ciudades.forEach(function (c) { municipios.push({ value: x.departamento + '|' + c, label: c + ' · ' + x.departamento }); }); });
+            cbExp.setOptions(municipios);
         });
     function poblarCiudades(cbCiudadDe) {
         return function (e) {
@@ -985,7 +1001,7 @@
         modal.querySelectorAll('input[type=radio]').forEach(function (r) { r.checked = false; });
         edadEl.textContent = ''; edadEl.className = 'est-edad';
         cbGenero.reset(); cbTipo.reset(); cbDepto.reset(); cbCiudad.reset('Elige el departamento primero'); cbCiudad.setOptions([]);
-        cbDeptoNac.reset(); cbCiudadNac.reset('Elige el departamento primero'); cbCiudadNac.setOptions([]); cbPaisNac.reset();
+        cbDeptoNac.reset(); cbCiudadNac.reset('Elige el departamento primero'); cbCiudadNac.setOptions([]); cbPaisNac.reset(); cbExp.reset();
         document.getElementById('est-modal-ttl').textContent = editando ? 'Editar estudiante' : 'Registrar estudiante';
 
         if (editando) {
@@ -1004,6 +1020,8 @@
             cbGenero.setValue(editando.genero_valor, (opciones.generos || {})[editando.genero_valor], { silent: true });
             cbTipo.setValue(editando.tipo_doc, (opciones.tipos || {})[editando.tipo_doc], { silent: true });
             document.getElementById('ins-documento').value = editando.documento;
+            document.getElementById('ins-expedicion').value = editando.fecha_exp || '';
+            if (editando.lugar_exp) cbExp.setValue((editando.depto_exp || '') + '|' + editando.lugar_exp, editando.lugar_exp + ' · ' + (editando.depto_exp || ''), { silent: true });
             document.getElementById('ins-telefono').value = editando.telefono;
             document.getElementById('ins-email').value = editando.email || '';
             document.getElementById('ins-direccion').value = editando.direccion || '';
@@ -1086,6 +1104,14 @@
                 if (!cbDeptoNac.value()) return errorIns('Selecciona el departamento de nacimiento.', 'ins-cb-depto-nac');
                 if (!cbCiudadNac.value()) return errorIns('Selecciona la ciudad de nacimiento.', 'ins-cb-ciudad-nac');
             }
+            var exp = val('ins-expedicion');
+            if (!exp) return errorIns('Indica la fecha de expedición del documento.', 'ins-expedicion');
+            if (exp > hoyISO()) return errorIns('La fecha de expedición no puede ser futura.', 'ins-expedicion');
+            if (exp < val('ins-nacimiento')) return errorIns('La fecha de expedición no puede ser anterior a la de nacimiento.', 'ins-expedicion');
+            var edadAlExpedir = anosEntre(val('ins-nacimiento'), exp);
+            if (tipo === 'CC' && edadAlExpedir < 18) return errorIns('La cédula de ciudadanía se expide desde los 18 años: revisa la fecha de expedición.', 'ins-expedicion');
+            if (tipo === 'TI' && edadAlExpedir < 7) return errorIns('La tarjeta de identidad se expide desde los 7 años: revisa la fecha de expedición.', 'ins-expedicion');
+            if (!cbExp.value()) return errorIns('Selecciona el municipio donde se expidió el documento.', 'ins-cb-exp');
             if (tipo === 'TI' && ed >= 18) return errorIns('Con ' + ed + ' años el documento es la cédula de ciudadanía, no la tarjeta de identidad.', 'ins-cb-tipo');
             if (tipo === 'CC' && ed < 18) return errorIns('Un menor de edad se identifica con tarjeta de identidad.', 'ins-cb-tipo');
         }
@@ -1126,6 +1152,7 @@
     /* Paso del asistente donde está cada campo (para volver a él si el servidor lo rechaza) */
     var PASO_DE = {
         nombres: 1, apellidos: 1, fecha_nacimiento: 1, genero: 1, tipo_documento: 1, numero_documento: 1,
+        fecha_expedicion: 1, departamento_expedicion: 1, lugar_expedicion: 1,
         departamento_nacimiento: 1, lugar_nacimiento: 1, pais_nacimiento: 1,
         telefono: 2, email: 2, direccion: 2, departamento_residencia: 2, ciudad_residencia: 2,
         contacto: 3
@@ -1139,6 +1166,8 @@
             lugar_nacimiento: nacioFuera() ? val('ins-ciudad-ext') : cbCiudadNac.value(),
             pais_nacimiento: nacioFuera() ? cbPaisNac.value() : '',
             tipo_documento: cbTipo.value(), numero_documento: val('ins-documento'),
+            fecha_expedicion: val('ins-expedicion'),
+            departamento_expedicion: cbExp.value().split('|')[0] || '', lugar_expedicion: cbExp.value().split('|')[1] || '',
             telefono: val('ins-telefono'), email: val('ins-email'),
             direccion: val('ins-direccion'), departamento_residencia: cbDepto.value(), ciudad_residencia: cbCiudad.value()
         };

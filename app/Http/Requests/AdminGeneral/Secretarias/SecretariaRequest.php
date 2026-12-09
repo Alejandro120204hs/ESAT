@@ -3,6 +3,7 @@
 namespace App\Http\Requests\AdminGeneral\Secretarias;
 
 use Carbon\Carbon;
+use App\Http\Requests\Concerns\ValidaExpedicion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -10,6 +11,8 @@ use Illuminate\Validation\Validator;
 /** Cuenta de secretaría (rol admin) de una sede: datos personales, identificación, contacto y sede. */
 class SecretariaRequest extends FormRequest
 {
+    use ValidaExpedicion;
+
     public function authorize(): bool
     {
         return true;
@@ -28,13 +31,14 @@ class SecretariaRequest extends FormRequest
             'telefono'         => preg_replace('/\D/', '', (string) $this->input('telefono')),
             'email'            => mb_strtolower(trim((string) $this->input('email'))),
         ]);
+        $this->limpiarExpedicion();
     }
 
     public function rules(): array
     {
         $id = $this->route('secretaria')?->id;
 
-        return [
+        return $this->reglasExpedicion() + [
             'nombres'          => ['required', 'string', 'min:2', 'max:60'],
             'apellidos'        => ['required', 'string', 'min:2', 'max:60'],
             'genero'           => ['required', Rule::in(['femenino', 'masculino', 'otro'])],
@@ -50,6 +54,7 @@ class SecretariaRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $v) {
+            $this->validarExpedicion($v);
             if ($v->errors()->has('fecha_nacimiento')) {
                 return;
             }
@@ -67,7 +72,7 @@ class SecretariaRequest extends FormRequest
         return [
             'genero' => 'género', 'fecha_nacimiento' => 'fecha de nacimiento', 'tipo_documento' => 'tipo de documento',
             'numero_documento' => 'número de documento', 'telefono' => 'celular', 'email' => 'correo', 'sede_id' => 'sede',
-        ];
+        ] + $this->atributosExpedicion();
     }
 
     public function messages(): array
@@ -77,6 +82,6 @@ class SecretariaRequest extends FormRequest
             'numero_documento.regex'  => 'El pasaporte lleva solo letras y números (de 5 a 15).',
             'email.unique'            => 'Ya hay una cuenta con ese correo.',
             'telefono.regex'          => 'Escribe un celular de 10 dígitos que empiece por 3.',
-        ];
+        ] + $this->mensajesExpedicion();
     }
 }

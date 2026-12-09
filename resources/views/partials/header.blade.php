@@ -19,6 +19,10 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-cert"/></svg>
                     Mi certificado
                 </a>
+                <a href="{{ route('inscripcion') }}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-check"/></svg>
+                    Inscríbete en línea
+                </a>
                 <a href="{{ route('login') }}" class="util-ingreso">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-user"/></svg>
                     Iniciar sesión
@@ -148,6 +152,7 @@
     </div>
     <div class="menu-movil-pie">
         <a href="{{ route('home') }}#escuelas" class="btn btn-accent">Ver programas técnicos</a>
+        <a href="{{ route('inscripcion') }}" class="btn btn-outline">Inscríbete en línea</a>
         <div class="menu-movil-pie-fila">
             <a href="{{ $wa('información general sobre ESAT') }}" target="_blank" rel="noopener" class="btn btn-whatsapp">
                 <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>

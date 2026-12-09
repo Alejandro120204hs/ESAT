@@ -290,6 +290,30 @@
                         <input class="est-input est-num" id="ins-documento" type="text" inputmode="numeric" autocomplete="off" placeholder="1070123456">
                     </div>
                 </div>
+                {{-- Expedición del documento (03-12-2026): el lugar es un municipio de Colombia (lista con buscador) --}}
+                <div class="est-form-row">
+                    <div class="est-field">
+                        <label class="est-lbl" for="ins-expedicion">Fecha de expedición *</label>
+                        <input class="est-input" id="ins-expedicion" type="date">
+                    </div>
+                    <div class="est-field">
+                        <span class="est-lbl">Lugar de expedición *</span>
+                        <div class="app-combobox" id="ins-cb-exp" data-list-max-height="260">
+                            <button type="button" class="app-combobox-trigger" data-combobox-trigger>
+                                <span data-combobox-label>Busca el municipio</span>
+                                <svg class="app-combobox-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                            <div class="app-combobox-panel" data-combobox-panel hidden>
+                                <div class="app-combobox-search-wrap">
+                                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                    <input type="text" class="app-combobox-search" data-combobox-search placeholder="Escribe el municipio" autocomplete="off">
+                                </div>
+                                <ul class="app-combobox-list" data-combobox-list role="listbox"></ul>
+                            </div>
+                            <input type="hidden" id="ins-exp" data-combobox-value>
+                        </div>
+                    </div>
+                </div>
                 <div class="est-form-row">
                     <div class="est-field">
                         <label class="est-lbl" for="ins-nacimiento">Fecha de nacimiento *</label>

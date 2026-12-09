@@ -629,3 +629,29 @@
     .mat-drawer-panel, .mat-toast, .mat-drawer-overlay { transition: none; }
     .mat-modal-box, .mat-fila.is-nuevo { animation: none; }
 }
+
+/* Diploma de grado de una carrera terminada (03-12-2026) */
+.mat-diploma { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid #CFE6CB; background: #F3FAF2; border-radius: 12px; }
+.mat-diploma-info { display: flex; flex-direction: column; gap: 3px; font-size: 0.82rem; color: var(--navy-2); }
+.mat-diploma-info strong { font-size: 0.95rem; color: var(--navy-3); }
+.mat-diploma-subir { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.mat-diploma-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.mat-diploma-estado { font-size: 0.8rem; color: var(--muted); }
+
+/* Por matricular: quien se inscribió en línea (03-12-2026; pendiente = naranja) */
+.mat-fila-insc { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: #FDF0E4; color: #A4531A; font-size: 0.78rem; font-weight: 700; }
+
+/* ── Descartar una inscripción en línea (09-12-2026) ── */
+.mat-desc-box { width: 480px; }
+.mat-desc-body { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.mat-desc-txt { margin: 0; font-size: 0.86rem; line-height: 1.5; color: var(--muted); }
+.mat-fila-pend .mat-fila-acc .mat-btn + .mat-btn { margin-left: 6px; }
+/* En el celular la fila no cabía y los botones quedaban cortados: sin el contacto y con los botones uno sobre otro */
+@media (max-width: 640px) {
+    #mat-pend-wrap th:nth-child(3), .mat-fila-pend td:nth-child(3) { display: none; }
+    .mat-fila-pend .mat-fila-acc { white-space: normal; width: 1%; }
+    .mat-fila-pend .mat-fila-acc .mat-btn { display: flex; width: 100%; justify-content: center; }
+    .mat-fila-pend .mat-fila-acc .mat-btn + .mat-btn { margin: 6px 0 0; }
+}
+/* La regla de ≤ 1100 px esconde la 5.ª columna (A pagar este mes); en Por matricular la 5.ª son los botones */
+#mat-pend-wrap th:nth-child(5), .mat-fila-pend td:nth-child(5) { display: table-cell; }
