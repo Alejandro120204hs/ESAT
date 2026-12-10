@@ -53,7 +53,7 @@
 .aud-count { font-size: 0.78rem; font-weight: 700; color: var(--muted); background: var(--bg); border: 1.5px solid var(--line); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
 
 /* ── Tabla ──────────────────────────────────── */
-.aud-table-wrap { background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
+.aud-table-wrap { position: relative; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
 .aud-table { width: 100%; border-collapse: collapse; min-width: 760px; }
 .aud-table thead th {
     padding: 11px 14px; text-align: left; font: 700 0.7rem "Archivo", system-ui, sans-serif;
@@ -108,9 +108,9 @@
 .aud-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100%;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.aud-drawer.is-open .aud-drawer-panel { transform: translateX(0); }
+.aud-drawer.is-open .aud-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 .aud-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 18px; border-bottom: 1.5px solid var(--line); }
 .aud-drawer-title { font: 900 1.15rem "Archivo", system-ui, sans-serif; color: var(--navy-3); }
 .aud-drawer-sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
@@ -209,3 +209,6 @@
 .aud-tipo-activar { background: #FEF3C7; color: #92400E; }
 .aud-rol-admin { color: var(--orange-2); font-weight: 700; }
 .aud-modal-text + .aud-info { margin-top: 16px; }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (09-12-2026) */
+@media (max-width: 700px) { .aud-table th, .aud-table td { white-space: nowrap; } }
