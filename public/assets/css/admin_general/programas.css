@@ -53,7 +53,7 @@
 .prg-count { font-size: 0.78rem; font-weight: 700; color: var(--muted); background: var(--bg); border: 1.5px solid var(--line); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
 
 /* ── Tabla ──────────────────────────────────── */
-.prg-table-wrap { background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
+.prg-table-wrap { position: relative; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
 .prg-table { width: 100%; border-collapse: collapse; min-width: 760px; }
 .prg-table thead th {
     padding: 11px 14px; text-align: left; font: 700 0.7rem "Archivo", system-ui, sans-serif;
@@ -108,9 +108,9 @@
 .prg-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100%;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.prg-drawer.is-open .prg-drawer-panel { transform: translateX(0); }
+.prg-drawer.is-open .prg-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 .prg-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 18px; border-bottom: 1.5px solid var(--line); }
 .prg-drawer-title { font: 900 1.15rem "Archivo", system-ui, sans-serif; color: var(--navy-3); }
 .prg-drawer-sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
@@ -296,3 +296,6 @@
 /* Carreras del afiche sin precio, duración ni malla (03-12-2026; pendiente = naranja) */
 .prg-pendiente { display: inline-flex; padding: 2px 9px; border-radius: 999px; background: #FDF0E4; color: #A4531A; font-size: 0.78rem; font-weight: 700; }
 .prg-aviso-completar { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #FDF0E4; color: #7A3E12; font-size: 0.86rem; line-height: 1.5; }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (09-12-2026) */
+@media (max-width: 700px) { .prg-table th, .prg-table td { white-space: nowrap; } }

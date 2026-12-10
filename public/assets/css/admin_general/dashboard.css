@@ -52,7 +52,7 @@
     font-weight: 900; font-size: 2.2rem; color: var(--navy-3); letter-spacing: -0.03em; line-height: 1;
 }
 .gen-welcome-badge-label { font-size: 0.77rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
-@media (max-width: 700px) { .gen-welcome-badge { display: none; } .gen-welcome { padding: 0; } .gen-welcome-title { font-size: 1.5rem; } }
+@media (max-width: 700px) { .gen-welcome-badge, .gen-welcome-mark { display: none; } .gen-welcome { padding: 0; } .gen-welcome-title { font-size: 1.5rem; } }
 
 /* ── Filtro de sede ─────────────────────────── */
 .gen-filtro { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
@@ -149,7 +149,7 @@
 .gen-count[hidden] { display: none; }
 
 /* ── Tabla de comparación ───────────────────── */
-.gen-table-wrap { overflow-x: auto; }
+.gen-table-wrap { position: relative; overflow-x: auto; }
 .gen-table { width: 100%; border-collapse: collapse; min-width: 860px; }
 .gen-table th {
     font-size: 0.74rem; font-weight: 700; color: var(--muted);
@@ -356,3 +356,6 @@
 @media (prefers-reduced-motion: reduce) {
     .gen-stack, .gen-ocup-fill, .gen-modal, .gen-modal-overlay { animation: none; }
 }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (09-12-2026) */
+@media (max-width: 700px) { .gen-table th, .gen-table td { white-space: nowrap; } }

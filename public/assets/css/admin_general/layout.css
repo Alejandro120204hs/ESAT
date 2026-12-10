@@ -293,7 +293,8 @@ body.app-page {
 .app-combobox-empty { padding: 14px 10px; font-size: 0.86rem; color: var(--muted); text-align: center; }
 
 /* ── Responsive ──────────────────────────────── */
-@media (max-width: 900px) {
+/* Menú escondido detrás de ☰ por debajo de 1100 px (09-12-2026): con el menú fijo, en 1024 px las tablas quedaban tan angostas que la columna de Estado se escondía a la derecha */
+@media (max-width: 1100px) {
     .app-sidebar {
         position: fixed; top: 0; left: 0; bottom: 0; z-index: 50;
         transform: translateX(-100%);
@@ -345,7 +346,7 @@ body.app-page {
     color: rgba(255,255,255,0.45); padding: 2px 10px 8px;
     border-bottom: 1px solid rgba(255,255,255,0.09); margin-bottom: 6px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
     /* No debe quedar fuera de la pantalla: generaba scroll horizontal */
     .app-nav-flyout { left: auto; right: 12px; max-width: calc(100vw - 24px); }
 }

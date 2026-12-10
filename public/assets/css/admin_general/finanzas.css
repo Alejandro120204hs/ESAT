@@ -53,7 +53,7 @@
 .fin-count { font-size: 0.78rem; font-weight: 700; color: var(--muted); background: var(--bg); border: 1.5px solid var(--line); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
 
 /* ── Tabla ──────────────────────────────────── */
-.fin-table-wrap { background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
+.fin-table-wrap { position: relative; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
 .fin-table { width: 100%; border-collapse: collapse; min-width: 760px; }
 .fin-table thead th {
     padding: 11px 14px; text-align: left; font: 700 0.7rem "Archivo", system-ui, sans-serif;
@@ -108,9 +108,9 @@
 .fin-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100%;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.fin-drawer.is-open .fin-drawer-panel { transform: translateX(0); }
+.fin-drawer.is-open .fin-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 .fin-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 18px; border-bottom: 1.5px solid var(--line); }
 .fin-drawer-title { font: 900 1.15rem "Archivo", system-ui, sans-serif; color: var(--navy-3); }
 .fin-drawer-sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
@@ -267,3 +267,6 @@
     body.fin-imprimiendo #fin-recibo-modal .fin-modal-panel { box-shadow: none; width: 100%; max-height: none; animation: none; }
 }
 .fin-table .fin-num, .fin-card .fin-table td:first-child { white-space: nowrap; }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (09-12-2026) */
+@media (max-width: 700px) { .fin-table th, .fin-table td { white-space: nowrap; } }
