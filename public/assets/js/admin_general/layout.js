@@ -19,6 +19,11 @@ document.addEventListener('DOMContentLoaded', function () {
         if (top + alto > window.innerHeight - margen) top = b.bottom - alto;
         top = Math.max(margen, Math.min(top, window.innerHeight - margen - alto));
         flyout.style.top = top + 'px';
+        // Al lado del menú (también cuando el menú se abre con ☰); si no cabe, pegado al borde derecho de la pantalla
+        var menu = btn.closest('.app-sidebar').getBoundingClientRect();
+        var left = menu.right + 8, ancho = flyout.offsetWidth;
+        flyout.style.left = Math.max(margen, Math.min(left, window.innerWidth - margen - ancho)) + 'px';
+        flyout.style.right = 'auto';
     }
     window.addEventListener('resize', function () { closeAllFlyouts(); });
 
