@@ -1795,7 +1795,7 @@ Muestra el catálogo de ESAT y te deja elegir qué carreras ofrece tu sede. Las 
 #### Ofrecer una carrera del catálogo en tu sede
 
 1. Abre la pestaña **Carreras** y pulsa **Agregar del catálogo**. Se abre «Agregar del catálogo de ESAT».
-2. Busca la carrera y pulsa **Ofrecer en mi sede**.
+2. Ubica la carrera en la lista y pulsa **Ofrecer en mi sede**.
 3. Sale el aviso «La sede ya ofrece X: puedes abrirle grupos.». Desde ese momento la carrera sale en Grupos para abrirle grupos.
 
 #### Dejar de ofrecer una carrera
@@ -1914,7 +1914,7 @@ Sirve para abrir los grupos de cada carrera, asignarles docente, activarlos, fin
 3. **Docente**:
    - **Docente**: solo salen los docentes activos de tu sede;
    - **Jornada** (obligatoria): solo las que ofrece la carrera;
-   - **Fecha de inicio** (obligatoria): hoy o después;
+   - **Fecha inicio** (obligatoria): hoy o después;
    - **Fecha de fin**: se calcula sola con la duración de la carrera;
    - **Estado** (obligatorio). Un grupo nuevo empieza **En planificación**.
 4. Pulsa **Guardar grupo**. Sale «Se creó el Grupo X (código). Asígnale los días y horas de clase en Horarios.».
@@ -2418,7 +2418,7 @@ Aquí ves lo que deben los estudiantes, registras y anulas pagos, y sacas el res
 #### Registrar un pago
 
 1. Pulsa **Registrar pago**: arriba en la pantalla, o en la ficha del estudiante.
-2. Paso **Estudiante**: busca y elige a quien paga (solo salen los que deben). Pulsa **Siguiente**.
+2. Paso **Estudiante**: busca y pulsa a quien paga (solo salen los que deben). Pasa solo al paso **Pago**.
 3. Paso **Pago**: llena los campos.
    - **Valor recibido** (obligatorio). Viene sugerido. Los botones **Este mes** y **Todo lo que debe** lo llenan con esa cifra.
    - Debajo, **Así se aplica · un solo recibo** muestra en vivo qué cobros quedan completos y cuáles quedan con abono (y cuánto les falta).
