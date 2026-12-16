@@ -234,6 +234,12 @@
             ? '≈ ' + fmtNum(c.horas_programadas) + ' h de ' + fmtNum(c.horas_programa) + ' h de la carrera'
             : fmtNum(c.horas_programa) + ' h de la carrera');
 
+        var avisoHoras = document.getElementById('dw-horas-aviso');
+        avisoHoras.textContent = c.horario_corto || '';
+        avisoHoras.hidden = !c.horario_corto;
+
+        pintarModulos(c);
+
         // Estudiantes
         var estBody = document.getElementById('dw-est-list');
         if (estBody) {
@@ -263,6 +269,99 @@
         // Un grupo finalizado no se edita: primero se reabre
         document.getElementById('cur-drawer-edit-btn').hidden = c.estado === 'finalizado';
     }
+
+    /* ── Módulos (16-12-2026): fechas sugeridas por las horas; el inicio de uno que no ha empezado se puede fijar ── */
+    var MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    var DIA_NUM = { 'Domingo': 0, 'Lunes': 1, 'Martes': 2, 'Miércoles': 3, 'Jueves': 4, 'Viernes': 5, 'Sábado': 6 };
+    var MOD_ESTADO = { terminado: 'Terminado', en_curso: 'En curso', por_iniciar: 'Por iniciar' };
+    var ABRIR = 'esat.admin.grupos.abrir';
+    function fechaCorta(iso) { var p = iso.split('-'); return +p[2] + ' ' + MES_CORTO[+p[1] - 1] + ' ' + p[0]; }
+    function isoLocal(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+    function pintarModulos(c) {
+        var lista = document.getElementById('dw-modulos'), ayuda = document.getElementById('dw-mod-ayuda');
+        if (!c.modulos.length) {
+            ayuda.textContent = 'Las fechas de los módulos salen cuando el grupo tenga sus días y horas de clase (se asignan en Horarios).';
+            lista.innerHTML = '';
+            return;
+        }
+        ayuda.textContent = c.estado === 'finalizado'
+            ? 'Fechas en que se dictó cada módulo.'
+            : 'Las fechas se sugieren repartiendo las clases del grupo según las horas de cada módulo. Puedes cambiar el día en que empieza un módulo que todavía no empieza: los siguientes se reacomodan desde ahí.';
+        lista.innerHTML = c.modulos.map(function (m, i) {
+            return '<div class="cur-mod" data-mod="' + m.id + '">' +
+                '<div class="cur-mod-fila">' +
+                    '<div class="cur-mod-datos">' +
+                        '<div class="cur-mod-nombre">' + (i + 1) + '. ' + esc(m.nombre) + '</div>' +
+                        '<div class="cur-mod-fechas">' + fechaCorta(m.ini) + ' – ' + fechaCorta(m.fin) + ' · ' + fmtNum(m.horas) + ' h' +
+                            (m.fijado ? ' · <span class="cur-mod-fijado">inicio fijado</span>' : '') + '</div>' +
+                    '</div>' +
+                    '<span class="cur-mod-tag is-' + m.estado + '">' + MOD_ESTADO[m.estado] + '</span>' +
+                    (m.editable ? '<button type="button" class="cur-btn cur-btn-secondary cur-btn-sm" data-mod-editar>Cambiar inicio</button>' : '') +
+                '</div>' +
+                (m.editable ? '<div class="cur-mod-form" hidden>' +
+                    '<label class="cur-form-lbl" for="cur-mod-f-' + m.id + '">Empieza el</label>' +
+                    '<div class="cur-mod-form-fila">' +
+                        '<input type="date" class="cur-form-input" id="cur-mod-f-' + m.id + '" value="' + m.ini + '">' +
+                        '<button type="button" class="cur-btn cur-btn-primary cur-btn-sm" data-mod-guardar>Guardar</button>' +
+                        '<button type="button" class="cur-btn cur-btn-ghost cur-btn-sm" data-mod-cancelar>Cancelar</button>' +
+                    '</div>' +
+                    '<span class="cur-form-hint">Un día de clase del grupo (' + c.dias_clase.map(function (d) { return DIA_CORTO[d] || d; }).join(', ') + '), desde mañana.' +
+                        (m.fijado ? ' <button type="button" class="cur-mod-sugerida" data-mod-quitar>Volver a la fecha sugerida</button>' : '') + '</span>' +
+                    '<p class="cur-mod-error" role="alert" hidden></p>' +
+                '</div>' : '') +
+            '</div>';
+        }).join('');
+        var manana = new Date(); manana.setDate(manana.getDate() + 1);
+        lista.querySelectorAll('input[type=date]').forEach(function (inp) {
+            inp.min = isoLocal(manana);
+            var fin = new Date(c.fecha_fin_iso + 'T00:00:00'); fin.setDate(fin.getDate() - 1);
+            inp.max = isoLocal(fin);
+        });
+    }
+
+    function errorModulo(caja, msg) {
+        var p = caja.querySelector('.cur-mod-error');
+        p.textContent = msg; p.hidden = false;
+        caja.querySelector('input[type=date]').classList.add('is-invalid');
+    }
+    function guardarInicio(caja, valor) {
+        var c = currentCur, id = caja.dataset.mod;
+        caja.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        enviar('PATCH', '/admin/cursos/' + c.id + '/modulos/' + id + '/inicio', { inicio: valor })
+            .then(function (j) {
+                try { sessionStorage.setItem(ABRIR, JSON.stringify({ id: c.id, tab: 'modulos' })); } catch (e) {}
+                recargarConAviso(j.mensaje);
+            })
+            .catch(function (e) {
+                caja.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
+                errorModulo(caja, e.errores && e.errores.inicio ? e.errores.inicio[0] : e.message);
+            });
+    }
+    document.getElementById('dw-modulos').addEventListener('click', function (e) {
+        var caja = e.target.closest('.cur-mod');
+        if (!caja) return;
+        var form = caja.querySelector('.cur-mod-form');
+        if (e.target.closest('[data-mod-editar]')) {
+            form.hidden = !form.hidden;
+            if (!form.hidden) caja.querySelector('input[type=date]').focus();
+        } else if (e.target.closest('[data-mod-cancelar]')) {
+            form.hidden = true;
+        } else if (e.target.closest('[data-mod-quitar]')) {
+            guardarInicio(caja, null);
+        } else if (e.target.closest('[data-mod-guardar]')) {
+            var inp = caja.querySelector('input[type=date]');
+            inp.classList.remove('is-invalid'); caja.querySelector('.cur-mod-error').hidden = true;
+            var v = inp.value;
+            if (!v) return errorModulo(caja, 'Elige el día en que empieza el módulo.');
+            if (v < inp.min) return errorModulo(caja, 'El módulo debe empezar desde mañana: lo de hoy y lo pasado no se mueve.');
+            if (v > inp.max) return errorModulo(caja, 'Esa fecha es después de que termina el grupo.');
+            var dia = new Date(v + 'T00:00:00').getDay();
+            var dias = currentCur.dias_clase.map(function (d) { return DIA_NUM[d]; });
+            if (dias.indexOf(dia) === -1) return errorModulo(caja, 'Ese día el grupo no tiene clase: elige un día de su horario.');
+            guardarInicio(caja, v);
+        }
+    });
 
     function set(id, text) { var el = document.getElementById(id); if (el) el.textContent = text || '—'; }
     function html(id, markup) { var el = document.getElementById(id); if (el) el.innerHTML = markup; }
@@ -674,5 +773,11 @@
     /* ── Init ─────────────────────────────────── */
     applyFilters();
     renderStep();
+    // Después de cambiar el inicio de un módulo, la ficha vuelve a abrirse en la misma pestaña
+    try {
+        var abrir = JSON.parse(sessionStorage.getItem(ABRIR) || 'null');
+        sessionStorage.removeItem(ABRIR);
+        if (abrir) { openDrawer(abrir.id); setDrawerTab(abrir.tab); }
+    } catch (e) {}
 
 }());

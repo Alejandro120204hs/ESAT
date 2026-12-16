@@ -26,6 +26,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 var rect = btn.getBoundingClientRect();
                 flyout.style.top = rect.top + 'px';
                 flyout.classList.add('is-visible');
+                // Al lado del menú (también cuando el menú se abre con ☰); si no cabe, pegado al borde derecho de la pantalla
+                var margen = 12, menu = btn.closest('.app-sidebar').getBoundingClientRect();
+                flyout.style.left = Math.max(margen, Math.min(menu.right + 8, window.innerWidth - margen - flyout.offsetWidth)) + 'px';
+                flyout.style.right = 'auto';
                 btn.classList.add('is-open');
             }
         });

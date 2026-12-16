@@ -136,6 +136,64 @@ class HorarioService
         return null;
     }
 
+    /**
+     * Aviso de un horario que no alcanza las horas de la carrera en las fechas del grupo (pedido por el usuario el
+     * 16-12-2026). No bloquea: lo muestran Horarios al guardar, la ficha del grupo y el Inicio de la administración. Cuenta
+     * como corto si falta al menos una semana de clase de ese horario (menos que eso es redondeo del tope). Si ni con la
+     * jornada completa se alcanza, lo dice: entonces lo que hay que revisar son las horas o la duración de la carrera.
+     * Espera cargados programa, sesiones e historialSesiones. Null si alcanza o si el grupo no tiene horario.
+     */
+    public function horarioCorto(Curso $curso): ?string
+    {
+        $faltan = $this->horasQueFaltan($curso);
+        if ($faltan === null) {
+            return null;
+        }
+        $porSemana = $this->porSemana($curso);
+        $carrera = (float) $curso->programa->horas;
+        $horas = $carrera - $faltan;
+
+        $semanas = $this->semanas($curso->fecha_inicio, $curso->fin());
+        $necesita = $carrera / max(0.01, $semanas);
+        $texto = sprintf(
+            'El horario suma ≈ %s h y la carrera tiene %s h: faltan ≈ %s h. Para cubrirlas harían falta ≈ %s h de clase por semana (hoy son %s h).',
+            $this->fmt(round($horas)), $this->fmt($carrera), $this->fmt(round($faltan)), $this->fmt(ceil($necesita * 10) / 10), $this->fmt($porSemana)
+        );
+        $max = $this->maximoSemanal($curso->jornada);
+        if ($max !== null && $necesita > $max) {
+            $texto .= sprintf(' En jornada %s caben como máximo %s h por semana: revisa con el Admin las horas o la duración de la carrera.',
+                mb_strtolower($curso->jornada), $this->fmt($max));
+        }
+
+        return $texto;
+    }
+
+    /** Horas que le faltan al horario del grupo para las de la carrera (null si alcanza o no tiene horario; ver horarioCorto). */
+    public function horasQueFaltan(Curso $curso): ?float
+    {
+        $porSemana = $this->porSemana($curso);
+        $faltan = (float) $curso->programa->horas - $this->horasDelGrupo($curso);
+
+        return $porSemana && $faltan >= $porSemana ? $faltan : null;
+    }
+
+    private function porSemana(Curso $curso): float
+    {
+        return $this->minutosSemanales($curso->sesiones->map(fn ($s) => ['hora_inicio' => $s->inicio(), 'hora_fin' => $s->fin()])) / 60;
+    }
+
+    /** Horas por semana que caben en una jornada (todas sus horas, todos sus días). */
+    public function maximoSemanal(string $jornada): ?float
+    {
+        $r = Curso::RANGOS_JORNADA[$jornada] ?? null;
+        if (! $r) {
+            return null;
+        }
+        $horasDia = (CursoSesion::aMinutos($r['hasta']) - CursoSesion::aMinutos($r['desde'])) / 60;
+
+        return $horasDia * count($r['dias'] ?? CursoSesion::DIAS);
+    }
+
     private function fmt(float $n): string
     {
         return rtrim(rtrim(number_format($n, 1, ',', '.'), '0'), ',');

@@ -39,8 +39,8 @@ y el que primero se rehízo con estas reglas (9-11-2026). La Secretaría y el Ad
 - Fuentes: **Archivo** (títulos, cifras, botones; 700–900) y **Public Sans** (texto). Cifras con `tabular-nums`.
 - Menú lateral fijo de 270 px en `navy-3`; barra superior de 64 px con el chip de la sede y el usuario; el contenido
   (`.app-content`) tiene 32 px arriba y 36 px a los lados y es lo único que hace scroll. A ≤ 900 px el menú se vuelve
-  un cajón con botón (en el panel del Admin, a ≤ 1100 px: con el menú fijo, a 1024 px las tablas escondían su última
-  columna; su submenú desplegable se ubica al lado del menú con JS).
+  un cajón con botón (en los paneles del Admin y del Administrativo, a ≤ 1100 px: con el menú fijo, a 1024 px las tablas
+  escondían su última columna; su submenú desplegable se ubica al lado del menú con JS).
 - Entrada de cada bloque con `.app-anim` (0,45 s, suave); con `prefers-reduced-motion` no hay animaciones.
 - Etiquetas de estado `.app-status-tag` + `-active` (verde), `-warn` (ámbar), `-danger` (rojo), `-muted` (gris).
 
@@ -91,7 +91,9 @@ y el que primero se rehízo con estas reglas (9-11-2026). La Secretaría y el Ad
 - **Cajón lateral** (ficha) y **diálogos**: `role="dialog"`, `aria-modal`, foco atrapado y Escape para cerrar. El cajón
   cerrado lleva `visibility: hidden` y la sombra solo abierto (si no, la sombra se asoma como franja gris en el borde).
 - **Tablas**: su contenedor (`.X-table-wrap`) lleva `position: relative` (el texto para lectores de pantalla, absoluto,
-  se escapaba y daba scroll horizontal a toda la página) y a ≤ 700 px las celdas no parten renglón: la tabla se desliza.
+  se escapaba y daba scroll horizontal a toda la página) y `overflow-x: auto`, nunca `overflow: hidden` (escondía las
+  últimas columnas sin forma de verlas); a ≤ 700 px las celdas no parten renglón: la tabla se desliza. Las que en celular
+  pasan a una fila resumida (Estudiantes y Matrículas del Administrativo) no llevan esto último.
 - **Barra de guardar** fija abajo en las planillas: estado ("Cambios sin guardar") + resumen + Guardar/Descartar.
 - **Avisos** en línea: fondo tenue del color de su significado (naranja pendiente, rojo riesgo, neutro informativo).
 - **Toasts** con `role="status"` y errores con `role="alert"`.
