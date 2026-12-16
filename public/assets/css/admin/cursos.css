@@ -79,7 +79,7 @@
 .cur-count-badge { margin-left: auto; font-size: 0.82rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
 
 /* ── Tabla ────────────────────────────────────── */
-.cur-table-wrap { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.cur-table-wrap { position: relative; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
 .cur-table { width: 100%; border-collapse: collapse; }
 .cur-table thead th {
     padding: 11px 14px; font-size: 0.72rem; font-weight: 700;
@@ -178,10 +178,9 @@
 .cur-drawer {
     position: fixed; top: 0; right: 0; bottom: 0; width: 480px; max-width: 96vw;
     background: var(--white); z-index: 301; display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out);
-    box-shadow: -8px 0 40px -8px rgba(15,33,60,0.18);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.cur-drawer.is-open  { transform: translateX(0); }
+.cur-drawer.is-open  { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px -8px rgba(15,33,60,0.18); }
 .cur-drawer-overlay.is-open { opacity: 1; pointer-events: auto; }
 
 .cur-drawer-head {
@@ -377,3 +376,40 @@
 .cur-form-input[readonly] { background: var(--bg); color: var(--navy-3); cursor: default; }
 .cur-form-input[readonly]:focus { border-color: var(--line); }
 .cur-form-hint.full { grid-column: 1 / -1; margin-top: -6px; }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (16-12-2026) */
+@media (max-width: 700px) { .cur-table th, .cur-table td { white-space: nowrap; } }
+
+/* ── Ficha › Módulos (16-12-2026): fechas de cada módulo y "Cambiar inicio" ── */
+.cur-mod-ayuda { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 0 0 14px; }
+.cur-mod-lista { display: flex; flex-direction: column; gap: 8px; }
+.cur-mod { padding: 11px 14px; border-radius: var(--radius-md); background: var(--bg); }
+.cur-mod-fila { display: flex; align-items: center; gap: 12px; }
+.cur-mod-datos { flex: 1; min-width: 0; }
+.cur-mod-nombre { font-size: 0.86rem; font-weight: 700; color: var(--navy-3); }
+.cur-mod-fechas { font-size: 0.78rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.cur-mod-fijado { color: var(--navy-2); font-weight: 700; }
+.cur-mod-tag { flex-shrink: 0; padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.cur-mod-tag.is-terminado { background: #EEF2F7; color: var(--muted); }
+.cur-mod-tag.is-en_curso { background: #E6F4E4; color: #2D6A27; }
+.cur-mod-tag.is-por_iniciar { background: #EEF2F7; color: var(--navy-2); }
+.cur-mod-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cur-mod-form[hidden] { display: none; }
+.cur-mod-form-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; }
+.cur-mod-form-fila .cur-form-input { flex: 1 1 160px; width: auto; }
+.cur-mod-sugerida { border: none; background: none; padding: 0; font: inherit; color: var(--orange-2); font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cur-mod-sugerida:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 3px; }
+.cur-mod-error { margin: 8px 0 0; font-size: 0.8rem; color: #b91c1c; font-weight: 600; }
+.cur-mod-error[hidden] { display: none; }
+@media (max-width: 560px) {
+    .cur-mod-fila { flex-wrap: wrap; }
+    .cur-mod-datos { flex-basis: 100%; }
+}
+/* Celular: las 4 pestañas de la ficha caben (antes "Estudiantes" quedaba cortada en el borde) */
+@media (max-width: 560px) {
+    .cur-drawer-tabs { padding: 16px 12px 0; }
+    .cur-dtab { padding: 8px 10px; }
+}
+/* Ficha › Horario: el horario no alcanza las horas de la carrera (aviso, no bloquea; 16-12-2026) */
+.cur-horas-aviso { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: #FFF4E8; color: #8A4A14; font-size: 0.8rem; line-height: 1.5; }
+.cur-horas-aviso[hidden] { display: none; }

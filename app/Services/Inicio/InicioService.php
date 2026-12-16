@@ -16,6 +16,8 @@ use App\Models\Sistema\Auditoria;
 use App\Models\User;
 use App\Services\Academico\AsistenciaService;
 use App\Services\Academico\CalificacionService;
+use App\Services\Academico\EstadoGruposService;
+use App\Services\Academico\HorarioService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -162,8 +164,9 @@ class InicioService
 
                 return [
                     'dot'   => ['crear' => 'green', 'activar' => 'green', 'editar' => 'blue', 'desactivar' => 'red', 'eliminar' => 'red'][$a->accion] ?? 'orange',
-                    'ini'   => $ini ?: 'A',
-                    'quien' => trim(($u->nombres ?? '').' '.($u->apellidos ?? '')) ?: 'Administrativo',
+                    'ini'   => $u ? ($ini ?: 'A') : 'S',
+                    // Sin usuario: lo hizo una tarea automática (p. ej. grupos:estados)
+                    'quien' => $u ? (trim(($u->nombres ?? '').' '.($u->apellidos ?? '')) ?: 'Administrativo') : 'Sistema',
                     'texto' => $a->descripcion,
                     'time'  => $this->mayuscula(Carbon::parse($a->created_at)->locale('es')->diffForHumans()),
                     'fecha' => Carbon::parse($a->created_at)->locale('es')->translatedFormat('j \d\e F \d\e Y, g:i a'),
@@ -227,12 +230,40 @@ class InicioService
         $asis = $this->asistencia->resumenSede($sedeId, $hoy)['resumen'];
         $cal = $this->calificaciones->resumenSede($sedeId, $hoy)['resumen'];
 
-        // Grupos que siguen en planificación aunque su fecha de inicio ya pasó: el estado se cambia a mano, y mientras tanto
-        // no cuentan como en clases (auditoría 26-11-2026)
-        $atrasados = Curso::where('sede_id', $sedeId)->where('estado', 'planificacion')->whereDate('fecha_inicio', '<', $hoy->toDateString())->count();
-        if ($atrasados) {
-            $tareas[] = ['titulo' => $atrasados === 1 ? '1 grupo ya debía empezar' : "{$atrasados} grupos ya debían empezar",
-                'meta' => 'Siguen en planificación: actívalos o cambia su fecha de inicio', 'tag' => 'Grupos', 'color' => 'orange', 'url' => route('admin.cursos')];
+        // El estado sigue las fechas solo (grupos:estados, 16-12-2026). Lo que no pudo cambiar se avisa con el motivo: un grupo
+        // que llegó a su inicio sin poder activarse, y uno que terminó sus clases con estudiantes todavía vigentes
+        $estados = app(EstadoGruposService::class);
+        $atrasados = Curso::where('sede_id', $sedeId)->where('estado', 'planificacion')->whereDate('fecha_inicio', '<=', $hoy->toDateString())
+            ->with(['programa', 'sesiones', 'docentes.docentePerfil'])->orderBy('codigo')->get();
+        if ($atrasados->isNotEmpty()) {
+            $n = $atrasados->count();
+            $primero = $atrasados->first();
+            $tareas[] = ['titulo' => $n === 1 ? "El {$primero->codigo} ya debía empezar" : "{$n} grupos ya debían empezar",
+                'meta' => $n === 1 ? ($estados->motivoSinActivar($primero) ?? 'Actívalo o cambia su fecha de inicio')
+                    : 'No se activaron solos: revisa su docente y su horario, o cambia su fecha de inicio',
+                'tag' => 'Grupos', 'color' => 'orange', 'url' => route('admin.cursos')];
+        }
+        $sinCerrar = Curso::where('sede_id', $sedeId)->where('estado', 'activo')->with('programa')->get()
+            ->filter(fn (Curso $c) => $c->fin()->lte($hoy) && $estados->vigentes($c) > 0);
+        if ($sinCerrar->isNotEmpty()) {
+            $n = $sinCerrar->count();
+            $tareas[] = ['titulo' => $n === 1 ? "El {$sinCerrar->first()->codigo} terminó sus clases" : "{$n} grupos terminaron sus clases",
+                'meta' => 'Tienen estudiantes vigentes: gradúalos o retíralos en Matrículas y el grupo se cierra solo', 'tag' => 'Grupos',
+                'color' => 'orange', 'url' => route('admin.matriculas')];
+        }
+        // Horarios que no alcanzan las horas de la carrera (16-12-2026): solo avisa, el horario se guarda igual
+        $horario = app(HorarioService::class);
+        $cortos = Curso::where('sede_id', $sedeId)->whereIn('estado', ['planificacion', 'activo'])
+            ->with(['programa', 'sesiones', 'historialSesiones'])->orderBy('codigo')->get()
+            ->filter(fn (Curso $c) => $c->fin()->gt($hoy) && $horario->horasQueFaltan($c) !== null);
+        if ($cortos->isNotEmpty()) {
+            $n = $cortos->count();
+            $c = $cortos->first();
+            $tareas[] = ['titulo' => $n === 1 ? "El horario del {$c->codigo} no alcanza las horas" : "{$n} horarios no alcanzan las horas de su carrera",
+                'meta' => $n === 1
+                    ? 'Faltan ≈ '.number_format(round($horario->horasQueFaltan($c)), 0, ',', '.').' h para las '.number_format((float) $c->programa->horas, 0, ',', '.').' h de la carrera'
+                    : 'Ábrelos en Grupos o Horarios para ver cuántas horas les faltan', 'tag' => 'Horarios',
+                'color' => 'orange', 'url' => route('admin.horarios')];
         }
 
         $reportes = ForoReporte::where('estado', 'pendiente')

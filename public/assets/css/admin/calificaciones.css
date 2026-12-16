@@ -99,6 +99,7 @@
 
 /* ── Tabla ──────────────────────────────────────────── */
 .cal-table-wrap {
+    position: relative;
     background: var(--white); border: 1.5px solid var(--line);
     border-radius: var(--radius-lg); overflow-x: auto;
 }
@@ -225,12 +226,11 @@
 .cal-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 600px; max-width: 100%;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out);
-    box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
 /* Las notas del grupo necesitan espacio para los módulos */
 .cal-drawer.is-ancho .cal-drawer-panel { width: 940px; }
-.cal-drawer.is-open .cal-drawer-panel { transform: translateX(0); }
+.cal-drawer.is-open .cal-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 
 .cal-drawer-head {
     display: flex; align-items: flex-start; justify-content: space-between;
@@ -481,3 +481,6 @@
     .cal-hoja { padding: 0; border-radius: 0; }
     @page { margin: 18mm 16mm; }
 }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (16-12-2026) */
+@media (max-width: 700px) { .cal-table th, .cal-table td { white-space: nowrap; } }

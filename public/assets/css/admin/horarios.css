@@ -52,7 +52,7 @@
 .hor-btn-primary:hover { background: var(--orange-2); }
 
 /* ═══ VISTA TABLA ═══ */
-.hor-table-wrap { background: var(--white); border-radius: 12px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+.hor-table-wrap { position: relative; background: var(--white); border-radius: 12px; border: 1px solid #E2E8F0; overflow-x: auto; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
 .hor-table { width: 100%; border-collapse: collapse; }
 .hor-table thead th {
     padding: 11px 16px; font-size: 0.72rem; font-weight: 700; color: var(--muted);
@@ -421,6 +421,8 @@
 .hor-ses-resumen { margin: -6px 0 16px; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
 .hor-ses-resumen:empty { display: none; }
 .hor-ses-resumen.is-error { color: var(--red); }
+/* Horario que no alcanza las horas de la carrera: se guarda igual, es un aviso (16-12-2026) */
+.hor-ses-resumen.is-aviso { color: var(--orange-2); font-weight: 600; }
 
 .hor-form-input.is-invalid { border-color: var(--red); }
 
@@ -458,3 +460,6 @@
 @media (prefers-reduced-motion: reduce) {
     .hor-switch-track, .hor-switch-thumb, .hor-toast { transition: none; }
 }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (16-12-2026) */
+@media (max-width: 700px) { .hor-table th, .hor-table td { white-space: nowrap; } .hor-dias-wrap { flex-wrap: nowrap; } }

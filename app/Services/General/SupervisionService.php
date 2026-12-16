@@ -43,8 +43,9 @@ class SupervisionService
                 'fecha'   => $a->created_at?->toIso8601String(),
                 // Eventos de antes de guardar la sede en la auditoría: la sede de quien actuó
                 'sede_id' => $a->sede_id ?? ($u && $u->role !== RolUsuario::AdminGeneral ? $u->sede_id : null),
-                'quien'   => $u ? trim($u->nombres.' '.$u->apellidos) : 'Cuenta eliminada',
-                'rol'     => $u ? (self::ROLES[$u->role->value] ?? $u->role->value) : 'secretaria',
+                // Sin usuario: lo hizo una tarea automática (p. ej. grupos:estados, 16-12-2026)
+                'quien'   => $u ? trim($u->nombres.' '.$u->apellidos) : 'Sistema',
+                'rol'     => $u ? (self::ROLES[$u->role->value] ?? $u->role->value) : 'sistema',
                 'tipo'    => $a->accion,
                 'entidad' => $entidad,
                 'texto'   => $a->descripcion,

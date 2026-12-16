@@ -33,9 +33,10 @@
 
                 <ol class="ins-pasos" id="ins-pasos">
                     <li class="is-actual"><span>1</span>Carrera</li>
-                    <li><span>2</span>Tus datos</li>
-                    <li><span>3</span>Contacto de emergencia</li>
-                    <li><span>4</span>Confirmar</li>
+                    <li><span>2</span>Datos personales</li>
+                    <li><span>3</span>Contacto</li>
+                    <li><span>4</span>Emergencia</li>
+                    <li><span>5</span>Confirmar</li>
                 </ol>
 
                 <form class="ins-form" id="ins-form" novalidate>
@@ -59,23 +60,26 @@
                         </div>
                     </fieldset>
 
+                    {{-- Pasos 2 a 4: los mismos campos, en el mismo orden y con las mismas reglas que el registro de estudiantes de la
+                         administración (admin/estudiantes, EstudianteRequest), alineados el 16-12-2026 --}}
                     {{-- Paso 2 --}}
                     <fieldset class="ins-paso" data-paso="2" hidden>
-                        <legend>Tus datos</legend>
+                        <legend>Datos personales</legend>
                         <div class="ins-fila">
-                            <div class="ins-campo"><label for="ins-nombres">Nombres</label><input id="ins-nombres" name="nombres" autocomplete="given-name" maxlength="60" required></div>
-                            <div class="ins-campo"><label for="ins-apellidos">Apellidos</label><input id="ins-apellidos" name="apellidos" autocomplete="family-name" maxlength="60" required></div>
+                            <div class="ins-campo"><label for="ins-nombres">Nombres</label><input id="ins-nombres" name="nombres" autocomplete="given-name" maxlength="100" required></div>
+                            <div class="ins-campo"><label for="ins-apellidos">Apellidos</label><input id="ins-apellidos" name="apellidos" autocomplete="family-name" maxlength="100" required></div>
                         </div>
                         <div class="ins-fila">
                             <div class="ins-campo">
                                 <label for="ins-tipo">Tipo de documento</label>
                                 <select id="ins-tipo" name="tipo_documento" required>
+                                    <option value="">Elige</option>
                                     @foreach ($tipos as $clave => $texto)
-                                        <option value="{{ $clave }}" @selected($clave === 'CC')>{{ $texto }}</option>
+                                        <option value="{{ $clave }}">{{ $texto }}</option>
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="ins-campo"><label for="ins-documento">Número de documento</label><input id="ins-documento" name="numero_documento" inputmode="numeric" maxlength="15" required></div>
+                            <div class="ins-campo"><label for="ins-documento">Número de documento</label><input id="ins-documento" name="numero_documento" inputmode="numeric" maxlength="11" required></div>
                         </div>
                         {{-- Expedición del documento (03-12-2026): los municipios agrupados por departamento, con buscador --}}
                         <div class="ins-fila">
@@ -86,7 +90,11 @@
                             </div>
                         </div>
                         <div class="ins-fila">
-                            <div class="ins-campo"><label for="ins-nacimiento">Fecha de nacimiento</label><input id="ins-nacimiento" name="fecha_nacimiento" type="date" required></div>
+                            <div class="ins-campo">
+                                <label for="ins-nacimiento">Fecha de nacimiento</label>
+                                <input id="ins-nacimiento" name="fecha_nacimiento" type="date" required>
+                                <span class="ins-ayuda" id="ins-edad" aria-live="polite"></span>
+                            </div>
                             <div class="ins-campo">
                                 <label for="ins-genero">Género</label>
                                 <select id="ins-genero" name="genero" required>
@@ -97,40 +105,52 @@
                                 </select>
                             </div>
                         </div>
-                        <p class="ins-subt">¿Dónde naciste?</p>
+                        {{-- Solo con cédula de extranjería o PPT (EstudianteRequest::DOCUMENTOS_EXTRANJERO), como en la administración --}}
+                        <div class="ins-campo" id="ins-nac-donde" hidden>
+                            <span class="ins-lbl" id="ins-nac-lbl">¿Dónde naciste?</span>
+                            <div class="ins-donde" role="radiogroup" aria-labelledby="ins-nac-lbl">
+                                <label class="ins-op"><input type="radio" name="nacio" value="co" checked><strong>En Colombia</strong></label>
+                                <label class="ins-op"><input type="radio" name="nacio" value="fuera"><strong>En otro país</strong></label>
+                            </div>
+                        </div>
                         <div class="ins-fila" id="ins-nac-col">
-                            <div class="ins-campo"><label for="ins-nac-depto">Departamento</label><select id="ins-nac-depto" name="departamento_nacimiento" required><option value="">Elige</option></select></div>
-                            <div class="ins-campo"><label for="ins-nac-ciudad">Municipio</label><select id="ins-nac-ciudad" name="lugar_nacimiento" required disabled><option value="">Elige el departamento</option></select></div>
+                            <div class="ins-campo"><label for="ins-nac-depto">Departamento de nacimiento</label><select id="ins-nac-depto" name="departamento_nacimiento" required><option value="">Elige</option></select></div>
+                            <div class="ins-campo"><label for="ins-nac-ciudad">Ciudad de nacimiento</label><select id="ins-nac-ciudad" name="lugar_nacimiento" required disabled><option value="">Elige el departamento</option></select></div>
                         </div>
                         <div class="ins-fila" id="ins-nac-ext" hidden>
-                            <div class="ins-campo"><label for="ins-pais">País</label><select id="ins-pais" name="pais_nacimiento"><option value="">Elige</option></select></div>
-                            <div class="ins-campo"><label for="ins-nac-ext-ciudad">Ciudad</label><input id="ins-nac-ext-ciudad" name="lugar_nacimiento_ext" maxlength="80"></div>
+                            <div class="ins-campo"><label for="ins-pais">País de nacimiento</label><select id="ins-pais" name="pais_nacimiento"><option value="">Elige</option></select></div>
+                            <div class="ins-campo"><label for="ins-nac-ext-ciudad">Ciudad de nacimiento</label><input id="ins-nac-ext-ciudad" name="lugar_nacimiento_ext" maxlength="100"></div>
                         </div>
-                        <p class="ins-subt">Contacto y residencia</p>
-                        <div class="ins-fila">
-                            <div class="ins-campo"><label for="ins-celular">Celular</label><input id="ins-celular" name="telefono" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="12" placeholder="3001234567" required></div>
-                            <div class="ins-campo"><label for="ins-correo">Correo electrónico</label><input id="ins-correo" name="email" type="email" autocomplete="email" maxlength="120" required><span class="ins-ayuda">Será tu usuario para entrar a tu cuenta.</span></div>
-                        </div>
-                        <div class="ins-fila">
-                            <div class="ins-campo"><label for="ins-res-depto">Departamento donde vives</label><select id="ins-res-depto" name="departamento_residencia" required><option value="">Elige</option></select></div>
-                            <div class="ins-campo"><label for="ins-res-ciudad">Municipio</label><select id="ins-res-ciudad" name="ciudad_residencia" required disabled><option value="">Elige el departamento</option></select></div>
-                        </div>
-                        <div class="ins-campo"><label for="ins-direccion">Dirección</label><input id="ins-direccion" name="direccion" autocomplete="street-address" maxlength="120" required></div>
                     </fieldset>
 
                     {{-- Paso 3 --}}
                     <fieldset class="ins-paso" data-paso="3" hidden>
-                        <legend>Contacto de emergencia</legend>
-                        <p class="ins-texto" id="ins-contacto-nota">Una persona a la que la sede pueda llamar si te pasa algo. Su celular debe ser distinto al tuyo.</p>
-                        <div class="ins-campo"><label for="ins-c-nombre">Nombre completo</label><input id="ins-c-nombre" name="contacto_nombre" maxlength="120" required></div>
+                        <legend>Contacto</legend>
                         <div class="ins-fila">
-                            <div class="ins-campo"><label for="ins-c-celular">Celular</label><input id="ins-c-celular" name="contacto_celular" type="tel" inputmode="numeric" maxlength="12" required></div>
-                            <div class="ins-campo"><label for="ins-c-parentesco">Parentesco</label><select id="ins-c-parentesco" name="contacto_parentesco" required><option value="">Elige</option></select></div>
+                            <div class="ins-campo"><label for="ins-correo">Correo electrónico</label><input id="ins-correo" name="email" type="email" autocomplete="email" maxlength="255" required></div>
+                            <div class="ins-campo"><label for="ins-celular">Celular</label><input id="ins-celular" name="telefono" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="12" placeholder="3001234567" required></div>
                         </div>
+                        <div class="ins-campo"><label for="ins-direccion">Dirección de residencia</label><input id="ins-direccion" name="direccion" autocomplete="street-address" maxlength="255" required></div>
+                        <div class="ins-fila">
+                            <div class="ins-campo"><label for="ins-res-depto">Departamento de residencia</label><select id="ins-res-depto" name="departamento_residencia" required><option value="">Elige</option></select></div>
+                            <div class="ins-campo"><label for="ins-res-ciudad">Ciudad de residencia</label><select id="ins-res-ciudad" name="ciudad_residencia" required disabled><option value="">Elige el departamento</option></select></div>
+                        </div>
+                        <p class="ins-texto">Tu correo será tu usuario para entrar a tu cuenta y tu contraseña inicial, tu número de documento. Podrás cambiarla desde tu perfil.</p>
                     </fieldset>
 
                     {{-- Paso 4 --}}
                     <fieldset class="ins-paso" data-paso="4" hidden>
+                        <legend>Contacto de emergencia</legend>
+                        <p class="ins-texto" id="ins-contacto-nota">A quién llamar si te pasa algo. Su celular debe ser distinto al tuyo.</p>
+                        <div class="ins-fila">
+                            <div class="ins-campo"><label for="ins-c-nombre">Nombre completo</label><input id="ins-c-nombre" name="contacto_nombre" maxlength="120" required></div>
+                            <div class="ins-campo"><label for="ins-c-celular">Celular</label><input id="ins-c-celular" name="contacto_celular" type="tel" inputmode="numeric" maxlength="12" required></div>
+                        </div>
+                        <div class="ins-campo"><label for="ins-c-parentesco">Parentesco</label><select id="ins-c-parentesco" name="contacto_parentesco" required><option value="">Elige</option></select></div>
+                    </fieldset>
+
+                    {{-- Paso 5 --}}
+                    <fieldset class="ins-paso" data-paso="5" hidden>
                         <legend>Revisa y confirma</legend>
                         <dl class="ins-resumen" id="ins-resumen"></dl>
                         <label class="ins-check">

@@ -131,6 +131,7 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     Route::post('cursos', [GrupoController::class, 'store'])->name('cursos.store');
     Route::put('cursos/{curso}', [GrupoController::class, 'update'])->name('cursos.update');
     Route::patch('cursos/{curso}/estado', [GrupoController::class, 'cambiarEstado'])->name('cursos.estado');
+    Route::patch('cursos/{curso}/modulos/{modulo}/inicio', [GrupoController::class, 'inicioModulo'])->name('cursos.modulos.inicio');
 
     Route::get('horarios', [HorarioController::class, 'index'])->name('horarios');
     Route::put('horarios/{curso}', [HorarioController::class, 'update'])->name('horarios.update');

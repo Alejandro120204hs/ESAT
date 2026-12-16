@@ -12,6 +12,7 @@ use App\Models\Academico\Repeticion;
 use App\Models\Finanzas\Matricula;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
+use App\Support\Festivos;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -25,6 +26,8 @@ use Illuminate\Validation\ValidationException;
  * - Las fechas de cada módulo no se escriben: las clases del grupo (horario, inicio → fin) se reparten
  *   en orden según las horas de cada módulo (fechasModulos()). Antes de un cambio que mueve las clases se guarda
  *   hasta dónde llegó cada módulo (congelarModulos(), DC1): lo ya pasado no se mueve y solo se reparte lo que falta.
+ *   La administración puede fijar el día en que empieza un módulo que todavía no empieza (fijarInicioModulo(), 16-12-2026):
+ *   los siguientes se reacomodan desde ahí.
  * - Un módulo terminado sin nota es pendiente del docente, salvo que haya terminado antes de que el
  *   estudiante se matriculara (no_cursado: no lo vio en este grupo).
  * - Graduar exige todos los módulos de la malla aprobados (pendientesParaGraduar()).
@@ -57,6 +60,7 @@ class CalificacionService
         }
 
         $tramos = $this->tramos($curso, $malla->values()->all(), $clases);
+        $fijados = $curso->cortesModulos->whereNotNull('inicio')->keyBy('programa_modulo_id');
         $out = [];
         foreach ($malla->values() as $k => $m) {
             [$ini, $finM] = $tramos[$k];
@@ -69,6 +73,8 @@ class CalificacionService
                 'ini_txt' => $this->corta($ini, $hoy),
                 'fin_txt' => $this->corta($finM, $hoy),
                 'estado'  => $finM->lt($hoy) ? 'terminado' : ($ini->lte($hoy) ? 'en_curso' : 'por_iniciar'),
+                // Día desde el que la administración fijó que empieza (null = la fecha es la sugerida por las horas)
+                'fijado'  => $fijados->get($m->id)?->inicio?->toDateString(),
             ];
         }
 
@@ -109,24 +115,74 @@ class CalificacionService
         $resto = array_slice($clases, $i);
         $faltan = array_slice($malla, $k);
         $visto = $k < count($malla) ? $cortes->get($malla[$k]->id)?->visto_hasta : null;
-        $reparto = $this->repartir($resto, $faltan, $clases[$n - 1]);
-        if ($visto && $faltan) {
-            $minimo = -1;
-            while ($minimo + 1 < count($resto) && $resto[$minimo + 1]->lte($visto)) {
-                $minimo++;
+        $ultima = $clases[$n - 1];
+
+        // Inicios fijados por la administración (16-12-2026): cada uno abre un tramo que empieza en la primera clase desde
+        // ese día, y dentro de cada tramo los módulos se reparten según sus horas. Un inicio que ya no sirve (no queda
+        // clase desde ese día, o no deja al menos una clase a cada módulo de antes) no se tiene en cuenta.
+        $tramosMalla = [];          // [primer módulo, módulo siguiente al último, primera clase, clase siguiente a la última]
+        [$jDesde, $cDesde] = [0, 0];
+        foreach ($faltan as $j => $m) {
+            $fijo = $cortes->get($m->id)?->inicio;
+            if (! $fijo) {
+                continue;
             }
-            if ($minimo >= 0 && $reparto[0][1]->lt($resto[$minimo])) {
-                $reparto = array_merge(
-                    [[$resto[0], $resto[$minimo]]],
-                    $this->repartir(array_slice($resto, $minimo + 1), array_slice($faltan, 1), $clases[$n - 1]),
-                );
+            $idx = $this->primeraDesde($resto, $fijo);
+            if ($idx === null || $idx < $cDesde + ($j - $jDesde)) {
+                continue;
             }
+            if ($j > $jDesde) {
+                $tramosMalla[] = [$jDesde, $j, $cDesde, $idx];
+            }
+            [$jDesde, $cDesde] = [$j, $idx];   // si es el primero que falta, las clases de antes no son de ningún módulo
         }
-        foreach ($reparto as $j => $t) {
-            $tramos[$k + $j] = $t;
+        $tramosMalla[] = [$jDesde, count($faltan), $cDesde, count($resto)];
+
+        foreach ($tramosMalla as [$j0, $j1, $c0, $c1]) {
+            $reparto = $this->repartirTramo(
+                array_slice($resto, $c0, $c1 - $c0), array_slice($faltan, $j0, $j1 - $j0), $ultima, $j0 === 0 ? $visto : null,
+            );
+            foreach ($reparto as $j => $t) {
+                $tramos[$k + $j0 + $j] = $t;
+            }
         }
 
         return $tramos;
+    }
+
+    /** Índice de la primera clase desde ese día (null si no queda ninguna). */
+    private function primeraDesde(array $clases, CarbonInterface $dia): ?int
+    {
+        foreach ($clases as $x => $d) {
+            if ($d->gte($dia)) {
+                return $x;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Reparte un tramo de la malla en sus clases; si el primer módulo es el que va en curso, no termina antes de lo que ya
+     * se dictó (visto_hasta).
+     */
+    private function repartirTramo(array $clases, array $modulos, CarbonInterface $ultima, ?CarbonInterface $visto): array
+    {
+        $reparto = $this->repartir($clases, $modulos, $ultima);
+        if ($visto && $modulos) {
+            $minimo = -1;
+            while ($minimo + 1 < count($clases) && $clases[$minimo + 1]->lte($visto)) {
+                $minimo++;
+            }
+            if ($minimo >= 0 && $reparto[0][1]->lt($clases[$minimo])) {
+                $reparto = array_merge(
+                    [[$clases[0], $clases[$minimo]]],
+                    $this->repartir(array_slice($clases, $minimo + 1), array_slice($modulos, 1), $ultima),
+                );
+            }
+        }
+
+        return $reparto;
     }
 
     /**
@@ -180,11 +236,116 @@ class CalificacionService
         $curso->unsetRelation('cortesModulos');
     }
 
-    /** Borra lo guardado (el grupo vuelve a empezar: cambió su fecha de inicio o su horario se corrigió sin nada registrado). */
-    public function olvidarModulos(Curso $curso): void
+    /**
+     * Borra lo guardado (el grupo vuelve a empezar: cambió su fecha de inicio o su horario se corrigió sin nada registrado).
+     * Los inicios que fijó la administración se conservan (siguen siendo fechas del calendario), salvo que cambie la carrera
+     * del grupo ($inicios: sus módulos ya son otros).
+     */
+    public function olvidarModulos(Curso $curso, bool $inicios = false): void
     {
-        CursoModuloCorte::where('curso_id', $curso->id)->delete();
+        if ($inicios) {
+            CursoModuloCorte::where('curso_id', $curso->id)->delete();
+        } else {
+            CursoModuloCorte::where('curso_id', $curso->id)->whereNull('inicio')->delete();
+            CursoModuloCorte::where('curso_id', $curso->id)->update(['fin' => null, 'visto_hasta' => null]);
+        }
         $curso->unsetRelation('cortesModulos');
+    }
+
+    /**
+     * Fija el día desde el que empieza un módulo, o lo quita ($fecha null: vuelve a la fecha sugerida por las horas).
+     * Decidido con el usuario el 16-12-2026: lo hace la administración de la sede en la ficha del grupo; solo en módulos
+     * que todavía no empiezan (lo dictado no se mueve), nunca el primero (ese empieza con el grupo), en un día de clase del
+     * grupo desde mañana y antes de su fin. Los módulos siguientes se reacomodan desde ahí según sus horas, y a cada
+     * módulo le debe quedar al menos una clase. Se revisa con el grupo bloqueado y se guarda en la auditoría del grupo.
+     */
+    public function fijarInicioModulo(Curso $curso, ProgramaModulo $modulo, ?string $fecha, ?CarbonInterface $ahora = null): string
+    {
+        $hoy = ($ahora ?? now())->copy()->startOfDay();
+        $falla = function (string $m) {
+            throw ValidationException::withMessages(['inicio' => $m]);
+        };
+        $cargar = fn () => Curso::with(['programa.modulos', 'historialSesiones', 'cortesModulos'])->findOrFail($curso->id);
+
+        Curso::whereKey($curso->id)->lockForUpdate()->first();
+        $c = $cargar();
+        $grupo = "{$c->nombre} ({$c->codigo})";
+        if ($c->estado === 'finalizado') {
+            $falla("El {$grupo} ya finalizó: las fechas de sus módulos no cambian.");
+        }
+        $malla = $c->programa->modulos->values();
+        $pos = $malla->search(fn (ProgramaModulo $m) => $m->id === $modulo->id);
+        if ($pos === false) {
+            $falla('Ese módulo no es de la malla de este grupo.');
+        }
+        if ($pos === 0) {
+            $falla('El primer módulo empieza con el grupo: para moverlo, cambia la fecha de inicio del grupo.');
+        }
+        $antes = $this->fechasModulos($c, $hoy);
+        if (! $antes) {
+            $falla("El {$grupo} todavía no tiene horario: asígnale los días y las horas de clase en Horarios.");
+        }
+        if ($antes[$pos]['ini'] <= $hoy->toDateString()) {
+            $falla("{$modulo->nombre} ya empezó el ".Carbon::parse($antes[$pos]['ini'])->format('d/m/Y').': lo ya dictado no se mueve.');
+        }
+        $corte = $c->cortesModulos->firstWhere('programa_modulo_id', $modulo->id);
+
+        if ($fecha === null) {
+            if (! $corte?->inicio) {
+                $falla("{$modulo->nombre} no tiene una fecha fijada.");
+            }
+        } else {
+            $f = Carbon::parse($fecha)->startOfDay();
+            if ($f->lte($hoy)) {
+                $falla('El módulo debe empezar desde mañana: lo de hoy y lo pasado no se mueve.');
+            }
+            if ($f->gte($c->fin())) {
+                $falla("El {$grupo} termina el {$c->fin()->format('d/m/Y')}: elige una fecha antes.");
+            }
+            if (! $c->claseEn($f)) {
+                $dias = $c->historialSesiones->whereNull('hasta')->pluck('dia')->unique()->implode(', ');
+                $falla('Ese día el grupo no tiene clase'.(Festivos::es($f->toDateString()) ? ' (es festivo)' : '').": elige un día de su horario ({$dias}).");
+            }
+            $previo = $malla[$pos - 1];
+            if ($f->toDateString() <= $antes[$pos - 1]['ini']) {
+                $falla("Debe empezar después de que empiece {$previo->nombre} (el ".Carbon::parse($antes[$pos - 1]['ini'])->format('d/m/Y').').');
+            }
+        }
+
+        // Lo pasado se guarda antes (DC1): así fijar una fecha solo reacomoda lo que viene
+        $this->congelarModulos($c, $hoy);
+        $c = $cargar();
+        $corte = $c->cortesModulos->firstWhere('programa_modulo_id', $modulo->id)
+            ?? new CursoModuloCorte(['curso_id' => $c->id, 'programa_modulo_id' => $modulo->id]);
+        $corte->inicio = $fecha;
+
+        // Se prueba el resultado antes de guardarlo: cada fecha fijada debe valer y a cada módulo le debe quedar al menos una clase
+        $c->setRelation('cortesModulos', $c->cortesModulos->reject(fn ($x) => $x->programa_modulo_id === $modulo->id)->push($corte)->values());
+        $despues = $this->fechasModulos($c, $hoy);
+        foreach ($despues as $x => $m) {
+            if ($m['estado'] !== 'por_iniciar') {
+                continue;
+            }
+            $fijo = $m['fijado'] ? $c->claseEn(Carbon::parse($m['fijado'])) : null;
+            if (($fijo && $m['ini'] !== $m['fijado']) || ($x > 0 && $m['ini'] <= $despues[$x - 1]['fin'])) {
+                $falla('Con esa fecha no alcanzan las clases para los módulos de en medio: elige otra fecha.');
+            }
+        }
+
+        if ($fecha === null && ! $corte->fin && ! $corte->visto_hasta) {
+            $corte->exists && $corte->delete();
+        } else {
+            $corte->save();
+        }
+
+        $nuevo = Carbon::parse($despues[$pos]['ini'])->format('d/m/Y');
+        Auditoria::registrar('editar', $c, $fecha === null
+            ? "Quitó la fecha fijada de {$modulo->nombre} en el {$grupo}: vuelve a la sugerida, el {$nuevo}."
+            : "Fijó el inicio de {$modulo->nombre} en el {$grupo} el {$nuevo}.");
+
+        return $fecha === null
+            ? "{$modulo->nombre} vuelve a la fecha sugerida: empieza el {$nuevo}."
+            : "{$modulo->nombre} empieza el {$nuevo}. Los módulos siguientes se reacomodaron desde ahí.";
     }
 
     /**

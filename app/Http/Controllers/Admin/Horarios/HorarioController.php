@@ -80,7 +80,10 @@ class HorarioController extends Controller
         $texto = $nuevo ? 'Asignó el horario' : 'Editó el horario';
         Auditoria::registrar($nuevo ? 'crear' : 'editar', $curso, "{$texto} del {$curso->nombre} ({$curso->codigo}).");
 
-        return response()->json(['ok' => true, 'mensaje' => "Se guardó el horario del {$curso->nombre} ({$curso->codigo})."]);
+        // Si no alcanza las horas de la carrera se guarda igual, pero se avisa (16-12-2026)
+        $corto = $this->horario->horarioCorto(Curso::with(['programa', 'sesiones', 'historialSesiones'])->findOrFail($curso->id));
+
+        return response()->json(['ok' => true, 'mensaje' => "Se guardó el horario del {$curso->nombre} ({$curso->codigo}).".($corto ? " Ojo: {$corto}" : '')]);
     }
 
     /* ── Auxiliares ── */

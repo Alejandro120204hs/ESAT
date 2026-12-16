@@ -373,7 +373,8 @@ body.app-page {
 .app-combobox-empty { padding: 14px 10px; font-size: 0.86rem; color: var(--muted); text-align: center; }
 
 /* ── Responsive ──────────────────────────────── */
-@media (max-width: 900px) {
+/* Menú escondido detrás de ☰ por debajo de 1100 px (16-12-2026, como en el panel del Admin): con el menú fijo, en 1024 px las tablas quedaban tan angostas que sus últimas columnas se escondían a la derecha */
+@media (max-width: 1100px) {
     .app-sidebar {
         position: fixed; top: 0; left: 0; bottom: 0; z-index: 50;
         transform: translateX(-100%);
@@ -405,4 +406,4 @@ body.app-page {
 }
 .app-franja-sede-btn:hover { background: var(--orange); color: var(--white); }
 .app-franja-sede-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
-@media (max-width: 900px) { .app-franja-sede { padding: 9px 20px; } }
+@media (max-width: 1100px) { .app-franja-sede { padding: 9px 20px; } }

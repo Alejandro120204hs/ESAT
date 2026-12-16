@@ -7,7 +7,7 @@
     'use strict';
     var D = window.INS || {};
     var $ = function (id) { return document.getElementById(id); };
-    var form = $('ins-form'), paso = 1, TOTAL = 4;
+    var form = $('ins-form'), paso = 1, TOTAL = 5;
     var deptos = [], paises = [];
 
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -221,11 +221,17 @@
     conectar($('ins-nac-depto'), $('ins-nac-ciudad'));
     conectar($('ins-res-depto'), $('ins-res-ciudad'));
 
-    function extranjero() { return ['CE', 'PPT'].indexOf($('ins-tipo').value) >= 0; }
-    $('ins-tipo').addEventListener('change', function () {
-        $('ins-nac-col').hidden = extranjero();
-        $('ins-nac-ext').hidden = !extranjero();
-    });
+    /* Nacido en otro país: como en la administración, solo con cédula de extranjería o PPT se pregunta dónde nació; si
+       fue fuera, el país y la ciudad escrita (sin departamento) */
+    function puedeNacerFuera() { return (D.extranjero || []).indexOf($('ins-tipo').value) >= 0; }
+    function nacioFuera() { return puedeNacerFuera() && valor('nacio') === 'fuera'; }
+    function pintarNacimiento() {
+        $('ins-nac-donde').hidden = !puedeNacerFuera();
+        $('ins-nac-col').hidden = nacioFuera();
+        $('ins-nac-ext').hidden = !nacioFuera();
+    }
+    $('ins-tipo').addEventListener('change', pintarNacimiento);
+    $('ins-nac-donde').addEventListener('change', pintarNacimiento);
     llenar($('ins-c-parentesco'), D.parentescos, 'Elige');
     selector(selCarrera, 'Busca tu carrera');
     selector($('ins-nac-depto'), 'Busca el departamento');
@@ -244,6 +250,13 @@
         if (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate())) e--;
         return e;
     }
+    function hoyISO() { var h = new Date(); return h.getFullYear() + '-' + ('0' + (h.getMonth() + 1)).slice(-2) + '-' + ('0' + h.getDate()).slice(-2); }
+    // Edad en vivo desde la fecha de nacimiento, como en la administración
+    $('ins-nacimiento').max = hoyISO();
+    $('ins-nacimiento').addEventListener('input', function () {
+        var e = edad();
+        $('ins-edad').textContent = e === null || isNaN(e) || e < 0 ? '' : e + ' años' + (e < 18 ? ' · menor de edad' : '');
+    });
 
     /* ---- Validación por paso (las mismas reglas que el registro de la administración) ---- */
     function mal(id, msg) {
@@ -260,45 +273,53 @@
             if (!valor('sede')) return 'Elige la sede donde quieres estudiar.';
             if (!valor('jornada')) return 'Elige la jornada.';
         }
+        // Pasos 2 a 4: las reglas y el orden del asistente de la administración (admin/estudiantes.js, validarPaso)
         if (n === 2) {
-            if (!v('ins-nombres')) return mal('ins-nombres', 'Escribe tus nombres.');
-            if (!v('ins-apellidos')) return mal('ins-apellidos', 'Escribe tus apellidos.');
-            var doc = v('ins-documento'), t = $('ins-tipo').value;
-            if (extranjero() ? !/^[A-Za-z0-9]{5,15}$/.test(doc) : !/^\d{6,10}$/.test(doc)) return mal('ins-documento', 'Escribe tu número de documento sin puntos ni espacios.');
-            var e = edad();
-            if (e === null || e < 0 || e > 100) return mal('ins-nacimiento', 'Escribe tu fecha de nacimiento.');
-            if (t === 'TI' && e >= 18) return mal('ins-tipo', 'Con ' + e + ' años tu documento es la cédula de ciudadanía, no la tarjeta de identidad.');
-            if (t === 'CC' && e < 18) return mal('ins-tipo', 'Con ' + e + ' años tu documento es la tarjeta de identidad.');
-            var exp = $('ins-expedicion').value, nac = $('ins-nacimiento').value, hoy = new Date().toISOString().slice(0, 10);
-            var anosAl = function (a, b) { var n = +b.slice(0, 4) - +a.slice(0, 4); return b.slice(5) < a.slice(5) ? n - 1 : n; };
-            if (!exp) return mal('ins-expedicion', 'Escribe la fecha de expedición de tu documento.');
-            if (exp > hoy) return mal('ins-expedicion', 'La fecha de expedición no puede ser futura.');
-            if (exp < nac) return mal('ins-expedicion', 'La fecha de expedición no puede ser anterior a tu nacimiento.');
-            if (t === 'CC' && anosAl(nac, exp) < 18) return mal('ins-expedicion', 'La cédula se expide desde los 18 años: revisa la fecha de expedición.');
-            if (t === 'TI' && anosAl(nac, exp) < 7) return mal('ins-expedicion', 'La tarjeta de identidad se expide desde los 7 años: revisa la fecha de expedición.');
-            if (!$('ins-exp').value) return mal('ins-exp', 'Elige el municipio donde se expidió tu documento.');
+            if (v('ins-nombres').length < 2) return mal('ins-nombres', 'Escribe tus nombres.');
+            if (v('ins-apellidos').length < 2) return mal('ins-apellidos', 'Escribe tus apellidos.');
+            var t = $('ins-tipo').value, doc = digitos(v('ins-documento'));
+            if (!t) return mal('ins-tipo', 'Elige el tipo de documento.');
+            if (doc.length < 6 || doc.length > 11) return mal('ins-documento', 'El número de documento debe tener entre 6 y 11 dígitos.');
+            var nac = $('ins-nacimiento').value, e = edad();
+            if (!nac) return mal('ins-nacimiento', 'Escribe tu fecha de nacimiento.');
+            if (nac > hoyISO() || e < 0) return mal('ins-nacimiento', 'La fecha de nacimiento no puede ser futura.');
+            if (e > 99) return mal('ins-nacimiento', 'Revisa el año de nacimiento.');
             if (!$('ins-genero').value) return mal('ins-genero', 'Elige tu género.');
-            if (extranjero()) {
+            if (nacioFuera()) {
                 if (!$('ins-pais').value) return mal('ins-pais', 'Elige el país donde naciste.');
-                if (!v('ins-nac-ext-ciudad')) return mal('ins-nac-ext-ciudad', 'Escribe la ciudad donde naciste.');
+                if (v('ins-nac-ext-ciudad').length < 2) return mal('ins-nac-ext-ciudad', 'Escribe la ciudad donde naciste.');
             } else {
                 if (!$('ins-nac-depto').value) return mal('ins-nac-depto', 'Elige el departamento donde naciste.');
-                if (!$('ins-nac-ciudad').value) return mal('ins-nac-ciudad', 'Elige el municipio donde naciste.');
+                if (!$('ins-nac-ciudad').value) return mal('ins-nac-ciudad', 'Elige la ciudad donde naciste.');
             }
-            if (!/^3\d{9}$/.test(digitos(v('ins-celular')))) return mal('ins-celular', 'Escribe tu celular de 10 dígitos (empieza por 3).');
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('ins-correo'))) return mal('ins-correo', 'Escribe un correo válido: será tu usuario.');
-            if (!$('ins-res-depto').value) return mal('ins-res-depto', 'Elige el departamento donde vives.');
-            if (!$('ins-res-ciudad').value) return mal('ins-res-ciudad', 'Elige el municipio donde vives.');
-            if (!v('ins-direccion')) return mal('ins-direccion', 'Escribe tu dirección.');
+            var exp = $('ins-expedicion').value;
+            var anosAl = function (a, b) { var n = +b.slice(0, 4) - +a.slice(0, 4); return b.slice(5) < a.slice(5) ? n - 1 : n; };
+            if (!exp) return mal('ins-expedicion', 'Escribe la fecha de expedición de tu documento.');
+            if (exp > hoyISO()) return mal('ins-expedicion', 'La fecha de expedición no puede ser futura.');
+            if (exp < nac) return mal('ins-expedicion', 'La fecha de expedición no puede ser anterior a tu nacimiento.');
+            if (t === 'CC' && anosAl(nac, exp) < 18) return mal('ins-expedicion', 'La cédula de ciudadanía se expide desde los 18 años: revisa la fecha de expedición.');
+            if (t === 'TI' && anosAl(nac, exp) < 7) return mal('ins-expedicion', 'La tarjeta de identidad se expide desde los 7 años: revisa la fecha de expedición.');
+            if (!$('ins-exp').value) return mal('ins-exp', 'Elige el municipio donde se expidió tu documento.');
+            if (t === 'TI' && e >= 18) return mal('ins-tipo', 'Con ' + e + ' años tu documento es la cédula de ciudadanía, no la tarjeta de identidad.');
+            if (t === 'CC' && e < 18) return mal('ins-tipo', 'Un menor de edad se identifica con tarjeta de identidad.');
         }
         if (n === 3) {
-            if (v('ins-c-nombre').length < 5) return mal('ins-c-nombre', 'Escribe el nombre completo de tu contacto de emergencia.');
-            var cel = digitos(v('ins-c-celular'));
-            if (!/^3\d{9}$/.test(cel)) return mal('ins-c-celular', 'Escribe el celular de tu contacto (10 dígitos, empieza por 3).');
-            if (cel === digitos(v('ins-celular'))) return mal('ins-c-celular', 'El celular de tu contacto debe ser distinto al tuyo.');
-            if (!$('ins-c-parentesco').value) return mal('ins-c-parentesco', 'Elige el parentesco.');
+            var correo = v('ins-correo');
+            if (!correo) return mal('ins-correo', 'Escribe tu correo: será tu usuario para entrar a tu cuenta.');
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return mal('ins-correo', 'El correo no es válido. Revisa que tenga @ y un dominio.');
+            if (!/^3\d{9}$/.test(digitos(v('ins-celular')))) return mal('ins-celular', 'El celular debe tener 10 dígitos y empezar por 3.');
+            if (v('ins-direccion').length < 5) return mal('ins-direccion', 'Escribe tu dirección de residencia.');
+            if (!$('ins-res-depto').value) return mal('ins-res-depto', 'Elige el departamento donde vives.');
+            if (!$('ins-res-ciudad').value) return mal('ins-res-ciudad', 'Elige la ciudad donde vives.');
         }
-        if (n === 4 && !$('ins-acepto').checked) return mal('ins-acepto', 'Para inscribirte debes autorizar el tratamiento de tus datos.');
+        if (n === 4) {
+            if (v('ins-c-nombre').length < 3) return mal('ins-c-nombre', 'Escribe el nombre completo de tu contacto de emergencia.');
+            var cel = digitos(v('ins-c-celular'));
+            if (!/^3\d{9}$/.test(cel)) return mal('ins-c-celular', 'El celular de tu contacto debe tener 10 dígitos y empezar por 3.');
+            if (cel === digitos(v('ins-celular'))) return mal('ins-c-celular', 'El celular de tu contacto debe ser distinto al tuyo.');
+            if (!$('ins-c-parentesco').value) return mal('ins-c-parentesco', 'Elige el parentesco de tu contacto de emergencia.');
+        }
+        if (n === 5 && !$('ins-acepto').checked) return mal('ins-acepto', 'Para inscribirte debes autorizar el tratamiento de tus datos.');
         return null;
     }
 
@@ -336,11 +357,11 @@
         });
         $('ins-atras').hidden = n === 1;
         $('ins-siguiente-txt').textContent = n === TOTAL ? 'Enviar inscripción' : 'Siguiente';
-        if (n === 3) {
+        if (n === 4) {
             var menor = (edad() || 99) < 18;
             $('ins-contacto-nota').textContent = menor
-                ? 'Como eres menor de edad, debe ser tu madre, tu padre o tu acudiente. Su celular debe ser distinto al tuyo.'
-                : 'Una persona a la que la sede pueda llamar si te pasa algo. Su celular debe ser distinto al tuyo.';
+                ? 'A quién llamar si te pasa algo: como eres menor de edad, tu madre, tu padre o tu acudiente. También le llegan los avisos de cobros y comunicados por WhatsApp. Su celular debe ser distinto al tuyo.'
+                : 'A quién llamar si te pasa algo. Su celular debe ser distinto al tuyo.';
         }
         if (n === TOTAL) resumen();
         $('ins-error').hidden = true;
@@ -358,15 +379,16 @@
         var malo = form.querySelector('.is-mal'), r = (malo || $('ins-error')).getBoundingClientRect();
         if (r.top < 100 || r.bottom > window.innerHeight) llevarA(malo || $('ins-error'));
     }
-    function revisarCuenta() {
+    // Al salir de Datos personales se revisa el documento y al salir de Contacto, el correo
+    function revisarCuenta(cuerpo, siguiente) {
         var boton = $('ins-siguiente'); boton.disabled = true;
         fetch(D.revisar, {
             method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': D.csrf },
-            body: JSON.stringify({ numero_documento: $('ins-documento').value.trim(), email: $('ins-correo').value.trim() })
+            body: JSON.stringify(cuerpo)
         }).then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) {
-                if (r.ok) { ir(3); return; }
+                if (r.ok) { ir(siguiente); return; }
                 if (r.status === 422 && j.errors) {
                     var campo = j.errors.numero_documento ? 'ins-documento' : 'ins-correo';
                     mostrarError(mal(campo, (j.errors.numero_documento || j.errors.email)[0]));
@@ -390,7 +412,8 @@
             if (r.top < 100 || r.bottom > window.innerHeight) llevarA(malo || $('ins-error'));
             return;
         }
-        if (paso === 2) { revisarCuenta(); return; }
+        if (paso === 2) { revisarCuenta({ numero_documento: digitos($('ins-documento').value) }, 3); return; }
+        if (paso === 3) { revisarCuenta({ email: $('ins-correo').value.trim() }, 4); return; }
         if (paso < TOTAL) { ir(paso + 1); return; }
         enviarInscripcion();
     });
@@ -401,16 +424,16 @@
         nombres: [2, 'ins-nombres'], apellidos: [2, 'ins-apellidos'], tipo_documento: [2, 'ins-tipo'], numero_documento: [2, 'ins-documento'],
         fecha_expedicion: [2, 'ins-expedicion'], departamento_expedicion: [2, 'ins-exp'], lugar_expedicion: [2, 'ins-exp'],
         fecha_nacimiento: [2, 'ins-nacimiento'], genero: [2, 'ins-genero'], departamento_nacimiento: [2, 'ins-nac-depto'],
-        lugar_nacimiento: [2, 'ins-nac-ciudad'], pais_nacimiento: [2, 'ins-pais'], telefono: [2, 'ins-celular'], email: [2, 'ins-correo'],
-        departamento_residencia: [2, 'ins-res-depto'], ciudad_residencia: [2, 'ins-res-ciudad'], direccion: [2, 'ins-direccion'],
-        'contacto.nombre': [3, 'ins-c-nombre'], 'contacto.celular': [3, 'ins-c-celular'], 'contacto.parentesco': [3, 'ins-c-parentesco'], contacto: [3, 'ins-c-nombre'],
-        acepto: [4, 'ins-acepto'] };
+        lugar_nacimiento: [2, 'ins-nac-ciudad'], pais_nacimiento: [2, 'ins-pais'], telefono: [3, 'ins-celular'], email: [3, 'ins-correo'],
+        departamento_residencia: [3, 'ins-res-depto'], ciudad_residencia: [3, 'ins-res-ciudad'], direccion: [3, 'ins-direccion'],
+        'contacto.nombre': [4, 'ins-c-nombre'], 'contacto.celular': [4, 'ins-c-celular'], 'contacto.parentesco': [4, 'ins-c-parentesco'], contacto: [4, 'ins-c-nombre'],
+        acepto: [5, 'ins-acepto'] };
     function enviarInscripcion() {
-        var exp = $('ins-exp').value.split('|'), fuera = extranjero();
+        var exp = $('ins-exp').value.split('|'), fuera = nacioFuera();
         var cuerpo = {
             programa_id: +selCarrera.value, sede_id: +valor('sede'), jornada: valor('jornada'),
             nombres: $('ins-nombres').value.trim(), apellidos: $('ins-apellidos').value.trim(),
-            tipo_documento: $('ins-tipo').value, numero_documento: $('ins-documento').value.trim(),
+            tipo_documento: $('ins-tipo').value, numero_documento: digitos($('ins-documento').value),
             fecha_expedicion: $('ins-expedicion').value, departamento_expedicion: exp[0] || '', lugar_expedicion: exp[1] || '',
             fecha_nacimiento: $('ins-nacimiento').value, genero: $('ins-genero').value,
             departamento_nacimiento: fuera ? '' : $('ins-nac-depto').value,

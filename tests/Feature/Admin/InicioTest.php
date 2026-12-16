@@ -124,11 +124,12 @@ class InicioTest extends TestCase
     /** Un grupo en planificación cuya fecha de inicio ya pasó sale como pendiente; uno que empieza después, no (auditoría 26-11-2026). */
     public function test_avisa_de_los_grupos_que_ya_debian_empezar(): void
     {
-        $this->grupo($this->programa, 'Mañana', null, 'planificacion', '2026-10-05');
+        $atrasado = $this->grupo($this->programa, 'Mañana', null, 'planificacion', '2026-10-05');
         $this->grupo($this->programa, 'Mañana', null, 'planificacion', '2026-11-02');
 
+        // Dice cuál es y por qué no se activó solo (16-12-2026: el estado sigue las fechas con grupos:estados)
         $tarea = collect($this->datos()['tareas'])->firstWhere('tag', 'Grupos');
-        $this->assertSame('1 grupo ya debía empezar', $tarea['titulo'] ?? null);
+        $this->assertSame("El {$atrasado->codigo} ya debía empezar", $tarea['titulo'] ?? null);
         $this->assertSame(route('admin.cursos'), $tarea['url']);
     }
 

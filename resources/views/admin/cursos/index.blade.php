@@ -237,6 +237,7 @@ $diaCorto        = ['Lunes'=>'Lun','Martes'=>'Mar','Miércoles'=>'Mié','Jueves'
     <div class="cur-drawer-tabs">
         <button class="cur-dtab is-active" data-tab="general">General</button>
         <button class="cur-dtab" data-tab="horario">Horario</button>
+        <button class="cur-dtab" data-tab="modulos">Módulos</button>
         <button class="cur-dtab" data-tab="estudiantes">Estudiantes</button>
     </div>
 
@@ -297,7 +298,16 @@ $diaCorto        = ['Lunes'=>'Lun','Martes'=>'Mar','Miércoles'=>'Mié','Jueves'
                     <span class="cur-horario-row-lbl">En todo el grupo</span>
                     <span class="cur-horario-row-val" id="dw-duracion"></span>
                 </div>
+                {{-- El horario no alcanza las horas de la carrera (HorarioService::horarioCorto, 16-12-2026) --}}
+                <p class="cur-horas-aviso" id="dw-horas-aviso" role="note" hidden></p>
             </div>
+        </div>
+
+        {{-- Tab Módulos (16-12-2026): fechas de cada módulo, sugeridas por las horas; el inicio de uno que no ha empezado se
+             puede fijar (CalificacionService::fijarInicioModulo) --}}
+        <div class="cur-tab-panel" data-panel="modulos">
+            <p class="cur-mod-ayuda" id="dw-mod-ayuda"></p>
+            <div class="cur-mod-lista" id="dw-modulos"></div>
         </div>
 
         {{-- Tab Estudiantes --}}

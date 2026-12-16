@@ -291,9 +291,12 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   línea" de la cabecera) el aspirante elige **carrera, sede y jornada** de la oferta real (`InscripcionController::oferta`:
   carreras activas con malla, sus sedes de `programa_sede`, sus jornadas y la fecha del próximo grupo; `?carrera=slug` elige
   la carrera de la plataforma con el mismo nombre), llena sus datos (las reglas de la administración, expedición incluida) y
-  su contacto de emergencia. **Es gratis**. Crea la cuenta de estudiante (usuario = correo, clave = documento) en esa sede, con
-  sus 3 documentos pendientes, y la inscripción `pendiente`, e **inicia su sesión** (va a Mis documentos). Al pasar del paso
-  "Tus datos", `POST inscripcion/revisar` (`throttle:10,1`) avisa si el documento o el correo ya tienen cuenta de cualquier rol
+  su contacto de emergencia. **El formulario es el del registro de la administración** (alineado el 16-12-2026, lo pidió el
+  usuario): mismos pasos (Datos personales → Contacto → Emergencia, más Carrera al inicio y Confirmar al final), campos, orden,
+  etiquetas, reglas del navegador (`validar` de `sitio/inscripcion.js` = `validarPaso` de `admin/estudiantes.js`), edad en
+  vivo y "¿Dónde naciste?" solo con CE/PPT. Al cambiar uno, cambiar el otro. **Es gratis**. Crea la cuenta de estudiante (usuario = correo, clave = documento) en esa sede, con
+  sus 3 documentos pendientes, y la inscripción `pendiente`, e **inicia su sesión** (va a Mis documentos). Al salir de Datos personales
+  (el documento) y de Contacto (el correo), `POST inscripcion/revisar` (`throttle:10,1`) avisa si ya tiene cuenta de cualquier rol
   (una persona, una cuenta). `POST inscripcion` tiene `throttle:5,1`. La administración ve "N inscripciones en línea por
   atender" en su Inicio (lleva a Matrículas `?vista=pendientes`) y en Por matricular "Se inscribió en línea" con la carrera y
   la jornada; al matricularlo, la carrera viene elegida y `MatriculaService::matricular` deja la inscripción `matriculada`. El
@@ -437,7 +440,15 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   01-12-2026): antes de un cambio que mueve las clases, `congelarModulos` guarda en `curso_modulo_cortes` el último día de
   cada módulo terminado y que el que va en curso no termina antes de hoy; después solo se reparte lo que falta. Al
   agregar algo que cambie las clases de un grupo, llamar `congelarModulos` antes (o `olvidarModulos` si el grupo vuelve a
-  empezar). Pruebas en `tests/Feature/Docente/FechasModulosTest.php`. Un módulo terminado sin nota es
+  empezar). Pruebas en `tests/Feature/Docente/FechasModulosTest.php`. **Inicio de un módulo fijado** (decidido con el usuario
+  el 16-12-2026; columna `curso_modulo_cortes.inicio`, migración `2026_12_16_000001`): las fechas son **sugeridas** por las horas
+  y la administración de la sede (o el Admin con "Entrar a la sede") puede fijar el día en que empieza un módulo en la pestaña
+  **Módulos** de la ficha del grupo (Grupos; `PATCH admin/cursos/{curso}/modulos/{modulo}/inicio`, `InicioModuloRequest`,
+  `CalificacionService::fijarInicioModulo` con el grupo bloqueado, auditoría del grupo; vacío = volver a la sugerida). Solo un
+  módulo **por iniciar**, nunca el primero (empieza con el grupo), en un día de clase desde mañana y antes del fin, después de
+  que empiece el anterior y sin dejar a ningún módulo sin clases. El cálculo (`tramos`) parte la malla en tramos en cada
+  inicio fijado y reparte cada tramo según las horas; uno que ya no sirve se ignora. `fechasModulos` trae `fijado`.
+  `olvidarModulos` conserva los inicios fijados salvo que cambie la carrera del grupo (`inicios: true`). Un módulo terminado sin nota es
   pendiente del docente, salvo que terminara antes de la matrícula del estudiante (`no_cursado`). **Graduar exige
   todos los módulos aprobados** (`pendientesParaGraduar`, en `EstadoRequest` y aviso en Matrículas). Certificado de
   notas imprimible dentro de la misma página. Pruebas en `tests/Feature/Admin/CalificacionesTest.php`.
@@ -518,7 +529,8 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   cobros vencidos con los pagos hasta esa fecha—; la flecha sigue el signo y el color el tono: menos mora es verde),
   matrículas nuevas de los últimos 6 meses, actividad reciente (auditoría de los usuarios de la sede, siempre escapada; el
   modal pinta texto, nunca HTML), mejores promedios (`notaFinal`, matrículas vigentes con 2+ notas), ocupación de cupos por
-  programa (`estudiantesActivos`) y pendientes de hoy con enlace (grupos en planificación cuya fecha de inicio ya pasó,
+  programa (`estudiantesActivos`) y pendientes de hoy con enlace (grupos en planificación cuya fecha de inicio ya pasó, con el
+  motivo de `EstadoGruposService::motivoSinActivar`; grupos que terminaron sus clases con estudiantes vigentes,
   reportes del foro, cobros que vencen en 7 días, clases sin
   asistencia y módulos sin nota de los resúmenes de Asistencia/Calificaciones, habilitaciones, comunicado programado).
   Accesos rápidos a Estudiantes, Pagos, Programas y Reportes. Las barras entran con `transform` (no animan alto/ancho).
@@ -565,11 +577,18 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   (o la cookie "Recordarme") sigue (`motivo($user, enSesion: true)` en cada petición), para que nadie saque a otra
   persona escribiendo mal su clave (ES4). `User::$attributes` pone `activo = true` también en memoria; en
   pruebas, un modelo que otra petición cambió hay que `refresh()`-arlo antes de `update()`.
-  `pagos:vencer` está programado en `routes/console.php`, pero nada ejecuta el scheduler.
+  `pagos:vencer` (00:10) y `grupos:estados` (00:15) están programados en `routes/console.php`; en el hosting los corre el cron de `schedule:run` (en local no corre nada).
 - `EstudianteService::matriculaVigente()` / `grupoDeMatricula()`: matrícula y grupo que se
   muestran de un estudiante (los usa Estudiantes; no duplicar en controladores).
+- **Estado automático del grupo** (decidido con el usuario el 16-12-2026, `Academico/EstadoGruposService`, comando
+  `grupos:estados` a las 00:15, `--simular` no guarda): En planificación → Activo el día que empieza si tiene horario y pasa
+  `impedimentoParaActivar` (docente activo, jornada de la carrera, horario válido; la misma regla del botón de la ficha);
+  Activo → Finalizado cuando `fin()` ya pasó y no le quedan matrículas vigentes. Lo que no puede cambiar lo avisa el Inicio
+  de la administración. Queda en la auditoría **sin usuario** ("Sistema" en el Inicio y en la Auditoría del Admin, rol
+  `sistema`). La administración sigue activando, finalizando y reabriendo a mano. Pruebas en
+  `tests/Feature/Admin/InicioModuloYEstadoTest.php` (también las del inicio fijado de un módulo).
 - **Grupo cerrado** (`Curso::cerrado()` / `motivoCerrado()`): finalizado **o con sus clases ya terminadas por fecha**
-  (el estado lo cambia la secretaría a mano). Es la regla de matricular, cambiar de grupo o de programa y reintegrar
+  (el estado puede ir un día atrás de las fechas: lo cambia la tarea diaria). Es la regla de matricular, cambiar de grupo o de programa y reintegrar
   (`abierto()` en `matriculas.js`).
 - **Grupo en curso** (decidido con el usuario el 26-11-2026, `MatriculaService::noAlcanza`, revisada con el grupo
   bloqueado en matricular, cambiarGrupo, reintegro y cambiarPrograma): **nadie empieza una carrera en un grupo que ya
@@ -637,6 +656,13 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   los que siguen en planificación con la fecha ya pasada), y antes de su fin solo se finaliza sin matrículas vigentes (`Curso::impedimentoParaFinalizar`, A8);
   graduar exige que haya terminado por fecha. "Nuevo horario" solo ofrece
   grupos sin sesiones; los finalizados no se listan ni se editan.
+- **Horario que no alcanza las horas** (pedido por el usuario el 16-12-2026, `HorarioService::horarioCorto` /
+  `horasQueFaltan`): el tope impide pasarse de las horas de la carrera; quedarse corto **solo avisa** (cuenta como corto si
+  falta al menos una semana de clase de ese horario). Lo dicen el resumen y el mensaje al guardar en Horarios, la pestaña
+  Horario de la ficha en Grupos (`horario_corto`) y un pendiente del Inicio (grupos sin finalizar y sin terminar). Si ni la
+  jornada completa alcanza (`maximoSemanal`: horas de la jornada × sus días; fines de semana = 18 h), el aviso dice que hay
+  que revisar las horas o la duración de la carrera. Al 16-12-2026 ningún grupo de la BD alcanza y 8 de 10 no podrían ni con
+  la jornada completa (p. ej. 1600 h en 10 meses ≈ 37 h por semana). Pruebas en `tests/Feature/Admin/HorarioCortoTest.php`.
 - **Lo definido arriba se respeta abajo** (Programa → Grupo → Horario): la
   jornada del horario es la del grupo (`Curso::RANGOS_JORNADA`: Mañana 6–12,
   Tarde 12–18, Noche 18–24, Fines de semana solo sábado; sin horarios
