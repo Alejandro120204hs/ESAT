@@ -1,0 +1,231 @@
+/* ============================================================================
+   Guías de uso de la plataforma ESAT (PDF impreso con el navegador)
+
+   Para quién: el personal de cada sede, los docentes, los estudiantes y el Admin,
+   que aprenden una tarea a la vez y muchas veces la imprimen.
+   Registro: un instructivo institucional impreso. Sobrio, numerado, con la marca de ESAT
+   (azul marino, naranja, Archivo + Public Sans) y nada de adorno.
+   Lo que no cambia: tamaño carta, cada tarea en página nueva, el índice con número de página.
+   Firma: el número naranja de cada paso es el mismo que va sobre la captura de pantalla,
+   así se ve dónde está cada cosa sin leer de más.
+
+   Tintas: azul marino = la institución (títulos, portada); naranja botón = los pasos
+   (texto blanco a 4,65:1, cifras en negrita); tinta y gris para el texto (16,5:1 y 7,6:1).
+   Fuera de DESIGN.md a propósito (es papel, no la web): el gris #4B5463, más oscuro que `muted` para que el texto
+   de apoyo impreso pase 7:1, el borde punteado de la captura pendiente y el radio de 6px (16px se ve blando en papel).
+   ========================================================================== */
+
+:root {
+    --navy: #10284A;
+    --navy-2: #173B67;
+    --naranja: #B85A1E;      /* orange-cta: fondo de los números de paso */
+    --tinta: #1A1F2B;
+    --gris: #4B5463;
+    --linea: #D5DCE6;
+    --niebla: #F2F5FA;
+    --claro-sobre-azul: #C9D3E2;
+
+    --t-cuerpo: 10.5pt;
+    --t-entrada: 12pt;
+    --t-h2: 13pt;
+    --t-h1: 22pt;
+    --t-pie: 8.5pt;
+}
+
+@page {
+    size: letter;
+    margin: 18mm 20mm 20mm;
+    @bottom-left {
+        content: "ESAT";         /* el generador lo cambia por el nombre de la guía */
+        font: 400 8.5pt "Public Sans", system-ui, sans-serif;
+        color: #4B5463;
+    }
+    @bottom-right {
+        content: counter(page);
+        font: 600 8.5pt "Public Sans", system-ui, sans-serif;
+        color: #4B5463;
+    }
+}
+@page portada {
+    margin: 0;
+    @bottom-left { content: none; }
+    @bottom-right { content: none; }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+    margin: 0;
+    font: 400 var(--t-cuerpo)/1.55 "Public Sans", system-ui, sans-serif;
+    color: var(--tinta);
+    font-variant-numeric: tabular-nums;
+}
+strong { font-weight: 600; color: var(--tinta); }
+p { margin: 0 0 8pt; }
+
+/* ── Portada ─────────────────────────────────────────── */
+.portada {
+    page: portada;
+    height: 279.4mm;
+    display: flex;
+    flex-direction: column;
+}
+.portada-banda {
+    background: var(--navy);
+    color: #fff;
+    padding: 24mm 22mm 20mm;
+    min-height: 132mm;
+    display: flex;
+    flex-direction: column;
+}
+.portada-logo { width: 52mm; height: auto; display: block; }
+.portada-titulo {
+    margin: auto 0 0;
+    font: 800 38pt/1.04 Archivo, "Public Sans", system-ui, sans-serif;
+    letter-spacing: -0.015em;
+}
+.portada-sub {
+    margin: 6mm 0 0;
+    max-width: 140mm;
+    font-size: 13pt;
+    line-height: 1.45;
+    color: var(--claro-sobre-azul);
+}
+.portada-cuerpo {
+    flex: 1;
+    padding: 16mm 22mm 18mm;
+    display: flex;
+    flex-direction: column;
+}
+.portada-uso-titulo {
+    margin: 0 0 4mm;
+    font: 700 var(--t-h2)/1.3 Archivo, "Public Sans", system-ui, sans-serif;
+    color: var(--navy);
+}
+.portada-uso { margin: 0; padding: 0; list-style: none; max-width: 150mm; }
+.portada-uso li { display: flex; gap: 4mm; align-items: baseline; margin-bottom: 3.2mm; }
+.portada-uso li > span:last-child { flex: 1; }
+.portada-pie {
+    margin-top: auto;
+    padding-top: 5mm;
+    border-top: 0.6pt solid var(--linea);
+    font-size: var(--t-pie);
+    line-height: 1.5;
+    color: var(--gris);
+}
+.portada-pie p { margin: 0; }
+
+/* ── Índice ──────────────────────────────────────────── */
+.indice-titulo {
+    margin: 0 0 8mm;
+    font: 800 var(--t-h1)/1.1 Archivo, "Public Sans", system-ui, sans-serif;
+    letter-spacing: -0.01em;
+    color: var(--navy);
+}
+.indice-lista { margin: 0; padding: 0; list-style: none; }
+.indice-lista a {
+    display: flex;
+    align-items: baseline;
+    gap: 3mm;
+    padding: 2.6mm 0;
+    border-bottom: 0.6pt solid var(--linea);
+    color: inherit;
+    text-decoration: none;
+}
+.indice-n { width: 7mm; font-weight: 600; color: var(--gris); }
+.indice-t { flex: 1; font-size: 11pt; }
+.indice-p { font-weight: 600; color: var(--navy); }
+
+/* ── Tareas ──────────────────────────────────────────── */
+.tarea { break-before: page; }
+.tarea h1 {
+    margin: 0 0 4mm;
+    font: 800 var(--t-h1)/1.12 Archivo, "Public Sans", system-ui, sans-serif;
+    letter-spacing: -0.01em;
+    color: var(--navy);
+    break-after: avoid;
+}
+.tarea-n { color: var(--gris); font-weight: 700; margin-right: 2.5mm; }
+.entrada {
+    margin: 0 0 6mm;
+    max-width: 160mm;
+    font-size: var(--t-entrada);
+    line-height: 1.5;
+    color: var(--gris);
+}
+.tarea h2 {
+    margin: 7mm 0 3mm;
+    font: 700 var(--t-h2)/1.3 Archivo, "Public Sans", system-ui, sans-serif;
+    color: var(--navy);
+    break-after: avoid;
+}
+
+/* Pasos: el número es la firma de la guía (el mismo número va sobre la captura) */
+.paso {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 6.2mm;
+    height: 6.2mm;
+    border-radius: 50%;
+    background: var(--naranja);
+    color: #fff;
+    font: 700 9pt/1 "Public Sans", system-ui, sans-serif;
+}
+.pasos { margin: 0 0 5mm; padding: 0; list-style: none; }
+.pasos li {
+    display: flex;
+    gap: 3.5mm;
+    align-items: flex-start;
+    margin-bottom: 2.8mm;
+    break-inside: avoid;
+}
+.pasos li > div { flex: 1; padding-top: 0.4mm; }
+
+.vinetas { margin: 0 0 5mm; padding-left: 5mm; }
+.vinetas li { margin-bottom: 1.6mm; }
+
+/* Ten en cuenta */
+.nota {
+    margin: 5mm 0 4mm;
+    padding: 4mm 5mm 2mm;
+    background: var(--niebla);
+    border-radius: 6px;
+    /* Entera: partida deja un punto suelto en la otra página, que se lee peor que el recuadro completo en la siguiente. */
+    break-inside: avoid;
+}
+.nota-titulo {
+    margin: 0 0 2mm;
+    font: 700 10.5pt/1.3 Archivo, "Public Sans", system-ui, sans-serif;
+    color: var(--navy);
+}
+.nota ul { margin: 0 0 2mm; padding-left: 5mm; }
+.nota li { margin-bottom: 1.6mm; }
+.nota p { margin-bottom: 2mm; }
+
+/* Capturas */
+.captura { margin: 0 0 6mm; break-inside: avoid; break-after: avoid; }
+.captura img {
+    display: block;
+    max-width: 100%;          /* el ancho lo pone el generador: todas las capturas a la misma escala */
+    height: auto;
+    border: 0.6pt solid var(--linea);
+    border-radius: 6px;
+}
+.captura figcaption { margin-top: 2mm; font-size: var(--t-pie); color: var(--gris); }
+.captura-pendiente .captura-caja {
+    min-height: 62mm;
+    padding: 6mm 7mm;
+    border: 1pt dashed #A9B4C4;
+    border-radius: 6px;
+    background: #FAFBFD;
+}
+.captura-aviso {
+    margin: 0 0 1.5mm;
+    font: 700 10pt/1.3 Archivo, "Public Sans", system-ui, sans-serif;
+    color: var(--navy);
+}
+.captura-pantalla { margin: 0 0 4mm; color: var(--gris); }
+.captura-marcas { margin: 0; padding: 0; list-style: none; }
+.captura-marcas li { display: flex; gap: 3mm; align-items: center; margin-bottom: 2mm; }

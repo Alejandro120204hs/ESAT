@@ -915,7 +915,7 @@
     function actualizarResumen() {
         var ses = sesionesForm();
         var validas = ses.filter(sesionValida);
-        resumenEl.classList.remove('is-error');
+        resumenEl.classList.remove('is-error', 'is-aviso');
 
         if (!ses.length) { resumenEl.textContent = ''; return; }
         var txt = ses.length + (ses.length === 1 ? ' sesión' : ' sesiones') +
@@ -925,8 +925,12 @@
         if (g) {
             var horas = horasTotales(g, validas);
             txt += ' · ' + fmtNum(Math.round(horas)) + ' h de ' + fmtNum(g.horas_programa) + ' h de la carrera';
+            // No alcanza (falta al menos una semana de clase de este horario): se puede guardar, pero se avisa (16-12-2026)
+            var corto = g.horas_programa - horas >= minutosSemana(validas) / 60 && minutosSemana(validas) > 0;
+            if (corto) txt += ' · faltan ≈ ' + fmtNum(Math.round(g.horas_programa - horas)) + ' h';
             if (g.horas_previas) txt += ' · rige desde mañana: lo ya dictado no cambia';
             resumenEl.classList.toggle('is-error', horas > g.horas_programa);
+            resumenEl.classList.toggle('is-aviso', corto);
         }
         resumenEl.textContent = txt;
     }
@@ -1185,10 +1189,11 @@
         toastEl.hidden = false;
         requestAnimationFrame(function () { toastEl.classList.add('is-visible'); });
         clearTimeout(toastTimer);
+        // Un aviso largo (horario que no alcanza las horas) se queda más tiempo para alcanzar a leerlo
         toastTimer = setTimeout(function () {
             toastEl.classList.remove('is-visible');
             setTimeout(function () { toastEl.hidden = true; }, 200);
-        }, 5000);
+        }, Math.max(5000, msg.length * 70));
     }
     try {
         var aviso = sessionStorage.getItem(FLASH);

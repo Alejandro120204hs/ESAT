@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Admin\Grupos;
 use App\Enums\RolUsuario;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Grupos\GrupoRequest;
+use App\Http\Requests\Admin\Grupos\InicioModuloRequest;
 use App\Models\Academico\Curso;
 use App\Models\Academico\Escuela;
 use App\Models\Academico\Programa;
+use App\Models\Academico\ProgramaModulo;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
 use App\Services\Academico\CalificacionService;
+use App\Services\Academico\EstadoGruposService;
 use App\Services\Academico\HorarioService;
 use App\Services\Finanzas\PagoService;
 use Illuminate\Http\JsonResponse;
@@ -22,8 +25,11 @@ class GrupoController extends Controller
 {
     private const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-    public function __construct(private HorarioService $horario)
-    {
+    public function __construct(
+        private HorarioService $horario,
+        private CalificacionService $calificaciones,
+        private EstadoGruposService $estados,
+    ) {
     }
 
     public function index(): View
@@ -31,7 +37,7 @@ class GrupoController extends Controller
         $sedeId = $this->sedeId();
 
         $grupos = Curso::deSede($sedeId)
-            ->with(['programa.escuela', 'sesiones', 'historialSesiones', 'docentes', 'estudiantesActivos'])
+            ->with(['programa.escuela', 'programa.modulos', 'sesiones', 'historialSesiones', 'cortesModulos', 'docentes', 'estudiantesActivos'])
             ->orderBy('codigo')
             ->get();
 
@@ -128,9 +134,10 @@ class GrupoController extends Controller
             if ($curso->wasChanged('fecha_inicio')) {
                 app(PagoService::class)->reprogramarDerechosDelGrupo($curso);
             }
-            // Otro inicio u otra carrera: los módulos se reparten de nuevo desde el inicio (solo pasa si nada se ha dictado)
+            // Otro inicio u otra carrera: los módulos se reparten de nuevo desde el inicio (solo pasa si nada se ha dictado);
+            // los inicios de módulo que fijó la administración se conservan, salvo con otra carrera (sus módulos son otros)
             if ($curso->wasChanged(['fecha_inicio', 'programa_id'])) {
-                app(CalificacionService::class)->olvidarModulos($curso);
+                $this->calificaciones->olvidarModulos($curso, inicios: $curso->wasChanged('programa_id'));
             }
         });
 
@@ -150,7 +157,7 @@ class GrupoController extends Controller
 
         $cerrarSinAbrir = $curso->estado === 'planificacion' && $request->boolean('cerrar');
         $nuevo = $curso->estado === 'activo' || $cerrarSinAbrir ? 'finalizado' : 'activo';
-        if ($nuevo === 'activo' && $error = $this->impedimentoParaActivar($curso)) {
+        if ($nuevo === 'activo' && $error = $this->estados->impedimentoParaActivar($curso)) {
             return response()->json(['ok' => false, 'message' => $error], 422);
         }
         // No antes de su fin con estudiantes vigentes (HALLAZGOS A8)
@@ -171,6 +178,18 @@ class GrupoController extends Controller
         ]);
     }
 
+    /**
+     * Fija el día en que empieza un módulo del grupo, o lo quita (inicio vacío: vuelve a la fecha sugerida por las horas).
+     * Decidido con el usuario el 16-12-2026; las reglas están en CalificacionService::fijarInicioModulo.
+     */
+    public function inicioModulo(InicioModuloRequest $request, Curso $curso, ProgramaModulo $modulo): JsonResponse
+    {
+        $this->asegurarSede($curso);
+        $mensaje = $this->calificaciones->fijarInicioModulo($curso, $modulo, $request->input('inicio') ?: null);
+
+        return response()->json(['ok' => true, 'mensaje' => $mensaje]);
+    }
+
     /* ── Auxiliares ── */
 
     private function sedeId(): int
@@ -184,38 +203,6 @@ class GrupoController extends Controller
     private function asegurarSede(Curso $curso): void
     {
         abort_unless($curso->sede_id === $this->sedeId(), 404);
-    }
-
-    /**
-     * Al activar (o reabrir un finalizado) lo ya definido debe seguir valiendo: mientras
-     * estuvo cerrado pudieron cambiar el docente, las jornadas del programa u otros horarios.
-     */
-    private function impedimentoParaActivar(Curso $curso): ?string
-    {
-        $docente = $curso->docente();
-        if (! $docente) {
-            return 'Asigna un docente antes de activar el grupo.';
-        }
-        if ($docente->docentePerfil?->estado !== 'activo') {
-            return "{$docente->name} ya no está activo como docente: asígnale otro docente al grupo antes de activarlo.";
-        }
-
-        $programa = $curso->programa;
-        if (! in_array($curso->jornada, $programa->jornadas ?? [], true)) {
-            return 'La carrera ya no se ofrece en jornada '.mb_strtolower($curso->jornada).': cambia la jornada del grupo antes de activarlo.';
-        }
-
-        $sesiones = $curso->sesiones->map(fn ($s) => ['dia' => $s->dia, 'hora_inicio' => $s->inicio(), 'hora_fin' => $s->fin()])->all();
-        if ($sesiones) {
-            $error = $this->horario->fueraDeJornada($curso->jornada, $sesiones)
-                ?? $this->horario->excedeTope($programa, $sesiones, $curso->fecha_inicio, $curso->fecha_fin)
-                ?? $this->horario->cruceDocente($docente->id, $sesiones, $curso->fecha_inicio, $curso->fecha_fin, $curso->id);
-            if ($error) {
-                return "No se puede activar: {$error} Ajusta el horario en Horarios.";
-            }
-        }
-
-        return null;
     }
 
     /** Siguiente letra libre del programa en la sede: Grupo A, Grupo B... */
@@ -276,6 +263,8 @@ class GrupoController extends Controller
             'horas_semana'     => round($minSemana / 60, 1),
             'horas_programa'   => $c->programa->horas,
             'horas_programadas'=> round($this->horario->horasDelGrupo($c)),   // con todos los horarios que ha tenido
+            // Aviso si el horario no alcanza las horas de la carrera (null si alcanza o no tiene horario)
+            'horario_corto'    => $c->estado === 'finalizado' ? null : $this->horario->horarioCorto($c),
             'fecha_inicio_iso' => $c->fecha_inicio->format('Y-m-d'),
             'fecha_fin_iso'    => $c->fecha_fin->format('Y-m-d'),
             'fecha_inicio'     => $this->fecha($c->fecha_inicio),
@@ -284,6 +273,14 @@ class GrupoController extends Controller
             // Solo los activos ocupan cupo (aplazados, retirados y graduados lo liberan)
             'inscritos'        => $c->estudiantesActivos->count(),
             'estado'           => $c->estado,
+            // Fechas de cada módulo: sugeridas por las horas o fijadas por la administración (vacío sin horario)
+            'modulos'          => collect($this->calificaciones->fechasModulos($c))->map(fn ($m, $i) => [
+                'id' => $m['id'], 'nombre' => $m['nombre'], 'horas' => $m['horas'], 'ini' => $m['ini'], 'fin' => $m['fin'],
+                'estado' => $m['estado'], 'fijado' => $m['fijado'] !== null && $m['fijado'] === $m['ini'],
+                // Solo se mueve un módulo que no ha empezado, nunca el primero, y no en un grupo finalizado
+                'editable' => $i > 0 && $m['estado'] === 'por_iniciar' && $c->estado !== 'finalizado',
+            ])->values(),
+            'dias_clase'       => $sesiones->pluck('dia')->unique()->values(),
             'estudiantes'      => $c->estudiantesActivos->map(fn ($e) => [
                 'nombre' => $e->name,
                 'cedula' => ctype_digit((string) $e->numero_documento) ? number_format((int) $e->numero_documento, 0, ',', '.') : $e->numero_documento,

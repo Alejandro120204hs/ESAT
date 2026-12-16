@@ -55,6 +55,9 @@
 
 /* Sedes y jornadas */
 .ins-sedes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* ¿Dónde naciste? (solo con cédula de extranjería o PPT) */
+.ins-donde { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ins-campo[hidden] { display: none; }
 .ins-op { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border: 1.5px solid var(--line); border-radius: var(--radius-md); background: var(--white); cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
 .ins-op input { position: absolute; opacity: 0; pointer-events: none; }
 .ins-op strong { font-family: var(--font-display); font-weight: 800; color: var(--navy); font-size: 1.02rem; }

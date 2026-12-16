@@ -193,7 +193,7 @@
 }
 
 /* ═══ TABLA (mismos estilos que la tabla de Docentes) ═══ */
-.est-lista-wrap { background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.est-lista-wrap { position: relative; background: var(--white); border: 1.5px solid var(--line); border-radius: var(--radius-lg); overflow-x: auto; }
 .est-lista-wrap[hidden] { display: none; }
 .est-lista { width: 100%; border-collapse: collapse; }
 .est-lista thead th {
@@ -285,10 +285,9 @@
 .est-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 580px; max-width: 100vw;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out);
-    box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.est-drawer.is-open .est-drawer-panel { transform: translateX(0); }
+.est-drawer.is-open .est-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 
 .est-drawer-head {
     display: flex; align-items: flex-start; justify-content: space-between;

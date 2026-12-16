@@ -86,8 +86,9 @@
 
 /* ── Tabla ──────────────────────────────────────────── */
 .doc-table-wrap {
+    position: relative;
     background: var(--white); border: 1.5px solid var(--line);
-    border-radius: var(--radius-lg); overflow: hidden;
+    border-radius: var(--radius-lg); overflow-x: auto;
 }
 .doc-table { width: 100%; border-collapse: collapse; }
 .doc-table thead th {
@@ -214,10 +215,9 @@
 .doc-drawer-panel {
     position: absolute; top: 0; right: 0; bottom: 0; width: 580px;
     background: var(--white); display: flex; flex-direction: column;
-    transform: translateX(100%); transition: transform 0.28s var(--ease-out);
-    box-shadow: -8px 0 40px rgba(10,27,51,0.14);
+    transform: translateX(100%); visibility: hidden; transition: transform 0.28s var(--ease-out), visibility 0s linear 0.28s;
 }
-.doc-drawer.is-open .doc-drawer-panel { transform: translateX(0); }
+.doc-drawer.is-open .doc-drawer-panel { transform: translateX(0); visibility: visible; transition: transform 0.28s var(--ease-out); box-shadow: -8px 0 40px rgba(10,27,51,0.14); }
 
 .doc-drawer-head {
     display: flex; align-items: flex-start; justify-content: space-between;
@@ -444,3 +444,6 @@
 .doc-docs-rechazo[hidden] { display: none; }
 .doc-docs-motivo { flex: 1 1 220px; font: inherit; font-size: 0.8rem; padding: 6px 9px; border: 1.5px solid var(--line); border-radius: 8px; color: var(--navy-3); }
 .doc-docs-motivo:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(217,123,46,.15); }
+
+/* Celular: la tabla se desliza de lado, así que cada dato va en una línea en vez de partirse en 3 o 4 (16-12-2026) */
+@media (max-width: 700px) { .doc-table th, .doc-table td { white-space: nowrap; } }

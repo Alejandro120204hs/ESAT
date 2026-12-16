@@ -25,3 +25,6 @@ Thumbs.db
 
 # Volcados de la BD local: datos personales, hashes y sesiones (no subir)
 /database/*.sql
+
+# Cuentas de la copia de la base para tomar las capturas de las guías (docs/guias/README.md)
+/docs/guias/capturas/cuentas.local.json

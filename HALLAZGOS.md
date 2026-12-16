@@ -1475,6 +1475,127 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
 - la cuota del sistema no queda pactada como el precio: quien elige el plan después de un cambio paga la nueva (la
   pantalla lo dice así).
 
+## 14. Revisión al escribir el manual de usuario (14-12-2026)
+
+Al escribir `MANUAL-DE-USUARIO.md` se recorrió cada pantalla de los cinco paneles y del sitio, sobre `develop` (9f0ac01:
+ya con la inscripción en línea, los diplomas, la consulta pública de certificados y la expedición del documento).
+
+**Cómo se revisó:**
+- **Código:** una lectura por panel (vistas, JS y Form Requests). Cada falla de esta lista se comprobó después en el archivo y
+  la línea que se citan; no se reprodujo en el navegador.
+- **Suite:** 480 pruebas OK en `develop`.
+- **Rama `feat/auditoria-general`** (AG1–AG21 y los bajos de §13): todavía no está en `develop`. Lo que esa rama ya corrige no
+  se repite aquí:
+  - el recibo, el buscador y el Excel de Admin › Finanzas muestran a otro estudiante (AG21, `finanzas.js:146`);
+  - el recibo de Admin › Finanzas tiene el NIT escrito a mano (bajos de §13);
+  - se puede aprobar un antecedente del docente ya vencido (bajos de §13).
+
+**Resultado:** seis fallas de uso (MU1–MU6). Además, textos que dicen otra cosa que lo que pasa, diferencias entre lo que
+acepta el navegador y lo que acepta el servidor, y acciones que se hacen sin confirmación.
+
+### Medios
+
+- **MU1 ✓ código — Inscribirse en línea con una sesión abierta cambia esa sesión por la del estudiante nuevo.**
+  - **Dónde:** las rutas de `/inscripcion` (`routes/web.php:80-83`) no tienen `guest`, e `InscripcionController::store`
+    (`:122`) hace `Auth::login` con la cuenta nueva.
+  - **Caso:** el administrativo abre el sitio en el computador de la sede para ayudar a un aspirante. Al enviar, queda
+    dentro de la cuenta del estudiante, y su propia sesión se pierde sin aviso.
+  - **Arreglo:** `guest` en las tres rutas (con sesión abierta, la página dice que se registre desde Estudiantes o que
+    cierre la sesión), o no iniciar la sesión del estudiante si ya hay una.
+- **MU2 ✓ código — En Admin › Docentes, «Desactivar» activa a un docente «En proceso».**
+  - **Dónde:** `admin_general/docentes.js:259` muestra «Desactivar» a todo el que no esté inactivo, y la confirmación dice
+    «¿Desactivar a X?». `AdminGeneral/Docentes/DocenteController.php:74` pasa a `activo` a todo el que no esté activo.
+  - **Efecto:** quien quería frenarlo lo activa: puede entrar y recibir grupos.
+  - **En la rama:** AG11 no lo cambia (el botón dice lo mismo). En Administrativo › Docentes el botón dice «Activar
+    docente» y cuadra.
+  - **Arreglo:** con «En proceso», el botón dice «Activar». Ver también "Para decidir" de §13 (un docente en proceso no
+    puede entrar).
+- **MU3 ✓ código — La inscripción en línea acepta letras en la cédula de extranjería y el PPT, y el servidor las quita sin
+  avisar.**
+  - **Dónde:** `sitio/inscripcion.js:267` acepta `[A-Za-z0-9]{5,15}` con CE o PPT y `\d{6,10}` con los demás.
+    `EstudianteRequest:51` deja solo los dígitos y `:73` pide de 6 a 11.
+  - **Caso:** «E1234567» se guarda como 1234567, que también es su clave inicial, y la persona no sabe con qué entrar.
+  - **Otros casos:** con 5 caracteres el navegador lo deja pasar y el servidor lo rechaza. Un documento de 11 dígitos no se
+    puede escribir, y el servidor lo acepta.
+  - **Arreglo:** en el navegador, las reglas del servidor (solo dígitos, de 6 a 11).
+- **MU4 ✓ código — «Crear contraseña nueva» (el enlace del correo de recuperación) sale en inglés.**
+  `resources/views/auth/reset-password.blade.php` es la de Breeze (`x-guest-layout`, `__('Email')`, `__('Password')`,
+  `__('Confirm Password')`), y `lang/es.json` solo traduce el título. **Arreglo:** la vista con el diseño del login y los
+  textos en español.
+- **MU5 ✓ código — No se puede editar a un estudiante que se registró con tarjeta de identidad y ya cumplió 18.**
+  - **Dónde:** el servidor lo permite a propósito mientras trae la cédula (`EstudianteRequest:107-111`). Los formularios lo
+    bloquean con «Con 18 años el documento es la cédula»: `admin/estudiantes.js:1115` (Administrativo) y
+    `admin_general/estudiantes.js:440` (Admin).
+  - **Efecto:** no se le puede cambiar el celular ni el correo hasta que traiga la cédula.
+  - **En la rama:** sigue igual.
+  - **Arreglo:** la misma excepción en los dos formularios (al editar a quien ya tenía TI).
+- **MU6 ✓ código — El Admin no puede registrar a un docente con un pasaporte que tenga letras.**
+  `admin_general/docentes.js:338` pide solo números (de 6 a 12) con cualquier documento, y el servidor acepta letras con
+  pasaporte (`Admin/Docentes/DocenteRequest:28`). **Arreglo:** con PA, letras y números, como el servidor.
+
+### Bajos
+- **Textos que dicen otra cosa que lo que pasa:**
+  - Administrativo › Docentes, al registrar: «Usuario y contraseña inicial: [documento]»
+    (`Admin/Docentes/DocenteController.php:61`). El usuario es el correo.
+  - Admin › Escuelas y carreras: al editar una carrera **Inactiva**, el campo Estado dice «Activo»
+    (`admin_general/programas.js:501`), aunque al guardar sigue inactiva (`:536`).
+  - Admin › Finanzas › Devoluciones: «Todas las devoluciones de los últimos 6 meses» (`finanzas/index.blade.php:165`). La
+    lista trae el último año (`FinanzasService`).
+  - Administrativo › Estudiantes: el plan «lo elige X desde su panel» (`admin/estudiantes.js:741`). La sede también lo
+    elige, desde Matrículas («Elegir el plan por X»).
+  - Administrativo › Contabilidad: el derecho de matrícula «Se paga una vez, antes de empezar clases»
+    (`admin/contabilidad.js:464`). Vence al iniciar clases y no impide entrar (ES27).
+  - Admin › Configuración: «la cuenta queda bloqueada hasta que la desbloquees» (`configuracion/index.blade.php:157`). El
+    bloqueo por intentos se levanta solo a los 15 minutos (`BloqueoService::MINUTOS_INTENTOS`).
+  - Superadmin › Admin de ESAT, al desactivar: «Mientras tanto nadie maneja ESAT» (`superadmin/administradores.js:447`).
+    Sale aunque haya otro Admin activo, y el último no se puede desactivar.
+  - Docente › Asistencia: en un día futuro marcado «No hubo clase», el botón dice «Sí hubo clase: tomar la asistencia»
+    (`docente/asistencia.js:405`). Una clase futura no se registra.
+  - Estudiante › Inicio sin matrícula: «Mientras tanto puedes participar en el foro de tu sede»
+    (`estudiante/dashboard.js:450`). Sin matrícula vigente solo lo lee (`ForoService::participa`).
+  - Estudiante › Aula: «En unos segundos verás aquí las respuestas correctas» (`estudiante/aula.js:403-411`). La página no
+    se actualiza sola al terminar la gracia: hay que recargarla.
+  - Estudiante › Aula: lo del grupo donde repite un módulo sale como «Grupo anterior: Grupo B (repetición)»
+    (`AulaService.php:129`, `aula.js:173, 231`).
+  - Estudiante › Mi carrera: un trabajo que cerró hoy más temprano sigue «Abierto» (`estudiante/programa.js:81, 306`, que
+    compara «AAAA-MM-DD HH:MM» con «AAAA-MM-DD»).
+  - Consulta pública de certificados: si el enlace de descarga venció (30 min), sale el 403 «Esta página es de otro rol o de
+    otra sede» (`errors/403.blade.php:5`). Mejor volver a `/certificados` con «El enlace venció: consulta otra vez».
+  - Admin › Inicio, actividad: lo que hizo un estudiante sale como «Administrativo» (`admin_general/dashboard.js:421`, valor
+    por defecto).
+- **El navegador y el servidor no coinciden:**
+  - el motivo de un reporte del foro deja escribir 500 caracteres (`estudiante/foro.js:287`, `docente/foro.js:320`), y el
+    servidor acepta 255 (`Estudiante/Foro/ReporteRequest:32`);
+  - Mi perfil rechaza un correo con mayúsculas (`ProfileUpdateRequest:48`, `lowercase`) en vez de pasarlo a minúsculas,
+    como hacen los demás formularios (`EstudianteRequest:53`).
+- **Sin confirmación** (un clic y queda hecho):
+  - Administrativo: «Dejar de ofrecer» una carrera (`admin/programas.js:309`), activar o desactivar un docente
+    (`admin/docentes.js:428`), finalizar, reabrir y «Cerrar sin abrir» un grupo (`admin/cursos.js:302, 311`) y quitar una
+    repetición (Calificaciones);
+  - Superadmin: prender o apagar el modo mantenimiento (`superadmin/dashboard.js:54`). La pantalla tampoco dice que el pase
+    del Superadmin dura 12 horas.
+- **Otros:**
+  - Administrativo › Docentes no tiene «Restablecer clave»: solo el Admin (`general.docentes.clave`,
+    `routes/web.php:250`). Para los estudiantes la sede sí la tiene.
+  - Calificaciones: «Escribirle» por la habilitación va al celular del estudiante aunque sea menor
+    (`admin/calificaciones.js:462`). En cobros y comunicados va a su contacto de emergencia.
+  - «CC» escrito a mano antes del documento del docente: en la ficha de Asistencia (`admin/asistencia.js:553`) y en los
+    egresos de nómina de Contabilidad (`admin/contabilidad.js:554, 834`). Un docente con CE, PA o PPT sale con CC.
+  - Estudiante › Mis documentos sube a `/estudiante/documentos/…` escrito a mano (`estudiante/documentos.js:44`), no con
+    `route()`: falla si la app se sirve en una subcarpeta.
+  - Sitio: las 41 páginas de carrera tienen «Inscribirme en línea» (`paginas/partes/hero.blade.php:22`,
+    `barra.blade.php:8`). Si la carrera no está abierta a inscripción (En aprobación, sin malla o sin sede), el formulario
+    abre sin carrera elegida y no dice por qué (`InscripcionController:36-43`).
+- **Documentación:** CLAUDE.md dice que «Por matricular» incluye a los retirados y graduados que vuelven. La pantalla muestra
+  solo a quien nunca se matriculó (`admin/matriculas.js:7-8`, a propósito); a los que vuelven se les matricula con el
+  asistente de nueva matrícula.
+
+**Para decidir con el usuario:**
+- si la sede puede restablecer la clave de un docente;
+- qué muestra la página de una carrera que todavía no abre inscripciones (sin el botón, o con «Todavía no abre
+  inscripciones»);
+- cuáles de las acciones sin confirmación deben pedirla.
+
 ## Orden sugerido
 
 1. ~~**C1–C5**, cada uno con su prueba.~~ Hecho y fusionado en `develop` (PR #42). **Falta pasarlo a `main`.**
@@ -1496,3 +1617,5 @@ peso del Aula, calificar, responder, otro intento, pedir corrección y editar un
    "Corrección y reauditoría" y la CSP (ES20).
 10. **Auditoría general (§13, 02-12-2026):** primero AG1 (regresión del Docente), AG2 (dependencias) y AG3–AG4
     (dinero y notas); luego los medios AG5–AG20 y, antes de publicar, los bajos de cuentas, publicación y sitio.
+11. **Revisión del manual de usuario (§14, 14-12-2026):** antes, fusionar `feat/auditoria-general` (AG21 sigue en
+    `develop`). Luego MU1 y MU4 (los ve cualquiera), MU2 y MU3; después MU5, MU6 y los textos.
