@@ -1,10 +1,6 @@
 @extends('layouts.app')
 
-{{-- Inicio del sitio público. El contenido es el que ya tenía la página: beneficios, áreas,
-     nuevas carreras, convenios y convocatorias. Escuelas, programas y sedes salen de
-     config/sitio.php, y las cifras de la barra se cuentan de esos mismos datos (escuelas,
-     programas y sedes) más los municipios de Convenios: no hay cifras inventadas. Faltan, por
-     parte de ESAT, estudiantes activos y egresados, y una foto por sede. --}}
+{{-- El panel define el catálogo. Contacto y sedes institucionales se mantienen en config/sitio.php. --}}
 
 @push('styles')
     <link rel="preload" as="image" href="{{ asset('assets/img/imagenhero1.webp') }}"
@@ -40,7 +36,7 @@
 
             <div class="ini-hero-texto">
                 <h1 data-revelar>Tu futuro empieza con la <span class="resalte">formación correcta</span></h1>
-                <p class="ini-hero-sub" data-revelar data-retraso="0.12">Formación técnica certificada, práctica desde el primer día y con proyección real. {{ ucfirst($letras(count($escuelas))) }} escuelas, {{ $sedes }} sedes, un mismo propósito: que crezcas en lo que te apasiona.</p>
+                <p class="ini-hero-sub" data-revelar data-retraso="0.12">Formación técnica certificada, práctica desde el primer día y con proyección real. @if ($escuelas){{ ucfirst($letras(count($escuelas))) }} {{ count($escuelas) === 1 ? 'escuela' : 'escuelas' }}, {{ $sedes }} sedes, un mismo propósito: que crezcas en lo que te apasiona.@endif</p>
                 <div class="ini-hero-acciones" data-revelar data-retraso="0.22">
                     <a href="#escuelas" class="btn btn-accent btn-lg">
                         Ver programas técnicos
@@ -138,7 +134,7 @@
                     <div class="ini-area-cuerpo">
                         <span class="ini-area-icono"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-tool"/></svg></span>
                         <h3>Programas Técnicos</h3>
-                        <p>{{ ucfirst($letras(count($escuelas))) }} escuelas de programas técnicos laborales con salida directa a la salud humana y animal, la ingeniería, la gastronomía y el turismo, los negocios, la seguridad, el arte y los idiomas.</p>
+                        <p>Explora las carreras de ESAT y consulta la duración, la modalidad y las jornadas de cada programa.</p>
                         <a href="#escuelas" class="ini-area-enlace">Explorar programas <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg></a>
                     </div>
                 </article>
@@ -161,8 +157,8 @@
     <section class="ini-escuelas" id="escuelas">
         <div class="section-inner">
             <div class="section-head es-dividida" data-revelar>
-                <h2>{{ count($escuelas) }} escuelas, {{ $totalProgramas }} programas técnicos</h2>
-                <p>Elige tu escuela y entra directo al programa que te interesa.</p>
+                <h2>{{ $totalProgramas ? count($escuelas).' '.(count($escuelas) === 1 ? 'escuela' : 'escuelas').', '.$totalProgramas.' '.($totalProgramas === 1 ? 'programa técnico' : 'programas técnicos') : 'Consulta nuestra oferta académica' }}</h2>
+                <p>{{ $totalProgramas ? 'Elige tu escuela y entra directo al programa que te interesa.' : 'Escríbenos para conocer las próximas aperturas.' }}</p>
             </div>
 
             <div class="ini-escuelas-grid">
@@ -177,13 +173,13 @@
                             <div class="escuela-cabeza">
                                 <span class="escuela-icono"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $escuela['icono'] }}"/></svg></span>
                                 <div>
-                                    <h3><a href="{{ route('escuelas.' . $escuela['slug']) }}">{{ $escuela['nombre'] }}</a></h3>
+                                    <h3><a href="{{ $urlEscuela($escuela['slug']) }}">{{ $escuela['nombre'] }}</a></h3>
                                     <p>{{ $n }} {{ $n === 1 ? 'programa' : 'programas' }}</p>
                                 </div>
                             </div>
                             <ul class="escuela-programas">
                                 @foreach ($escuela['programas'] as [$nombre, $slug])
-                                    <li><a href="{{ route('programas.' . $slug) }}">
+                                    <li><a href="{{ $urlPrograma($slug) }}">
                                         <span>{{ $nombre }}</span>
                                         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg>
                                     </a></li>
@@ -212,35 +208,35 @@
     {{-- ============ NUEVAS CARRERAS TÉCNICAS ============
          En escritorio la sección se queda fija y las tarjetas pasan en
          horizontal con el scroll; en celular se deslizan con el dedo. --}}
+    @if ($totalProgramas)
     <section class="ini-carreras" id="nuevas-carreras">
         <div class="ini-carreras-fijo" id="carrerasFijo">
             <div class="section-inner ini-carreras-cabeza">
                 <div class="section-head section-head-light" data-revelar>
-                    <h2>Nuevas carreras técnicas</h2>
-                    <p>Doble titulación: un mismo esfuerzo, dos certificaciones.</p>
+                    <h2>Explora nuestras carreras</h2>
+                    <p>Conoce la modalidad y la duración de cada carrera.</p>
                 </div>
             </div>
 
-            <div class="ini-carreras-ventana" id="carrerasVentana" tabindex="0" role="region" aria-label="Nuevas carreras técnicas">
+            <div class="ini-carreras-ventana" id="carrerasVentana" tabindex="0" role="region" aria-label="Explora nuestras carreras">
                 <ul class="ini-carreras-pista" id="carrerasPista">
-                    @foreach ([
-                        ['tecnico-en-robotica', 'Construye y programa las máquinas del futuro.', 'ico-ai', 'ia'],
-                        ['marketing-y-redes-sociales', 'Conecta marcas, crea contenido y genera impacto digital.', 'ico-megaphone', 'marketing'],
-                        ['podologia-y-estetica-de-pies', 'Cuida la salud y la belleza desde la base.', 'ico-belleza', 'pdologia'],
-                        ['asistente-de-medicina-veterinaria', 'Brinda atención y bienestar a nuestros mejores amigos.', 'ico-vet', 'veterinaria'],
-                        ['operacion-y-mantenimiento-de-maquinaria-pesada', 'Maneja tecnología de alto impacto y construye el futuro.', 'ico-tool', 'maquinaria'],
-                        ['servicio-social-y-comunitario', 'Sé agente de cambio y transforma tu comunidad.', 'ico-heart', 'servicio-social'],
-                    ] as [$slug, $texto, $icono, $foto])
-                        @php $titulo = config("contenido.programas.$slug.nombre"); @endphp
+                    @foreach ($catalogo->recientes() as $carrera)
+                        @php
+                            $slug = $carrera['slug'];
+                            $titulo = $carrera['nombre'];
+                            $texto = $carrera['resumen'];
+                            $icono = $carrera['icono'];
+                            $imagen = $foto($carrera['foto_portada'] ?? 'login.webp');
+                        @endphp
                         <li class="carrera">
                             <div class="carrera-foto">
-                                <img src="{{ $img($foto) }}" srcset="{{ $srcset($foto) }}" sizes="(max-width: 600px) 82vw, 380px" alt="" loading="lazy" decoding="async">
+                                <img src="{{ $imagen['src'] }}" @if ($imagen['srcset']) srcset="{{ $imagen['srcset'] }}" @endif sizes="(max-width: 600px) 82vw, 380px" alt="" loading="lazy" decoding="async">
                             </div>
                             <div class="carrera-cuerpo">
                                 <span class="carrera-icono"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $icono }}"/></svg></span>
                                 <h3>{{ $titulo }}</h3>
                                 <p>{{ $texto }}</p>
-                                <a href="{{ route('programas.' . $slug) }}" class="carrera-enlace">
+                                <a href="{{ $urlPrograma($slug) }}" class="carrera-enlace">
                                     Ver el programa
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg>
                                 </a>
@@ -259,6 +255,8 @@
             </div>
         </div>
     </section>
+
+    @endif
 
     {{-- ============ SEDES ============
          Las tarjetas mueven el mapa: al pasar por cada una (o al tocarla)
@@ -392,7 +390,7 @@
                     <span class="ini-novedades-icono"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-mail"/></svg></span>
                     <div>
                         <h2>Novedades académicas</h2>
-                        <p>Recibe convocatorias, fechas de apertura y noticias de las {{ $letras(count($escuelas)) }} escuelas directamente en tu correo.</p>
+                        <p>Recibe convocatorias, fechas de apertura y noticias de nuestras escuelas directamente en tu correo.</p>
                     </div>
                 </div>
                 <div class="ini-novedades-accion">

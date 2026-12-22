@@ -33,7 +33,19 @@ Artisan::command('grupos:estados {--simular}', function (EstadoGruposService $es
     if ($this->option('simular')) {
         \Illuminate\Support\Facades\DB::rollBack();
         $this->comment('Simulación: no se guardó nada.');
+    } else {
+        Configuracion::guardar(EstadoSistemaService::GRUPOS, now()->format('Y-m-d H:i:s'));
     }
 })->purpose('Activa los grupos que llegaron a su inicio y finaliza los que terminaron sin estudiantes vigentes');
 
 Schedule::command('grupos:estados')->dailyAt('00:15');
+
+// Solo conteos. No se presupone que una referencia repetida sea un duplicado real.
+Artisan::command('esat:consistencia', function () {
+    $checks = app(\App\Services\Sistema\ConsistenciaService::class)->conteos();
+    foreach ($checks as $nombre => $cantidad) {
+        $this->line($nombre.' · '.$cantidad);
+    }
+
+    return array_sum($checks) ? 1 : 0;
+})->purpose('Cuenta posibles diferencias de cartera, listas, carreras y horarios sin modificar registros');

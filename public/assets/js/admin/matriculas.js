@@ -668,6 +668,7 @@
             t.setAttribute('aria-selected', t.dataset.tab === tabActual ? 'true' : 'false');
         });
         fiPanel.innerHTML = panelFicha(tabActual);
+        if (tabActual === 'historial' && !actual.historial) cargarHistorial(actual);
 
         // Solo las acciones que aplican a su estado
         document.getElementById('mat-btn-pagar').hidden = !(m.por_pagar > 0) || m.estado === 'anulado';
@@ -695,6 +696,20 @@
         if (!cerrada(m) && m.documentos_pendientes.length) out.push({ nivel: 'media', icono: 'doc', texto: 'Documentos pendientes: ' + m.documentos_pendientes.join(', ') });
         if (m.estado === 'activo' && m.asistencia !== null && m.asistencia < 80) out.push({ nivel: 'media', icono: 'asist', texto: 'Asistencia en ' + m.asistencia + ' %, por debajo del 80 % esperado' });
         return out;
+    }
+
+    function cargarHistorial(m) {
+        if (m.cargandoHistorial) return;
+        m.cargandoHistorial = true;
+        var url = '/admin/matriculas/' + m.id + '/historial' + (m.antes ? '?antes=' + m.antes : '');
+        enviar('GET', url).then(function (r) {
+            m.historial = (m.historial || []).concat(r.historial);
+            m.antes = r.antes;
+            if (actual === m && tabActual === 'historial') fiPanel.innerHTML = panelFicha('historial');
+        }).catch(function (err) {
+            if (actual === m && tabActual === 'historial' && !m.historial) fiPanel.innerHTML = '<button type="button" class="mat-btn mat-btn-ghost" data-mas-historial>Volver a cargar</button>';
+            toast(err.message);
+        }).finally(function () { m.cargandoHistorial = false; });
     }
 
     function panelFicha(tab) {
@@ -813,6 +828,7 @@
         }
 
         if (tab === 'historial') {
+            if (!m.historial) return '<p class="mat-campo-ayuda" role="status">Cargando movimientos…</p>';
             html += m.historial.length
                 ? '<ul class="mat-historial">' + m.historial.map(function (h) {
                     return '<li class="mat-hist-item is-' + esc(h.accion) + '"><span class="mat-hist-punto" aria-hidden="true"></span><div>' +
@@ -820,6 +836,7 @@
                         '<div class="mat-hist-meta">' + fmtFecha(h.fecha) + ' · ' + esc(h.fecha.slice(11)) + ' · ' + esc(h.quien) + '</div></div></li>';
                 }).join('') + '</ul>'
                 : '<p class="mat-campo-ayuda">Todavía no hay movimientos registrados en esta matrícula.</p>';
+            if (m.antes) html += '<button type="button" class="mat-btn mat-btn-ghost" data-mas-historial>Ver movimientos anteriores</button>';
         }
         return html;
     }
@@ -929,7 +946,18 @@
             '</span></label>';
     }
 
-    function mostrarAccion(tipo, pagoId) {
+    var operacionPago;
+    function mostrarAccion(tipo, pagoId, cargado) {
+        if (!cargado && (tipo === 'grupo' || (tipo === 'estado' && actual.estado === 'aplazado'))) {
+            var origen = actual;
+            return enviar('GET', '/admin/matriculas/' + origen.id + '/destinos').then(function (r) {
+                if (actual !== origen || fichaFoot.hidden) return;
+                if (r.grupo_id !== origen.grupo_id || r.estado !== origen.estado) return toast('La matrícula cambió. Recarga la página.');
+                origen.no_alcanza = r.no_alcanza;
+                mostrarAccion(tipo, pagoId, true);
+            }).catch(function (err) { toast(err.message); });
+        }
+        operacionPago = window.nuevaOperacionPago();
         accionActual = tipo;
         accionPago = pagoId || null;
         fichaEl.hidden = true; fichaFoot.hidden = true; fiTabs.hidden = true;
@@ -1170,6 +1198,7 @@
 
     fichaFoot.addEventListener('click', function (e) { var b = e.target.closest('[data-accion]'); if (b && !b.disabled) mostrarAccion(b.dataset.accion); });
     fiPanel.addEventListener('click', function (e) {
+        if (e.target.closest('[data-mas-historial]')) return cargarHistorial(actual);
         var b = e.target.closest('[data-anular]');
         if (b) mostrarAccion('anular', parseInt(b.dataset.anular));
         if (e.target.closest('[data-descuento]')) mostrarAccion('descuento');
@@ -1225,6 +1254,7 @@
             var ref = document.getElementById('acc-ref').value.trim();
             if (metodo !== 'Efectivo' && !ref) return errorAccion('Escribe la referencia o el número de la transacción.', 'acc-ref');
             peticion = enviar('POST', '/admin/matriculas/' + m.id + '/pagos', {
+                operacion: operacionPago,
                 valor: valor, fecha_pago: fecha, metodo_pago: metodo, referencia: ref, observacion: document.getElementById('acc-obs').value.trim()
             });
             tab = 'pagos';
@@ -1254,7 +1284,13 @@
         if (accionActual === 'grupo') {
             var g = (accionCuerpo.querySelector('input[name="acc-grupo"]:checked') || {}).value;
             if (!g) return errorAccion('Selecciona el grupo nuevo.');
-            peticion = enviar('PATCH', '/admin/matriculas/' + m.id + '/grupo', { curso_id: parseInt(g) });
+            var destino = grupoDe(parseInt(g)), anterior = grupoDe(m.grupo_id);
+            var traslado = { curso_id: destino.id, origen_id: m.grupo_id };
+            if (anterior.jornada !== destino.jornada) {
+                if (!window.confirm('¿Confirmas el cambio de jornada de ' + anterior.jornada + ' a ' + destino.jornada + '?')) return;
+                traslado.jornada_confirmada = destino.jornada;
+            }
+            peticion = enviar('PATCH', '/admin/matriculas/' + m.id + '/grupo', traslado);
         }
         if (accionActual === 'devolucion') {
             var motivoDv = document.getElementById('acc-dev-motivo').value.trim();
@@ -1294,6 +1330,11 @@
                 var gr = (accionCuerpo.querySelector('input[name="acc-grupo-re"]:checked') || {}).value;
                 if (!gr) return errorAccion('Selecciona el grupo al que vuelve.');
                 cuerpo.curso_id = parseInt(gr);
+                var regreso = grupoDe(cuerpo.curso_id), previo = grupoDe(m.grupo_id);
+                if (!previo || previo.jornada !== regreso.jornada) {
+                    if (!window.confirm('¿Confirmas el reintegro en la jornada ' + regreso.jornada + '?')) return;
+                    cuerpo.jornada_confirmada = regreso.jornada;
+                }
             }
             peticion = enviar('PATCH', '/admin/matriculas/' + m.id + '/estado', cuerpo);
         }
@@ -1393,6 +1434,7 @@
 
     /* Paso 1: tarjeta del estudiante elegido */
     document.getElementById('nm-estudiante').addEventListener('change', function (ev) {
+        pintarGrupos();
         var e = pendDe(parseInt(ev.target.value)), card = document.getElementById('nm-est-card');
         if (!e) { card.hidden = true; return; }
         var menor = esMenor(e), ed = edad(e.fecha_nac);
@@ -1410,15 +1452,38 @@
     });
 
     /* Paso 2: grupos del programa elegido */
-    document.getElementById('nm-programa').addEventListener('change', function (ev) {
-        var pid = parseInt(ev.target.value);
+    var avisoJornada = document.getElementById('nm-jornada');
+    var confirmarJornada = document.getElementById('nm-confirmar-jornada');
+    function jornadaSolicitada() {
+        var e = pendDe(parseInt(cbEst.value()));
+        return e && e.inscripcion && e.inscripcion.jornada;
+    }
+    document.getElementById('nm-programa').addEventListener('change', pintarGrupos);
+    avisoJornada.addEventListener('change', function (ev) {
+        pintarListaGrupos(ev.target.checked);
+    });
+    function pintarGrupos() {
+        var jornada = jornadaSolicitada();
+        avisoJornada.hidden = !jornada || !cbProg.value();
+        avisoJornada.innerHTML = avisoJornada.hidden ? '' :
+            '<div class="mat-callout"><strong>Jornada solicitada: ' + esc(jornada) + '</strong>' +
+            '<label class="mat-check"><input type="checkbox"> Mostrar también otras jornadas</label></div>';
+        pintarListaGrupos(false);
+    }
+    function pintarListaGrupos(todas) {
+        var pid = parseInt(cbProg.value()), jornada = jornadaSolicitada();
         var lista = grupos.filter(function (g) { return g.programa_id === pid && paraEmpezar(g); })
             .sort(function (a, b) { return a.codigo.localeCompare(b.codigo); });
-        var conCupo = lista.filter(function (g) { return cuposLibres(g) > 0; });
-        document.getElementById('nm-grupos').innerHTML = lista.length
-            ? lista.map(function (g) { return grupoOpcHTML(g, 'nm-grupo', conCupo.length === 1 && conCupo[0] === g); }).join('')
-            : '<p class="mat-campo-ayuda">Esta carrera no tiene grupos por empezar. Crea uno nuevo en Grupos.</p>';
-    });
+        var preferidos = lista.filter(function (g) { return !jornada || g.jornada === jornada; });
+        var conCupo = preferidos.filter(function (g) { return cuposLibres(g) > 0; });
+        var visibles = todas ? lista : preferidos;
+        var ayuda = !pid ? 'Elige primero la carrera.' :
+            !lista.length ? 'Esta carrera no tiene grupos por empezar. Crea uno nuevo en Grupos.' :
+            jornada && !conCupo.length ? 'No hay grupos con cupo en la jornada ' + jornada + '.' : '';
+        document.getElementById('nm-grupos').innerHTML =
+            (ayuda ? '<p class="mat-campo-ayuda">' + esc(ayuda) + '</p>' : '') +
+            visibles.map(function (g) { return grupoOpcHTML(g, 'nm-grupo', conCupo.length === 1 && conCupo[0] === g); }).join('');
+    }
 
     document.getElementById('nm-pagar').addEventListener('change', function (e) { document.getElementById('nm-pago').hidden = !e.target.checked; });
     document.getElementById('nm-metodos').addEventListener('change', function (e) {
@@ -1432,6 +1497,13 @@
 
     function pintarResumen() {
         var e = pendDe(parseInt(cbEst.value())), g = grupoElegido(), p = programaDe(g.programa_id);
+        var jornada = jornadaSolicitada();
+        confirmarJornada.checked = false;
+        document.getElementById('nm-confirmar-carrera').checked = false;
+        document.getElementById('nm-cambio-carrera').hidden = !e.inscripcion || e.inscripcion.programa_id === g.programa_id;
+        if (e.inscripcion) setTxt('nm-carrera-texto', 'Confirmo el cambio de carrera de ' + e.inscripcion.programa + ' a ' + p.nombre + '.');
+        document.getElementById('nm-cambio').hidden = !jornada || jornada === g.jornada;
+        setTxt('nm-cambio-texto', 'Confirmo el cambio de jornada de ' + jornada + ' a ' + g.jornada + '.');
         var vence = g.inicio > HOY ? g.inicio : HOY;
         document.getElementById('nm-resumen').innerHTML = '<h4>Resumen de la matrícula</h4><div class="mat-info-grid">' +
             dato('Estudiante', esc(nombreCompleto(e)) + ' · ' + fmtDoc(e.documento), true) +
@@ -1496,6 +1568,16 @@
 
         var pagar = document.getElementById('nm-pagar').checked;
         var cuerpo = { estudiante_id: parseInt(cbEst.value()), curso_id: grupoElegido().id, pagar_matricula: pagar };
+        cuerpo.programa_id = grupoElegido().programa_id;
+        cuerpo.jornada_grupo = grupoElegido().jornada;
+        if (!document.getElementById('nm-cambio-carrera').hidden) {
+            if (!document.getElementById('nm-confirmar-carrera').checked) return errorNm('Confirma el cambio de carrera o vuelve para elegir otro grupo.', 'nm-confirmar-carrera');
+            cuerpo.carrera_confirmada = cuerpo.programa_id;
+        }
+        if (!document.getElementById('nm-cambio').hidden) {
+            if (!confirmarJornada.checked) return errorNm('Confirma el cambio de jornada o vuelve para elegir otro grupo.', 'nm-confirmar-jornada');
+            cuerpo.jornada_confirmada = grupoElegido().jornada;
+        }
         if (pagar) {
             cuerpo.fecha_pago = document.getElementById('nm-fecha').value;
             cuerpo.metodo_pago = (modal.querySelector('input[name="nm-met"]:checked') || {}).value;

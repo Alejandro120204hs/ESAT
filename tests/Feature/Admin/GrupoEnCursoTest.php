@@ -137,10 +137,9 @@ class GrupoEnCursoTest extends TestCase
         $m = $this->aplazadaConModulo1();
 
         $this->actingAs($this->admin)->get('/admin/matriculas')->assertOk()
-            ->assertViewHas('matriculas', function ($ms) use ($m) {
-                $bloqueados = (array) $ms->firstWhere('id', $m->id)['no_alcanza'];
-
-                return array_keys($bloqueados) === [$this->agosto->id] && str_contains($bloqueados[$this->agosto->id], 'Normativa');
-            });
+            ->assertViewHas('matriculas', fn ($ms) => !isset($ms->firstWhere('id', $m->id)['no_alcanza']));
+        $bloqueados = $this->getJson("/admin/matriculas/{$m->id}/destinos")->assertOk()->json('no_alcanza');
+        $this->assertSame([$this->agosto->id], array_keys($bloqueados));
+        $this->assertStringContainsString('Normativa', $bloqueados[$this->agosto->id]);
     }
 }

@@ -203,7 +203,11 @@
             body: JSON.stringify(cuerpo)
         }).then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) {
-                if (r.ok) return j;
+                if (r.ok) {
+                    j.version = r.headers.get('X-Version-Grupo');
+                    return j;
+                }
+                if (r.status === 409) throw new Error(j.message || 'Los datos cambiaron. Recarga la página.');
                 var msg;
                 if (r.status === 422 && j.errors) msg = j.errors[Object.keys(j.errors)[0]][0];
                 else if (r.status === 401) msg = 'Tu sesión se cerró. Vuelve a ingresar para guardar.';
@@ -243,10 +247,19 @@
         situacion: situacion
     };
 
+    function guardarVersion(grupoId, campo, url, cuerpo) {
+        var grupo = S.grupos.find(function (g) { return g.id === grupoId; });
+        cuerpo.version = grupo[campo];
+        return enviar(url, cuerpo).then(function (r) {
+            if (r.version !== null) grupo[campo] = Number(r.version);
+            return r;
+        });
+    }
+
     window.DOC_API = {
         /* registros: { estudianteId: {estado: 'presente'|'tarde'|'ausente'|'excusa', motivo} } */
         guardarAsistencia: function (grupoId, fecha, registros) {
-            return enviar(ruta(S.rutas.asistencia, { GRUPO: grupoId }), { fecha: fecha, registros: registros }).then(function (r) {
+            return guardarVersion(grupoId, 'version_asistencia', ruta(S.rutas.asistencia, { GRUPO: grupoId }), { fecha: fecha, registros: registros }).then(function (r) {
                 var limpio = {};
                 Object.keys(registros).forEach(function (id) {
                     var x = registros[id];
@@ -261,7 +274,7 @@
 
         /* "No hubo clase" ese día (con el motivo) y deshacerlo */
         marcarSinClase: function (grupoId, fecha, motivo) {
-            return enviar(ruta(S.rutas.sinClase, { GRUPO: grupoId }), { fecha: fecha, motivo: motivo }).then(function (r) {
+            return guardarVersion(grupoId, 'version_asistencia', ruta(S.rutas.sinClase, { GRUPO: grupoId }), { fecha: fecha, motivo: motivo }).then(function (r) {
                 var g = grupos.filter(function (x) { return x.id === grupoId; })[0];
                 if (g) { g.sinClase = g.sinClase || {}; g.sinClase[fecha] = String(motivo).trim(); }
                 calcular();
@@ -269,7 +282,7 @@
             });
         },
         quitarSinClase: function (grupoId, fecha) {
-            return enviar(ruta(S.rutas.conClase, { GRUPO: grupoId }), { fecha: fecha }).then(function (r) {
+            return guardarVersion(grupoId, 'version_asistencia', ruta(S.rutas.conClase, { GRUPO: grupoId }), { fecha: fecha }).then(function (r) {
                 var g = grupos.filter(function (x) { return x.id === grupoId; })[0];
                 if (g && g.sinClase) delete g.sinClase[fecha];
                 calcular();
@@ -279,7 +292,7 @@
 
         /* notas: { estudianteId: {n: número|null, h: número|null} } — solo las que cambiaron */
         guardarNotas: function (grupoId, moduloId, notas) {
-            return enviar(ruta(S.rutas.notas, { GRUPO: grupoId, MODULO: moduloId }), { notas: notas }).then(function (r) {
+            return guardarVersion(grupoId, 'version_notas', ruta(S.rutas.notas, { GRUPO: grupoId, MODULO: moduloId }), { notas: notas }).then(function (r) {
                 base.notas[grupoId] = base.notas[grupoId] || {};
                 // Las notas del módulo como quedaron guardadas (con el Aula, la del módulo la calcula el servidor)
                 base.notas[grupoId][moduloId] = (r && r.notas) || {};
@@ -290,7 +303,7 @@
 
         /* Cuánto vale el Aula en la nota del módulo: 0, 10, 20, 30, 40 o 50 (01-12-2026) */
         cambiarPeso: function (grupoId, moduloId, peso) {
-            return enviar(ruta(S.rutas.peso, { GRUPO: grupoId, MODULO: moduloId }), { peso: peso, _method: 'PATCH' }).then(function (r) {
+            return guardarVersion(grupoId, 'version_notas', ruta(S.rutas.peso, { GRUPO: grupoId, MODULO: moduloId }), { peso: peso, _method: 'PATCH' }).then(function (r) {
                 var g = grupos.filter(function (x) { return x.id === grupoId; })[0];
                 var m = g && g.modulos.filter(function (x) { return x.id === moduloId; })[0];
                 if (m) m.pesoAula = peso;

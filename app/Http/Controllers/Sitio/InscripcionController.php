@@ -12,7 +12,6 @@ use App\Models\Academico\Programa;
 use App\Models\Sistema\Auditoria;
 use App\Models\User;
 use App\Services\Academico\EstudianteService;
-use App\Support\CatalogoAfiche;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -33,9 +32,8 @@ class InscripcionController extends Controller
     public function index(Request $request): View
     {
         $oferta = self::oferta();
-        // Desde la página de una carrera del sitio llega ?carrera=slug: se elige la de la plataforma con el mismo nombre
-        $nombreSitio = collect(config('sitio.escuelas'))->flatMap(fn ($e) => $e['programas'])->first(fn ($p) => $p[1] === $request->query('carrera'))[0] ?? null;
-        $elegida = $nombreSitio ? collect($oferta)->firstWhere('slug', CatalogoAfiche::clave($nombreSitio)) : null;
+        $slug = $request->query('carrera');
+        $elegida = is_string($slug) ? collect($oferta)->firstWhere('slug', $slug) : null;
 
         return view('inscripcion.index', [
             'datos' => [
@@ -70,7 +68,7 @@ class InscripcionController extends Controller
                 'id'      => $p->id,
                 'nombre'  => $p->nombre,
                 'corto'   => Str::after($p->nombre, 'Técnico Laboral en '),
-                'slug'    => CatalogoAfiche::clave($p->nombre),
+                'slug'    => $p->slug_publico ?? 'carrera-'.$p->id,
                 'escuela' => $p->escuela?->nombre,
                 'sedes'   => $p->sedes->map(fn ($s) => [
                     'id'        => $s->id,

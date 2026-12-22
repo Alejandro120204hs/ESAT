@@ -12,16 +12,20 @@ dos partes:
 
 ## Sitio público
 
+**Actualización del 22-12-2026.** La oferta pública sale de `App\Services\Sitio\CatalogoPublico`.
+La web lista las carreras activas y solo sus escuelas. Para inscripción se requiere además malla y sede.
+Inicio, cabecera, fichas y recomendaciones consultan la misma oferta en cada petición. Las direcciones históricas
+se vincularon una vez con `slug_publico`. Las carreras nuevas usan `/carreras/carrera-{id}` y las escuelas nuevas
+`/escuelas/escuela-{id}`. Crear o editar desde el panel es suficiente. Los archivos de configuración siguientes
+siguen aportando el afiche inicial, las fotos y el contenido editorial original.
+
 - **Datos, no vistas sueltas.** `config/sitio.php`: escuelas (con su foto y sus programas
   `[nombre, slug]`), sedes (las 4 del afiche del 19-11-2026: Sasaima, Guaduas, La Dorada y Marquetalia, con dirección, coordenadas y
   teléfono de WhatsApp de cada una; también forman la cinta de Convenios; **sin sedes de franquicia**: se quitaron
   porque el afiche no las tiene), WhatsApp de ESAT (**312 584 5613**) y **correo** (`esatfranquicia@gmail.com`; los dos los
   dio el usuario el 03-12-2026: salen en la cabecera, el footer, el login y "¿Olvidaste tu contraseña?"; los mismos son el
   teléfono y el correo de la institución por defecto en `Configuracion::INSTITUCION`) y
-  redes (vacías hasta tener las URL reales). `config/contenido.php`: el texto de cada programa
-  (`programas.{slug}`). Header,
-  footer, inicio y subpáginas leen de ahí: un programa o una sede se agrega en esos archivos,
-  no en la vista.
+  redes (vacías hasta tener las URL reales). `config/contenido.php` conserva los textos y galerías de las fichas históricas.
 - **Rutas**: `routes/web.php` genera una ruta por programa (`/{slug}`, nombre `programas.{slug}`),
   y por escuela (`/escuelas/{slug}`, `escuelas.{slug}`), todas a
   `Sitio/PaginaController`. El catálogo es el del afiche "Carreras técnicas" (16-11-2026: 8 escuelas, 41 programas);
@@ -672,6 +676,13 @@ Cada **página** dentro de un rol tiene su propio archivo, no solo cada rol:
   o duración, reabrir un grupo, desactivar un docente con grupos vigentes).
 
 ## Pruebas automáticas
+
+Desde el 22-12-2026, ver también `AUDITORIA-2026-12-21.md` y `tests/Concurrency/mariadb.php` para concurrencia real.
+Los pagos de caja conservan un UUID por formulario. Una referencia no efectiva se contrasta por medio entre recibos
+vigentes. En Matrículas se consultan por separado los destinos y el historial (25 movimientos por petición). La jornada
+se confirma en matrícula, traslado, reintegro y al editar un grupo con matrículas vigentes. Un cambio de carrera
+respecto de la inscripción requiere confirmar el destino. Asistencia y notas usan versiones por grupo en datos.js
+y TransaccionEscritura. Superadmin vigila pagos y grupos por separado. `php artisan esat:consistencia` solo lee conteos.
 
 `php artisan test` (SQLite en memoria, no toca la BD `esat`). `tests/TestCase.php`
 registra `FIELD()` para SQLite. Las reglas de horarios (jornada, tope, cruces,

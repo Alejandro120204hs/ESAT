@@ -787,7 +787,9 @@
     }
 
     /* Paso 1: elegir a quién se le recibe el pago (solo quien debe algo) */
+    var operacionPago;
     function abrirModalPago(matId) {
+        operacionPago = window.nuevaOperacionPago();
         md = { tipo: 'pago', mat: matId || null };
         document.getElementById('pag-md-titulo').textContent = 'Registrar pago';
         abrirModal();
@@ -908,6 +910,7 @@
         // El servidor lo aplica en orden (lo más viejo primero), deja abonado lo que no alcanza y entrega el recibo
         ocupado(true, 'Registrando…');
         enviar('POST', D.matriculasUrl + '/' + m.id + '/pagos', {
+            operacion: operacionPago,
             valor: v, fecha_pago: fecha, metodo_pago: met, referencia: ref || null,
             observacion: document.getElementById('pag-f-obs').value.trim() || null
         }).then(function (j) {

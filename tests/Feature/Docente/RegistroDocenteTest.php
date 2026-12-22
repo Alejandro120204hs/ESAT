@@ -81,6 +81,21 @@ class RegistroDocenteTest extends TestCase
 
     /* ───────────── Asistencia ───────────── */
 
+    public function test_dos_pestanas_no_se_pisan_asistencia_ni_notas(): void
+    {
+        $this->asistencia('2026-10-19', ['presente', 'tarde'])->assertOk()->assertHeader('X-Version-Grupo', '1');
+        $this->postJson($this->urlAsistencia(), ['version' => 0, 'fecha' => '2026-10-19', 'registros' => [
+            $this->laura->estudiante_id => ['estado' => 'ausente'],
+            $this->juan->estudiante_id => ['estado' => 'presente'],
+        ]])->assertStatus(409);
+        $this->assertSame('tarde', Asistencia::where('estudiante_id', $this->juan->estudiante_id)->value('estado'));
+        $this->notas(0, [$this->laura->estudiante_id => ['n' => 4, 'h' => null]])->assertOk()->assertHeader('X-Version-Grupo', '1');
+        $this->postJson($this->urlNotas(0), ['version' => 0, 'notas' => [
+            $this->laura->estudiante_id => ['n' => 1, 'h' => null],
+        ]])->assertStatus(409);
+        $this->assertEquals(4, Calificacion::where('matricula_id', $this->laura->id)->value('nota'));
+    }
+
     public function test_toma_la_asistencia_de_una_clase_y_la_corrige(): void
     {
         $this->asistencia('2026-10-19', ['presente', 'tarde'])

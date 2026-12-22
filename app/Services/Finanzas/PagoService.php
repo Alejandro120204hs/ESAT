@@ -305,11 +305,31 @@ class PagoService
     {
         return DB::transaction(function () use ($matricula, $valor, $datos) {
             Matricula::whereKey($matricula->id)->lockForUpdate()->first();
+            $operacion = $datos['operacion'] ?? null;
+            $ref = trim($datos['referencia'] ?? '');
+            if ($operacion && ($previo = Recaudo::where('operacion', $operacion)->first())) {
+                if ($previo->matricula_id != $matricula->id || $previo->anulado_en
+                    || (float) $previo->valor !== $valor || $previo->metodo_pago !== $datos['metodo_pago']
+                    || (string) $previo->referencia !== $ref || $previo->fecha_pago->toDateString() !== $datos['fecha_pago']
+                    || (string) $previo->observacion !== (string) ($datos['observacion'] ?? '')) {
+                    abort(409, 'Esta operación ya se procesó con otros datos o se anuló. Revisa los recibos.');
+                }
+
+                return $previo;
+            }
+            if ($datos['metodo_pago'] !== 'Efectivo' && $ref !== '') {
+                \App\Models\Institucional\Configuracion::bloquear('referencias_'.$datos['metodo_pago']);
+                if (Recaudo::whereNull('anulado_en')->where('metodo_pago', $datos['metodo_pago'])
+                    ->whereRaw('LOWER(TRIM(referencia)) = ?', [mb_strtolower($ref)])->exists()) {
+                    throw ValidationException::withMessages(['referencia' => 'Ya existe un recibo vigente de ese medio con la misma referencia. Verifica el pago.']);
+                }
+            }
             $cobros = $this->cobrosPorPagar($matricula);
             abort_if($valor <= 0 || $valor > $cobros->sum(fn (Pago $p) => $p->restante()) + 0.001, 422, 'El valor no corresponde a lo que debe.');
 
             $recaudo = $matricula->recaudos()->create([
                 'recibo'         => Pago::siguienteRecibo(),
+                'operacion'      => $operacion,
                 'fecha_pago'     => $datos['fecha_pago'],
                 'valor'          => $valor,
                 'metodo_pago'    => $datos['metodo_pago'],

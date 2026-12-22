@@ -61,9 +61,7 @@ Route::get('/', function () {
 })->name('home');
 
 // ============ SUBPÁGINAS DEL SITIO PÚBLICO ============
-// Una ruta por programa y por escuela, con su nombre de siempre
-// (programas.{slug}, escuelas.{slug}); el contenido sale
-// de config/contenido.php y config/sitio.php.
+// Las direcciones históricas conservan su nombre. El controlador verifica la publicación en BD.
 foreach (array_keys(config('contenido.programas')) as $slug) {
     Route::get('/' . $slug, [PaginaController::class, 'programa'])->defaults('slug', $slug)->name('programas.' . $slug);
 }
@@ -76,6 +74,8 @@ foreach (config('sitio.redirecciones') as $antes => $ahora) {
 }
 
 // ============ ACADEMICO (Breeze) ============
+Route::get('carreras/{slug}', [PaginaController::class, 'programa'])->where('slug', 'carrera-[0-9]+')->name('sitio.carrera');
+Route::get('escuelas/{slug}', [PaginaController::class, 'escuela'])->where('slug', 'escuela-[0-9]+')->name('sitio.escuela');
 // Inscripción en línea (03-12-2026): crea la cuenta del estudiante y su inscripción
 Route::get('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'index'])->name('inscripcion');
 Route::post('inscripcion', [\App\Http\Controllers\Sitio\InscripcionController::class, 'store'])->middleware('throttle:5,1')->name('inscripcion.store');
@@ -150,6 +150,8 @@ Route::middleware(['auth', 'role:admin,admin_general', 'sede.trabajo', 'transacc
     // Panel "Matrículas": programa + grupo, cambio de grupo, estado de la matrícula y pagos
     Route::get('matriculas', [MatriculaController::class, 'index'])->name('matriculas');
     Route::post('matriculas', [MatriculaController::class, 'store'])->name('matriculas.store');
+    Route::get('matriculas/{matricula}/historial', [MatriculaController::class, 'historial'])->name('matriculas.historial');
+    Route::get('matriculas/{matricula}/destinos', [MatriculaController::class, 'destinos'])->name('matriculas.destinos');
     Route::patch('matriculas/{matricula}/grupo', [MatriculaController::class, 'cambiarGrupo'])->name('matriculas.grupo');
     Route::patch('matriculas/{matricula}/estado', [MatriculaController::class, 'cambiarEstado'])->name('matriculas.estado');
     Route::patch('matriculas/{matricula}/descuento', [MatriculaController::class, 'descuento'])->name('matriculas.descuento');

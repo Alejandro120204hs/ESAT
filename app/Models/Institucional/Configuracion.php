@@ -44,7 +44,11 @@ class Configuracion extends Model
      */
     public static function bloquear(string $clave, string $inicial = '0'): self
     {
-        static::query()->insertOrIgnore(['clave' => $clave, 'valor' => $inicial, 'created_at' => now(), 'updated_at' => now()]);
+        // En InnoDB dos INSERT IGNORE sobre la misma clave pueden conservar bloqueos compartidos
+        // y bloquearse al pedir FOR UPDATE. El upsert toma directamente el bloqueo de escritura.
+        static::query()->toBase()->upsert([
+            ['clave' => $clave, 'valor' => $inicial, 'created_at' => now(), 'updated_at' => now()],
+        ], ['clave'], ['clave']);
 
         return static::where('clave', $clave)->lockForUpdate()->firstOrFail();
     }

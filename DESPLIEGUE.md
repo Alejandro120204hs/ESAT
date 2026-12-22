@@ -157,7 +157,17 @@ En el panel del hosting (Configuración de PHP), confirmar:
 
 ---
 
-## 7. La tarea diaria
+## 7. Tareas diarias
+
+El mismo planificador ejecuta `grupos:estados` a las 00:15. Comprobar en Superadmin › Estado del sistema las dos
+horas de última ejecución después de la primera noche. Si alguna supera 26 horas, revisar el cron y los registros.
+La simulación `php artisan grupos:estados --simular` no actualiza el indicador. Ejecutar el comando real a mano
+sí lo actualiza, por lo que conviene volver a comprobarlo después del siguiente ciclo automático.
+
+Al actualizar desde el 22 de diciembre, incluir la migración `2026_12_22_000001_control_concurrencia` y actualizar
+Blade y JavaScript juntos. Recargar las pestañas abiertas antes de seguir registrando pagos, asistencia o notas.
+Para revisar diferencias sin modificar registros usar `php artisan esat:consistencia`. Devuelve 1 cuando hay alertas.
+Revisar las coincidencias antes de decidir sobre datos históricos.
 
 Cada noche la plataforma marca como vencidas las cuotas que pasaron su fecha (`pagos:vencer`, a las 00:10). Las pantallas
 igual lo calculan solas, pero conviene que corra. En el panel del hosting → **Cron jobs**, agregar uno **cada minuto**:

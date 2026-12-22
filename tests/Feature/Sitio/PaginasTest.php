@@ -14,6 +14,13 @@ class PaginasTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        \App\Support\CatalogoAfiche::cargar();
+        \App\Models\Academico\Programa::query()->update(['estado' => 'activo']);
+    }
+
     public function test_cada_programa_tiene_su_pagina_con_su_contenido(): void
     {
         foreach (config('contenido.programas') as $slug => $p) {

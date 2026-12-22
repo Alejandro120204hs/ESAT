@@ -104,7 +104,7 @@ class AuditoriaLogicaTest extends TestCase
         $valor = (int) round((float) $m->pagos()->where('tipo', 'matricula')->value('monto_total') + (float) $this->cuota($m, 1)->monto_total);
         $this->actingAs($this->admin)->postJson("/admin/matriculas/{$m->id}/pagos", ['valor' => $valor, 'fecha_pago' => '2026-10-07', 'metodo_pago' => 'Efectivo'])->assertOk();
 
-        $this->actingAs($this->admin)->patchJson("/admin/matriculas/{$m->id}/grupo", ['curso_id' => $grupoB->id])->assertOk();
+        $this->actingAs($this->admin)->patchJson("/admin/matriculas/{$m->id}/grupo", ['curso_id' => $grupoB->id, 'jornada_confirmada' => $grupoB->jornada])->assertOk();
 
         $this->assertSame('pagado', $this->cuota($m, 1)->estado);
         $this->assertSame('2026-11-10', $this->cuota($m, 1)->fecha_vencimiento->toDateString());
@@ -117,7 +117,7 @@ class AuditoriaLogicaTest extends TestCase
         $grupoC = $this->grupo($this->programa, 'Tarde', $this->docente(), 'activo', '2027-03-01');
         $this->estado($m, ['estado' => 'aplazado', 'fecha' => '2026-10-07', 'motivo' => 'Viaje familiar'])->assertOk();
 
-        $this->estado($m, ['estado' => 'activo', 'fecha' => '2026-10-07', 'curso_id' => $grupoC->id])->assertOk();
+        $this->estado($m, ['estado' => 'activo', 'fecha' => '2026-10-07', 'curso_id' => $grupoC->id, 'jornada_confirmada' => $grupoC->jornada])->assertOk();
 
         $primera = $m->pagos()->where('tipo', 'mensual')->where('estado', '!=', 'anulado')->orderBy('numero_cuota')->first();
         $this->assertSame('2027-03-10', $primera->fecha_vencimiento->toDateString());
