@@ -51,7 +51,16 @@ class AppServiceProvider extends ServiceProvider
                 $msg = "Hola ESAT, quiero información sobre: {$topic}";
                 return 'https://wa.me/' . $number . '?text=' . rawurlencode($msg);
             });
-            $view->with('sitio', config('sitio'));
+            $sitio = config('sitio');
+            if (in_array($view->name(), ['welcome', 'partials.header', 'paginas.escuela', 'paginas.programa'], true)) {
+                $catalogo = \App\Services\Sitio\CatalogoPublico::actual();
+                $sitio['escuelas'] = array_values($catalogo->escuelas);
+                $view->with('catalogo', $catalogo);
+                $view->with('urlPrograma', fn (string $slug) => \Illuminate\Support\Facades\Route::has('programas.'.$slug)
+                    ? route('programas.'.$slug) : route('sitio.carrera', $slug));
+                $view->with('urlEscuela', fn (string $slug) => url('/escuelas/'.$slug));
+            }
+            $view->with('sitio', $sitio);
             // URL de un archivo de public/ con su fecha como versión, para
             // que el navegador no siga usando el viejo después de cambiarlo.
             $view->with('recurso', fn (string $ruta) => asset($ruta) . '?v=' . @filemtime(public_path($ruta)));

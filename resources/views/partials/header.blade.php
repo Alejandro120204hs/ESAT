@@ -1,5 +1,5 @@
 {{-- Cabecera del sitio público. Escuelas y programas
-     salen de config/sitio.php ($sitio), igual que el footer y las páginas. --}}
+     se consultan en el catálogo público de la plataforma. --}}
 @php
     [$waNumero, $waVisible] = $sitio['whatsapp'][0];
 @endphp
@@ -41,10 +41,14 @@
                 <ul>
                     <li><a href="{{ route('home') }}" class="nav-link" @if (request()->routeIs('home')) aria-current="page" @endif>Inicio</a></li>
                     <li>
+                        @if ($sitio['escuelas'])
                         <button type="button" class="nav-link" id="megaTrigger" aria-expanded="false" aria-controls="megamenu">
                             Programas Técnicos
                             <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-chev"/></svg>
                         </button>
+                        @else
+                            <a href="{{ route('home') }}#escuelas" class="nav-link">Programas Técnicos</a>
+                        @endif
                     </li>
                     <li><a href="{{ route('home') }}#areas-formacion" class="nav-link">Cursos Obligatorios en Salud</a></li>
                     <li><a href="#contacto" class="nav-link">Contacto</a></li>
@@ -68,7 +72,7 @@
 
         <div class="megamenu" id="megamenu">
             {{-- Dos paneles: a la izquierda las escuelas (pestañas), a la derecha los programas
-                 de la elegida con su foto. Así el alto no crece con el catálogo (8 escuelas, 41 programas). --}}
+                 de la elegida con su foto. Así el alto no crece con el catálogo. --}}
             <div class="megamenu-panel">
                 <div class="megamenu-cuerpo">
                     <div class="megamenu-escuelas" role="tablist" aria-label="Escuelas" aria-orientation="vertical">
@@ -87,11 +91,11 @@
                             <div class="megamenu-programas">
                                 <div class="megamenu-cabeza">
                                     <h3>{{ $escuela['nombre'] }}</h3>
-                                    <a href="{{ route('escuelas.' . $escuela['slug']) }}" class="megamenu-ver">Ver la escuela <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg></a>
+                                    <a href="{{ $urlEscuela($escuela['slug']) }}" class="megamenu-ver">Ver la escuela <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg></a>
                                 </div>
                                 <ul>
                                     @foreach ($escuela['programas'] as [$nombre, $slug])
-                                        <li><a href="{{ route('programas.' . $slug) }}">{{ $nombre }}</a></li>
+                                        <li><a href="{{ $urlPrograma($slug) }}">{{ $nombre }}</a></li>
                                     @endforeach
                                 </ul>
                             </div>
@@ -133,10 +137,10 @@
             <div class="menu-movil-panel"><div>
                 @foreach ($sitio['escuelas'] as $escuela)
                     <div class="menu-movil-escuela">
-                        <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $escuela['icono'] }}"/></svg><a href="{{ route('escuelas.' . $escuela['slug']) }}">{{ $escuela['nombre'] }}</a></h3>
+                        <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $escuela['icono'] }}"/></svg><a href="{{ $urlEscuela($escuela['slug']) }}">{{ $escuela['nombre'] }}</a></h3>
                         <ul>
                             @foreach ($escuela['programas'] as [$nombre, $slug])
-                                <li><a href="{{ route('programas.' . $slug) }}">{{ $nombre }}</a></li>
+                                <li><a href="{{ $urlPrograma($slug) }}">{{ $nombre }}</a></li>
                             @endforeach
                         </ul>
                     </div>

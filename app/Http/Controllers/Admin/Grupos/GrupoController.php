@@ -37,6 +37,7 @@ class GrupoController extends Controller
         $sedeId = $this->sedeId();
 
         $grupos = Curso::deSede($sedeId)
+            ->withCount(['matriculas as vigentes_count' => fn ($q) => $q->whereIn('estado', \App\Models\Finanzas\Matricula::VIGENTES)])
             ->with(['programa.escuela', 'programa.modulos', 'sesiones', 'historialSesiones', 'cortesModulos', 'docentes', 'estudiantesActivos'])
             ->orderBy('codigo')
             ->get();
@@ -108,6 +109,15 @@ class GrupoController extends Controller
     public function update(GrupoRequest $request, Curso $curso): JsonResponse
     {
         $this->asegurarSede($curso);
+        $anterior = $curso->jornada;
+        $cambio = $anterior !== $request->input('jornada');
+        $afectados = $cambio ? $this->estados->vigentes($curso) : 0;
+        if ($afectados && ($request->input('jornada_anterior') !== $anterior
+            || $request->integer('confirmar_inscritos') !== $afectados)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['jornada' =>
+                "Hay {$afectados} matrículas vigentes. Recarga el grupo y confirma el cambio de jornada.",
+            ]);
+        }
         $programa = Programa::with('escuela')->findOrFail($request->integer('programa_id'));
         [$inicio, $fin] = $request->fechas($programa);
 
@@ -141,7 +151,8 @@ class GrupoController extends Controller
             }
         });
 
-        Auditoria::registrar('editar', $curso, "Editó el {$curso->nombre} ({$curso->codigo}).");
+        $detalle = $cambio ? " Jornada de {$anterior} a {$curso->jornada}. Matrículas vigentes: {$afectados}." : '';
+        Auditoria::registrar('editar', $curso, "Editó el {$curso->nombre} ({$curso->codigo}).".$detalle);
 
         return response()->json(['ok' => true, 'mensaje' => "Se guardaron los cambios del {$curso->nombre} ({$curso->codigo})."]);
     }
@@ -272,6 +283,7 @@ class GrupoController extends Controller
             'cupo_max'         => $c->programa->cupo_grupo,
             // Solo los activos ocupan cupo (aplazados, retirados y graduados lo liberan)
             'inscritos'        => $c->estudiantesActivos->count(),
+            'vigentes'         => $c->vigentes_count,
             'estado'           => $c->estado,
             // Fechas de cada módulo: sugeridas por las horas o fijadas por la administración (vacío sin horario)
             'modulos'          => collect($this->calificaciones->fechasModulos($c))->map(fn ($m, $i) => [

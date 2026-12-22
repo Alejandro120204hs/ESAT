@@ -31,8 +31,10 @@ class PagoController extends Controller
         $r = $this->pagos->registrarPago($matricula, (float) $request->integer('valor'), $request->datosPago());
 
         $valor = $this->pesos($r->valor);
-        Auditoria::registrar('editar', $matricula,
-            "Registró un pago de {$matricula->estudiante->name} por {$valor} ({$r->metodo_pago}, recibo {$r->recibo}): {$this->detalle($r)}.");
+        if ($r->wasRecentlyCreated) {
+            Auditoria::registrar('editar', $matricula,
+                "Registró un pago de {$matricula->estudiante->name} por {$valor} ({$r->metodo_pago}, recibo {$r->recibo}): {$this->detalle($r)}.");
+        }
 
         return response()->json([
             'ok'     => true,

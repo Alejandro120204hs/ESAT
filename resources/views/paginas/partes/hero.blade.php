@@ -25,7 +25,7 @@
                 @else
                     <a href="{{ $wa($hero['tema_wa']) }}" target="_blank" rel="noopener" class="btn btn-accent btn-lg">
                         <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>
-                        Quiero inscribirme
+                        Pedir información
                     </a>
                 @endisset
                 @isset($hero['secundario'])

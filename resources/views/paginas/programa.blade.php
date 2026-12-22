@@ -1,7 +1,6 @@
 @extends('layouts.app')
 
-{{-- Página de un programa técnico. El contenido sale de config/contenido.php
-     (programas.{slug}) y la escuela de config/sitio.php: aquí solo va la forma. --}}
+{{-- El catálogo aporta la oferta real y, cuando existe, la ficha editorial. --}}
 
 @section('title', $programa['titulo_seo'])
 @section('meta_description', $programa['descripcion_seo'])
@@ -10,7 +9,7 @@
 @section('cierre_titulo', $programa['cierre_titulo'])
 @section('cierre_texto', $programa['cierre_texto'])
 @section('cierre_tema', $programa['tema_wa'])
-@section('cierre_boton', 'Quiero inscribirme')
+@section('cierre_boton', 'Pedir información')
 
 @push('styles')
     <link rel="stylesheet" href="{{ $recurso('assets/css/sitio/subpaginas.css') }}">
@@ -20,6 +19,7 @@
 @endpush
 
 @php
+    $inscripcion = $programa['abierta'] ? route('inscripcion', ['carrera' => $slug]) : null;
     [$practicaFoto, $practicaTitulo, $practicaTexto] = $programa['practica'];
     $fotoPractica = $foto($practicaFoto);
 @endphp
@@ -27,16 +27,39 @@
 @section('content')
     @include('paginas.partes.migas', ['migas' => [
         ['Inicio', route('home')],
-        [$escuela['nombre'], route('escuelas.' . $escuela['slug'])],
+        [$escuela['nombre'], $urlEscuela($escuela['slug'])],
         [$programa['nombre'], null],
     ]])
 
-    @include('paginas.partes.hero', ['hero' => ['foto' => $programa['foto_portada'], 'inscribir' => route('inscripcion', ['carrera' => $slug])] + $programa + ['secundario' => ['Ver el programa', '#formacion']]])
+    @include('paginas.partes.hero', ['hero' => ['foto' => $programa['foto_portada'], 'inscribir' => $inscripcion] + $programa + ['secundario' => ['Ver el programa', '#formacion']]])
 
-    @include('paginas.partes.barra', ['antes' => $escuela['nombre'], 'nombre' => $programa['nombre'], 'tema' => $programa['tema_wa'], 'inscribir' => route('inscripcion', ['carrera' => $slug])])
+    @include('paginas.partes.barra', ['antes' => $escuela['nombre'], 'nombre' => $programa['nombre'], 'tema' => $programa['tema_wa'], 'inscribir' => $inscripcion])
 
-    {{-- ============ FORMACIÓN PRÁCTICA ============ --}}
     <section class="sub-formacion" id="formacion">
+        <div class="section-inner sub-formacion-grid">
+            <div class="sub-formacion-cabeza" data-revelar>
+                <h2>Información de la carrera</h2>
+                <p>{{ $programa['resumen'] }}</p>
+            </div>
+            <ul class="sub-competencias" data-revelar="escalonar">
+                @foreach ([['ico-building', 'Sedes', $programa['sedes']], ['ico-cert', 'Jornadas', $programa['jornadas']]] as [$icono, $titulo, $datos])
+                    @if ($datos)
+                        <li>
+                            <span class="sub-competencia-nodo"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $icono }}"/></svg></span>
+                            <div><h3>{{ $titulo }}</h3><p>{{ implode(' · ', $datos) }}</p></div>
+                        </li>
+                    @endif
+                @endforeach
+                @unless ($programa['abierta'])
+                    <li><div><p>Las inscripciones en línea aún no están disponibles para esta carrera.</p></div></li>
+                @endunless
+            </ul>
+        </div>
+    </section>
+
+    @if ($programa['editorial'])
+    {{-- ============ FORMACIÓN PRÁCTICA ============ --}}
+    <section class="sub-formacion">
         <div class="section-inner sub-formacion-grid">
             <div class="sub-formacion-cabeza" data-revelar>
                 <h2>{{ $programa['formacion'][0] }}</h2>
@@ -122,6 +145,7 @@
         </section>
     @endif
 
+    @endif
     @include('paginas.partes.respaldo')
 
     {{-- ============ MÁS PROGRAMAS DE LA ESCUELA ============ --}}
@@ -130,7 +154,7 @@
             <div class="section-inner">
                 <div class="sub-otros-cabeza" data-revelar>
                     <h2>Más programas de la {{ $escuela['nombre'] }}</h2>
-                    <a href="{{ route('escuelas.' . $escuela['slug']) }}" class="btn btn-outline">
+                    <a href="{{ $urlEscuela($escuela['slug']) }}" class="btn btn-outline">
                         Ver la escuela
                         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg>
                     </a>
@@ -139,7 +163,7 @@
                     @foreach ($hermanos as $o)
                         @php $fo = $foto($o['foto_portada']); @endphp
                         <li>
-                            <a href="{{ route('programas.' . $o['slug']) }}" class="sub-otro">
+                            <a href="{{ $urlPrograma($o['slug']) }}" class="sub-otro">
                                 <span class="sub-otro-foto">
                                     @if ($fo)
                                         <img src="{{ $fo['src'] }}" @if ($fo['srcset']) srcset="{{ $fo['srcset'] }}" sizes="160px" @endif alt="" loading="lazy" decoding="async">

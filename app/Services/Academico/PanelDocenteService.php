@@ -490,6 +490,8 @@ class PanelDocenteService
 
         return [
             'id'           => $curso->id,
+            'version_asistencia' => (int) $curso->version_asistencia,
+            'version_notas' => (int) $curso->version_notas,
             'codigo'       => $curso->codigo,
             'nombre'       => $curso->nombre,
             'programa'     => $curso->programa->nombre,

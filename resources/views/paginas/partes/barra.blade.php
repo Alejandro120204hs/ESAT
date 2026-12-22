@@ -11,7 +11,7 @@
         @else
             <a href="{{ $wa($tema) }}" target="_blank" rel="noopener" class="btn btn-accent btn-sm">
                 <svg class="ico-relleno" viewBox="0 0 448 512" aria-hidden="true"><use href="#ico-whatsapp"/></svg>
-                Quiero inscribirme
+                Pedir información
             </a>
         @endisset
     </div>

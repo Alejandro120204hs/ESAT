@@ -36,14 +36,25 @@ class MatriculaService
      * las clases). Si $pagoMatricula trae datos, lo registra pagado de una vez.
      * El plan de pago (mensual o por periodo) lo elige después el estudiante desde su panel.
      */
-    public function matricular(User $estudiante, Curso $grupo, ?array $pagoMatricula): Matricula
+    public function matricular(User $estudiante, Curso $grupo, ?array $pagoMatricula, ?string $jornadaConfirmada = null, ?int $carreraConfirmada = null): Matricula
     {
-        return DB::transaction(function () use ($estudiante, $grupo, $pagoMatricula) {
+        return DB::transaction(function () use ($estudiante, $grupo, $pagoMatricula, $jornadaConfirmada, $carreraConfirmada) {
             // Dos clics o dos personas a la vez: el segundo espera y ve la matrícula que creó el primero
             $this->bloquearEstudiante($estudiante->id);
             $this->asegurarSinVigente($estudiante->id);
-            $this->asegurarCupo($grupo);
+            $grupo = $this->asegurarCupo($grupo);
             $this->asegurarAlcance($grupo);
+
+            $inscripcion = Inscripcion::where('estudiante_id', $estudiante->id)
+                ->where('estado', 'pendiente')->lockForUpdate()->first();
+            if ($inscripcion && $inscripcion->programa_id != $grupo->programa_id && $carreraConfirmada != $grupo->programa_id) {
+                throw ValidationException::withMessages(['curso_id' => 'Confirma el cambio de carrera en el resumen o elige la carrera solicitada.']);
+            }
+            if ($inscripcion && $inscripcion->jornada !== $grupo->jornada && $jornadaConfirmada !== $grupo->jornada) {
+                throw ValidationException::withMessages(['curso_id' =>
+                    "Solicitó la jornada {$inscripcion->jornada}. Confirma el cambio a {$grupo->jornada} en el resumen o elige otro grupo.",
+                ]);
+            }
 
             $matricula = Matricula::create([
                 'codigo'        => Matricula::siguienteCodigo(),
@@ -58,8 +69,7 @@ class MatriculaService
             ]);
             $this->abrirPaso($matricula, $grupo->id, today());
             // La inscripción en línea que esperaba esta matrícula queda atendida (03-12-2026)
-            Inscripcion::where('estudiante_id', $estudiante->id)->where('estado', 'pendiente')
-                ->update(['estado' => 'matriculada', 'atendido_por' => auth()->id(), 'atendido_en' => now()]);
+            $inscripcion?->update(['estado' => 'matriculada', 'atendido_por' => auth()->id(), 'atendido_en' => now()]);
             $estudiante->cursosComoEstudiante()->syncWithoutDetaching([$grupo->id]);
             // Vuelve a estudiar: si su cuenta se desactivó al irse, entra otra vez a su panel
             if (! $estudiante->activo) {
@@ -79,7 +89,15 @@ class MatriculaService
     public function cambiarGrupo(Matricula $matricula, Curso $nuevo): void
     {
         DB::transaction(function () use ($matricula, $nuevo) {
-            $this->asegurarCupo($nuevo);
+            $origen = $matricula->curso_id;
+            $matricula = $this->bloquearMatricula($matricula);
+            if ($matricula->estado !== 'activo' || $matricula->curso_id != $origen || $nuevo->id == $origen) {
+                abort(409, 'La matrícula cambió. Recarga la ficha antes de trasladar al estudiante.');
+            }
+            $nuevo = $this->asegurarCupo($nuevo);
+            if ($nuevo->programa_id != $matricula->programa_id || $nuevo->sede_id != $matricula->sede_id) {
+                throw ValidationException::withMessages(['curso_id' => 'Elige otro grupo de la misma carrera y sede.']);
+            }
             $this->asegurarAlcance($nuevo, $matricula, true);
             // El historial queda: en el grupo viejo cuenta hasta hoy y en el nuevo desde hoy. Si hoy el grupo viejo ya tuvo
             // clase (empezó antes del cambio), ese día también le cuenta allá: si no, perdía la clase a la que fue
@@ -302,15 +320,21 @@ class MatriculaService
     }
 
     /** Revisa el cupo con el grupo bloqueado: dos matrículas al tiempo no pueden pasarse del cupo. */
-    private function asegurarCupo(Curso $grupo): void
+    private function asegurarCupo(Curso $grupo): Curso
     {
+        $original = $grupo;
         $grupo = Curso::whereKey($grupo->id)->lockForUpdate()->firstOrFail();
+        if ($original->programa_id != $grupo->programa_id || $original->sede_id != $grupo->sede_id
+            || $original->jornada !== $grupo->jornada || $original->fecha_inicio != $grupo->fecha_inicio) {
+            abort(409, 'Los datos del grupo cambiaron. Recarga la página y vuelve a elegirlo.');
+        }
         if ($grupo->cerrado()) {
             throw ValidationException::withMessages(['curso_id' => $grupo->motivoCerrado()]);
         }
         if ($grupo->cuposLibres() <= 0) {
             throw ValidationException::withMessages(['curso_id' => "El {$grupo->nombre} ({$grupo->codigo}) ya no tiene cupos libres."]);
         }
+        return $grupo;
     }
 
     /* ── Historial de grupos (matricula_grupos, 27-11-2026) ── */

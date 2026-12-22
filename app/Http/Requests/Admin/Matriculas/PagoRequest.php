@@ -31,6 +31,7 @@ class PagoRequest extends FormRequest
     {
         return [
             'valor'       => ['required', 'integer', 'min:1'],
+            'operacion'   => ['nullable', 'uuid'],
             'fecha_pago'  => ['required', 'date', 'before_or_equal:today'],
             'metodo_pago' => ['required', Rule::in(Pago::METODOS)],
             'referencia'  => ['nullable', 'required_unless:metodo_pago,Efectivo', 'string', 'max:60'],
@@ -49,6 +50,9 @@ class PagoRequest extends FormRequest
                 $v->errors()->add('valor', 'La matrícula está anulada: no recibe pagos.');
                 return;
             }
+            if ($this->filled('operacion') && $m->recaudos()->where('operacion', $this->input('operacion'))->exists()) {
+                return; // El servicio contrasta el reintento incluso si ya se pagó todo.
+            }
             $debe = (int) round(app(PagoService::class)->cobrosPorPagar($m)->sum(fn (Pago $p) => $p->restante()));
             if ($debe <= 0) {
                 $v->errors()->add('valor', 'Esta matrícula no tiene nada pendiente por pagar.');
@@ -60,7 +64,7 @@ class PagoRequest extends FormRequest
 
     public function datosPago(): array
     {
-        return $this->safe()->only(['fecha_pago', 'metodo_pago', 'referencia', 'observacion']);
+        return $this->safe()->only(['operacion', 'fecha_pago', 'metodo_pago', 'referencia', 'observacion']);
     }
 
     public function attributes(): array

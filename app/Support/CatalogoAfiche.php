@@ -23,23 +23,26 @@ class CatalogoAfiche
     {
         $creadas = ['escuelas' => 0, 'carreras' => 0];
         $existentes = Programa::pluck('nombre')->map(fn ($n) => self::clave($n))->all();
+        $vinculados = Programa::whereNotNull('slug_publico')->pluck('slug_publico')->flip();
 
         foreach (config('sitio.escuelas') as $e) {
-            $escuela = Escuela::where('nombre', $e['corto'])->first();
+            $escuela = Escuela::where('slug_publico', $e['slug'])->first() ?? Escuela::where('nombre', $e['corto'])->first();
             if (! $escuela) {
                 $escuela = Escuela::create(['nombre' => $e['corto'], 'sigla' => Escuela::siglaLibre($e['corto'])]);
+                $escuela->forceFill(['slug_publico' => $e['slug']])->save();
                 $creadas['escuelas']++;
             }
-            foreach ($e['programas'] as [$nombre]) {
-                if (in_array(self::clave($nombre), $existentes, true)) {
+            foreach ($e['programas'] as [$nombre, $slug]) {
+                if ($vinculados->has($slug) || in_array(self::clave($nombre), $existentes, true)) {
                     continue;
                 }
-                Programa::create([
+                $programa = Programa::create([
                     'escuela_id' => $escuela->id, 'codigo' => self::codigo($escuela), 'nombre' => self::PREFIJO.$nombre,
                     'nivel' => 'Técnico Laboral', 'modalidad' => 'Presencial', 'horas' => 0, 'jornadas' => [], 'cupo_grupo' => 0,
                     'precio_total' => 0, 'matricula' => 0, 'duracion_meses' => 0, 'tipo_periodo' => 'semestre', 'duracion_periodos' => 0,
                     'estado' => 'en_aprobacion',
                 ]);
+                $programa->forceFill(['slug_publico' => $slug])->save();
                 $existentes[] = self::clave($nombre);
                 $creadas['carreras']++;
             }

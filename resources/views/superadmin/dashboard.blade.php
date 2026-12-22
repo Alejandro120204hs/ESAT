@@ -22,7 +22,7 @@
         return $b.' bytes';
     };
     $etiqueta = ['bien' => 'Bien', 'aviso' => 'Revisar', 'mal' => 'Falta'];
-    $bloques = [$d['correo']['estado'], $d['tarea']['estado'], $d['errores']['estado'], $d['espacio']['estado'], $d['configuracion']['estado']];
+    $bloques = [$d['correo']['estado'], $d['tarea']['estado'], $d['grupos']['estado'], $d['errores']['estado'], $d['espacio']['estado'], $d['configuracion']['estado']];
     $porRevisar = count(array_filter($bloques, fn ($e) => $e !== 'bien'));
 @endphp
 
@@ -64,7 +64,7 @@
         {{-- Tarea diaria --}}
         <section class="app-panel sis-card">
             <header class="sis-card-head">
-                <h2>Tarea diaria</h2>
+                <h2>Tarea diaria de pagos</h2>
                 <span class="sis-tag is-{{ $d['tarea']['estado'] }}">{{ $etiqueta[$d['tarea']['estado']] }}</span>
             </header>
             <p class="sis-texto">{{ $d['tarea']['texto'] }}</p>
@@ -74,7 +74,19 @@
             </dl>
         </section>
 
-        {{-- Espacio --}}
+        <section class="app-panel sis-card">
+            <header class="sis-card-head">
+                <h2>Estados de grupos</h2>
+                <span class="sis-tag is-{{ $d['grupos']['estado'] }}">{{ $etiqueta[$d['grupos']['estado']] }}</span>
+            </header>
+            <p class="sis-texto">{{ $d['grupos']['texto'] }}</p>
+            <dl class="sis-datos">
+                <div><dt>Qué hace</dt><dd>Activa y finaliza grupos a las 00:15</dd></div>
+                <div><dt>Última vez</dt><dd>{{ $d['grupos']['ultima'] ?? 'Nunca' }}</dd></div>
+            </dl>
+        </section>
+
+        {{-- Espacio --}
         <section class="app-panel sis-card">
             <header class="sis-card-head">
                 <h2>Espacio</h2>

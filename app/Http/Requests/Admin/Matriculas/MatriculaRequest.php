@@ -32,6 +32,10 @@ class MatriculaRequest extends FormRequest
         return [
             'estudiante_id'   => ['required', 'integer'],
             'curso_id'        => ['required', 'integer'],
+            'jornada_confirmada' => ['nullable', 'string', 'max:60'],
+            'carrera_confirmada' => ['nullable', 'integer'],
+            'programa_id' => ['nullable', 'integer'],
+            'jornada_grupo' => ['nullable', 'string', 'max:60'],
             'pagar_matricula' => ['boolean'],
             'fecha_pago'      => ['exclude_unless:pagar_matricula,true', 'required', 'date', 'before_or_equal:today'],
             'metodo_pago'     => ['exclude_unless:pagar_matricula,true', 'required', Rule::in(Pago::METODOS)],

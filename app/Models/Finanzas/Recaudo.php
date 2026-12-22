@@ -23,6 +23,7 @@ class Recaudo extends Model
         'referencia',
         'observacion',
         'registrado_por',
+        'operacion',
         'anulado_en',
         'anulado_por',
         'motivo_anulacion',
