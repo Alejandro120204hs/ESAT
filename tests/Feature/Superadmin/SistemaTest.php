@@ -50,6 +50,16 @@ class SistemaTest extends TestCase
         $this->assertFalse(app()->maintenanceMode()->active());
     }
 
+    public function test_la_simulacion_no_oculta_un_fallo_del_cron_de_grupos(): void
+    {
+        $estado = app(EstadoSistemaService::class);
+        Artisan::call('grupos:estados', ['--simular' => true]);
+        $this->assertSame('mal', $estado->tarea(now(), EstadoSistemaService::GRUPOS)['estado']);
+        Artisan::call('grupos:estados');
+        $this->assertSame('bien', $estado->tarea(now(), EstadoSistemaService::GRUPOS)['estado']);
+        $this->assertSame('aviso', $estado->tarea(now()->addDays(2), EstadoSistemaService::GRUPOS)['estado']);
+    }
+
     public function test_la_tarea_diaria_deja_su_hora_y_el_tablero_la_lee(): void
     {
         Carbon::setTestNow('2026-12-02 00:10:00');
@@ -79,6 +89,14 @@ class SistemaTest extends TestCase
 
     public function test_modo_mantenimiento_deja_entrar_solo_al_superadmin_con_su_pase(): void
     {
+        // Artisan también escribe framework/maintenance.php aun con el controlador de caché.
+        $temporal = sys_get_temp_dir().'/esat-mantenimiento-'.bin2hex(random_bytes(12));
+        mkdir($temporal.'/framework', 0700, true);
+        app()->useStoragePath($temporal);
+        $this->beforeApplicationDestroyed(function () use ($temporal) {
+            rmdir($temporal.'/framework');
+            rmdir($temporal);
+        });
         $r = $this->actingAs($this->superadmin)->postJson('/superadmin/sistema/mantenimiento', ['activo' => true])->assertOk();
         $this->assertTrue(app()->maintenanceMode()->active());
         $pase = $r->json('bypass');

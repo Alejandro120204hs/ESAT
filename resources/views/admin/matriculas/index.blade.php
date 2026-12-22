@@ -339,6 +339,8 @@
                 </div>
                 <div class="mat-field">
                     <span class="mat-lbl">Grupo *</span>
+                    <div id="nm-jornada" aria-live="polite" hidden></div>
+                    <div id="nm-jornada" aria-live="polite" hidden></div>
                     <div class="mat-opciones" id="nm-grupos" role="radiogroup" aria-label="Grupo"></div>
                 </div>
             </section>
@@ -346,6 +348,24 @@
             {{-- Paso 3: Confirmación y derecho de matrícula --}}
             <section class="mat-mstep" data-step="3">
                 <div class="mat-resumen" id="nm-resumen"></div>
+                <div id="nm-cambio-carrera" hidden>
+                    <label class="mat-check mat-callout mat-callout-aviso">
+                        <input type="checkbox" id="nm-confirmar-carrera">
+                        <span id="nm-carrera-texto"></span>
+                    </label>
+                </div>
+                <div id="nm-cambio" hidden>
+                    <label class="mat-check mat-callout mat-callout-aviso">
+                        <input type="checkbox" id="nm-confirmar-jornada">
+                        <span id="nm-cambio-texto"></span>
+                    </label>
+                </div>
+                <div id="nm-cambio" hidden>
+                    <label class="mat-check mat-callout mat-callout-aviso">
+                        <input type="checkbox" id="nm-confirmar-jornada">
+                        <span id="nm-cambio-texto"></span>
+                    </label>
+                </div>
                 <label class="mat-check" id="nm-pagar-wrap">
                     <input type="checkbox" id="nm-pagar">
                     <span id="nm-pagar-txt">Ya pagó el derecho de matrícula</span>

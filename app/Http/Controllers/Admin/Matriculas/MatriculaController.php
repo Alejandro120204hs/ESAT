@@ -27,7 +27,6 @@ use App\Services\Academico\MatriculaService;
 use App\Services\Finanzas\PagoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -65,9 +64,6 @@ class MatriculaController extends Controller
             ])
             ->latest('id')->get();
 
-        $historial = Auditoria::with('usuario')->where('entidad_tipo', 'Matricula')
-            ->whereIn('entidad_id', $matriculas->pluck('id'))->latest('id')->get()->groupBy('entidad_id');
-
         $grupos = Curso::deSede($sedeId)->with(['programa.escuela', 'sesiones', 'docentes'])
             ->withCount('estudiantesActivos')->orderBy('codigo')->get();
 
@@ -81,20 +77,13 @@ class MatriculaController extends Controller
         // Inscripciones en línea que esperan matrícula (03-12-2026)
         $inscripciones = Inscripcion::where('sede_id', $sedeId)->where('estado', 'pendiente')->with('programa')->get()->keyBy('estudiante_id');
 
-        $vista = $matriculas->map(fn (Matricula $m) => $this->matriculaParaVista($m, $historial->get($m->id, collect())))->values();
+        $vista = $matriculas->map(fn (Matricula $m) => $this->matriculaParaVista($m))->values();
         // Paz y salvo: se mira lo que debe la persona en todas sus matrículas, no solo en una
         $deudas  = $vista->groupBy('estudiante_id')->map(fn ($ms) => $ms->sum('por_pagar'));
         $sinPlan = $vista->filter(fn ($m) => in_array($m['estado'], Matricula::VIGENTES, true) && ! $m['plan_pago'])->pluck('estudiante_id')->flip();
-        // Grupos de su carrera que no le sirven a quien ya venía estudiando (reintegro o cambio de grupo), con la razón:
-        // la misma regla que revisa MatriculaService al guardar
-        $servicio = app(MatriculaService::class);
-        $noAlcanza = $matriculas->filter(fn (Matricula $m) => in_array($m->estado, Matricula::VIGENTES, true))
-            ->mapWithKeys(fn (Matricula $m) => [$m->id => (object) $grupos->where('programa_id', $m->programa_id)->reject(fn (Curso $c) => $c->cerrado())
-                ->mapWithKeys(fn (Curso $c) => [$c->id => $servicio->noAlcanza($c, $m, $m->estado === 'activo')])->filter()->all()]);
         $vista   = $vista->map(fn ($m) => $m + [
             'deuda_estudiante' => (int) $deudas[$m['estudiante_id']],
             'sin_plan_vigente' => $sinPlan->has($m['estudiante_id']),
-            'no_alcanza'       => $noAlcanza->get($m['id'], (object) []),
         ]);
 
         return view('admin.matriculas.index', [
@@ -114,14 +103,50 @@ class MatriculaController extends Controller
         ]);
     }
 
+    public function historial(Matricula $matricula): JsonResponse
+    {
+        abort_unless($matricula->sede_id === $this->sedeId(), 404);
+        $filas = Auditoria::with('usuario')->where('entidad_tipo', 'Matricula')
+            ->where('entidad_id', $matricula->id)
+            ->when(request()->integer('antes'), fn ($q, $id) => $q->where('id', '<', $id))
+            ->latest('id')->limit(26)->get();
+
+        return response()->json([
+            'antes' => $filas->count() > 25 ? $filas[24]->id : null,
+            'historial' => $filas->take(25)->map(fn (Auditoria $a) => [
+                'fecha' => $a->created_at->format('Y-m-d H:i'),
+                'accion' => $a->accion,
+                'texto' => $a->descripcion,
+                'quien' => $a->usuario?->name ?? 'Sistema',
+            ])->values(),
+        ]);
+    }
+
+    public function destinos(Matricula $matricula): JsonResponse
+    {
+        abort_unless($matricula->sede_id === $this->sedeId(), 404);
+        $grupos = Curso::deSede($this->sedeId())->where('programa_id', $matricula->programa_id)
+            ->with(['programa.modulos', 'historialSesiones', 'cortesModulos'])->get();
+        $bloqueados = $grupos->reject(fn (Curso $c) => $c->cerrado())
+            ->mapWithKeys(fn (Curso $c) => [$c->id => $this->matriculas->noAlcanza($c, $matricula, $matricula->estado === 'activo')])
+            ->filter();
+
+        return response()->json(['no_alcanza' => (object) $bloqueados->all(), 'grupo_id' => $matricula->curso_id, 'estado' => $matricula->estado]);
+    }
+
     public function store(MatriculaRequest $request): JsonResponse
     {
         $estudiante = $request->estudiante();
         $grupo      = $request->grupo();
-        $m = $this->matriculas->matricular($estudiante, $grupo, $request->pagoMatricula());
+        if (($request->filled('programa_id') && $request->integer('programa_id') !== $grupo->programa_id)
+            || ($request->filled('jornada_grupo') && $request->input('jornada_grupo') !== $grupo->jornada)) {
+            abort(409, 'El grupo cambió de carrera o jornada. Recarga la página antes de matricular.');
+        }
+        $m = $this->matriculas->matricular($estudiante, $grupo, $request->pagoMatricula(),
+            $request->input('jornada_confirmada'), $request->integer('carrera_confirmada'));
 
         $pagada = $request->pagoMatricula() ? ' y pagó el derecho de matrícula' : '';
-        Auditoria::registrar('crear', $m, "Matriculó a {$estudiante->name} en {$grupo->programa->nombre}, {$grupo->nombre} ({$grupo->codigo}){$pagada}.");
+        Auditoria::registrar('crear', $m, "Matriculó a {$estudiante->name} en {$grupo->programa->nombre}, {$grupo->nombre} ({$grupo->codigo}), jornada {$grupo->jornada}{$pagada}.");
 
         return response()->json([
             'ok'      => true,
@@ -132,8 +157,14 @@ class MatriculaController extends Controller
 
     public function cambiarGrupo(CambioGrupoRequest $request, Matricula $matricula): JsonResponse
     {
+        if ($request->filled('origen_id') && $request->integer('origen_id') !== $matricula->curso_id) {
+            abort(409, 'El estudiante cambió de grupo. Recarga la ficha antes de continuar.');
+        }
         $anterior = $matricula->curso;
         $nuevo    = $request->grupo();
+        if ($anterior->jornada !== $nuevo->jornada && $request->input('jornada_confirmada') !== $nuevo->jornada) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['curso_id' => 'Confirma el cambio de jornada antes de trasladar al estudiante.']);
+        }
         $this->matriculas->cambiarGrupo($matricula, $nuevo);
 
         $nombre = $matricula->estudiante->name;
@@ -147,6 +178,10 @@ class MatriculaController extends Controller
         $estado = $request->input('estado');
         $fecha  = Carbon::parse($request->input('fecha'));
         $grupo  = $request->grupo();
+        if ($estado === 'activo' && $grupo && $matricula->curso?->jornada !== $grupo->jornada
+            && $request->input('jornada_confirmada') !== $grupo->jornada) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['curso_id' => 'Confirma la nueva jornada antes de reintegrar al estudiante.']);
+        }
         $this->matriculas->cambiarEstado($matricula, $estado, $fecha, $request->input('motivo'), $grupo);
 
         $nombre = $matricula->estudiante->name;
@@ -270,7 +305,7 @@ class MatriculaController extends Controller
     }
 
     /** Forma que espera matriculas.js. */
-    private function matriculaParaVista(Matricula $m, Collection $historial): array
+    private function matriculaParaVista(Matricula $m): array
     {
         $e     = $m->estudiante;
         $total = $m->totalCuotas($m->pagos);
@@ -364,12 +399,6 @@ class MatriculaController extends Controller
             // Diploma de grado de una carrera terminada (03-12-2026)
             'certificado'   => $m->certificado?->datos(route('admin.matriculas.certificado.archivo', $m)),
             'certificado_subir' => route('admin.matriculas.certificado.subir', $m),
-            'historial'     => $historial->map(fn (Auditoria $a) => [
-                'fecha'  => $a->created_at->format('Y-m-d H:i'),
-                'accion' => $a->accion,
-                'texto'  => $a->descripcion,
-                'quien'  => $a->usuario?->name ?? 'Sistema',
-            ])->values(),
         ], $this->pagos->resumen($m));
     }
 

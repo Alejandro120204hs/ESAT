@@ -17,6 +17,7 @@ class EstadoSistemaService
 {
     /** Clave de `configuraciones` donde `pagos:vencer` deja la hora en que corrió. */
     public const TAREA = 'sistema_ultima_tarea_pagos';
+    public const GRUPOS = 'sistema_ultima_tarea_grupos';
 
     /** Cuántos errores recientes se muestran y cuánto se lee de cada registro (los más nuevos están al final). */
     private const ERRORES = 10;
@@ -30,6 +31,7 @@ class EstadoSistemaService
             'ahora'         => $ahora->format('Y-m-d H:i'),
             'correo'        => $this->correo(),
             'tarea'         => $this->tarea($ahora),
+            'grupos'        => $this->tarea($ahora, self::GRUPOS),
             'errores'       => $this->errores($ahora),
             'espacio'       => $this->espacio(),
             'configuracion' => $this->configuracion(),
@@ -54,9 +56,9 @@ class EstadoSistemaService
     }
 
     /** La tarea diaria (`pagos:vencer`, 00:10): bien si corrió en las últimas 26 horas. */
-    public function tarea(CarbonInterface $ahora): array
+    public function tarea(CarbonInterface $ahora, string $clave = self::TAREA): array
     {
-        $valor = Configuracion::valor(self::TAREA);
+        $valor = Configuracion::valor($clave);
         $ultima = $valor ? Carbon::parse($valor) : null;
         $estado = ! $ultima ? 'mal' : ($ultima->diffInHours($ahora) <= 26 ? 'bien' : 'aviso');
 

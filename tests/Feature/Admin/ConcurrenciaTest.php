@@ -40,6 +40,60 @@ class ConcurrenciaTest extends TestCase
         return $this->alIniciar($grupo, fn () => app(MatriculaService::class)->matricular(User::factory()->create(['role' => 'estudiante', 'sede_id' => $this->sede->id]), $grupo, null));
     }
 
+    public function test_reintentos_y_dos_cajas_no_duplican_un_abono(): void
+    {
+        $m = $this->matricula();
+        $url = "/admin/matriculas/{$m->id}/pagos";
+        $datos = ['valor' => 50000, 'fecha_pago' => today()->toDateString(), 'metodo_pago' => 'Transferencia',
+            'referencia' => 'TEST-123', 'operacion' => (string) \Illuminate\Support\Str::uuid()];
+        $recibo = $this->postJson($url, $datos)->assertOk()->json('recibo');
+        $this->postJson($url, $datos)->assertOk()->assertJsonPath('recibo', $recibo);
+        $this->postJson($url, ['valor' => 40000] + $datos)->assertStatus(409);
+        $datos['operacion'] = (string) \Illuminate\Support\Str::uuid();
+        $this->postJson($url, ['referencia' => ' test-123 '] + $datos)->assertJsonValidationErrors('referencia');
+        $this->assertSame(1, $m->recaudos()->count());
+        $this->assertEquals(50000, $m->pagos()->sum('abonado'));
+        app(PagoService::class)->anularRecaudo($m->recaudos()->sole(), 'Corregir caja');
+        $this->postJson($url, $datos)->assertOk();
+        $this->assertEquals(50000, $m->pagos()->sum('abonado'));
+    }
+
+    public function test_efectivo_permite_dos_abonos_reales_y_reintentar_el_ultimo_sin_deuda(): void
+    {
+        $m = $this->matricula();
+        $url = "/admin/matriculas/{$m->id}/pagos";
+        $datos = ['valor' => 100000, 'fecha_pago' => today()->toDateString(), 'metodo_pago' => 'Efectivo'];
+        foreach ([1, 2] as $i) {
+            $datos['operacion'] = (string) \Illuminate\Support\Str::uuid();
+            $this->postJson($url, $datos)->assertOk();
+        }
+        $this->postJson($url, $datos)->assertOk();
+        $this->assertSame(2, $m->recaudos()->count());
+    }
+
+    public function test_dos_traslados_desde_el_mismo_origen_dejan_una_lista(): void
+    {
+        $m = $this->matricula();
+        $a = $this->grupo($m->programa, 'Mañana', null, 'planificacion', '2027-02-01');
+        $b = $this->grupo($m->programa, 'Mañana', null, 'planificacion', '2027-02-02');
+        $url = "/admin/matriculas/{$m->id}/grupo";
+        $this->patchJson($url, ['curso_id' => $a->id, 'origen_id' => $m->curso_id])->assertOk();
+        $this->patchJson($url, ['curso_id' => $b->id, 'origen_id' => $m->curso_id])->assertStatus(409);
+        $this->assertSame($a->id, $m->fresh()->curso_id);
+        $this->assertSame([$a->id], $m->estudiante->cursosComoEstudiante()->pluck('cursos.id')->all());
+        $this->assertDatabaseHas('matricula_grupos', ['matricula_id' => $m->id, 'curso_id' => $a->id, 'hasta' => null]);
+    }
+
+    public function test_el_control_de_consistencia_detecta_una_lista_sobrante_sin_corregirla(): void
+    {
+        $m = $this->matricula();
+        $this->artisan('esat:consistencia')->assertExitCode(0);
+        $otro = $this->grupo($m->programa, 'Mañana', null, 'planificacion', '2027-02-01');
+        $m->estudiante->cursosComoEstudiante()->attach($otro->id);
+        $this->artisan('esat:consistencia')->expectsOutput('Vínculos de lista sin matrícula que los justifique · 1')->assertExitCode(1);
+        $this->assertDatabaseHas('curso_estudiante', ['curso_id' => $otro->id, 'estudiante_id' => $m->estudiante_id]);
+    }
+
     public function test_un_segundo_envio_no_crea_otra_matricula_vigente(): void
     {
         $m = $this->matricula();

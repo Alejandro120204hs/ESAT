@@ -130,6 +130,35 @@ class MatriculasTest extends TestCase
 
     /* ── Cambio de grupo ── */
 
+    public function test_editar_el_grupo_exige_confirmar_cuantos_cambian_de_jornada(): void
+    {
+        $e = $this->estudiante('1070000001');
+        $g = $this->grupo($this->programa, 'Mañana', null, 'planificacion', '2027-02-08');
+        $this->matricular($e, $g)->assertOk();
+        $url = "/admin/cursos/{$g->id}";
+        $datos = ['programa_id' => $this->programa->id, 'jornada' => 'Tarde', 'estado' => 'planificacion', 'fecha_inicio' => '2027-02-08'];
+        $this->putJson($url, $datos)->assertJsonValidationErrors('jornada');
+        $this->putJson($url, $datos + ['jornada_anterior' => 'Mañana', 'confirmar_inscritos' => 2])->assertJsonValidationErrors('jornada');
+        $this->putJson($url, $datos + ['jornada_anterior' => 'Mañana', 'confirmar_inscritos' => 1])->assertOk();
+        $this->assertSame('Tarde', $g->fresh()->jornada);
+    }
+
+    public function test_historial_paginado_y_destinos_solo_para_la_sede(): void
+    {
+        $e = $this->estudiante('1070000001');
+        $this->matricular($e, $this->grupoA)->assertOk();
+        $m = $e->matriculas()->sole();
+        for ($i = 0; $i < 26; $i++) {
+            \App\Models\Sistema\Auditoria::registrar('editar', $m, "Movimiento {$i}");
+        }
+        $url = "/admin/matriculas/{$m->id}";
+        $antes = $this->getJson("$url/historial")->assertOk()->assertJsonCount(25, 'historial')->json('antes');
+        $this->getJson("$url/historial?antes=$antes")->assertOk()->assertJsonPath('historial.0.texto', 'Movimiento 0');
+        $otro = \App\Models\User::factory()->create(['role' => 'admin', 'sede_id' => $this->otraSede()->id]);
+        $this->actingAs($otro)->getJson("$url/historial")->assertNotFound();
+        $this->getJson("$url/destinos")->assertNotFound();
+    }
+
     public function test_cambia_de_grupo_dentro_del_mismo_programa(): void
     {
         $e = $this->estudiante('1070000001');
@@ -137,7 +166,8 @@ class MatriculasTest extends TestCase
         $m = $e->matriculas()->first();
         $grupoB = $this->grupo($this->programa, 'Tarde', null, 'activo', '2027-02-01');
 
-        $this->actingAs($this->admin)->patchJson("/admin/matriculas/{$m->id}/grupo", ['curso_id' => $grupoB->id])->assertOk();
+        $this->actingAs($this->admin)->patchJson("/admin/matriculas/{$m->id}/grupo", ['curso_id' => $grupoB->id])->assertJsonValidationErrors('curso_id');
+        $this->actingAs($this->admin)->patchJson("/admin/matriculas/{$m->id}/grupo", ['curso_id' => $grupoB->id, 'jornada_confirmada' => $grupoB->jornada])->assertOk();
 
         $this->assertSame($grupoB->id, $m->fresh()->curso_id);
         $this->assertSame(0, $this->grupoA->fresh()->estudiantesActivos()->count(), 'Libera el cupo del grupo anterior');
@@ -282,7 +312,8 @@ class MatriculasTest extends TestCase
 
         // Se reintegra a un grupo que empieza en febrero: el derecho vence ese día
         $grupoB = $this->grupo($this->programa, 'Tarde', null, 'activo', '2027-02-01');
-        $this->estado($m, ['estado' => 'activo', 'fecha' => '2027-01-20', 'curso_id' => $grupoB->id])->assertOk();
+        $this->estado($m, ['estado' => 'activo', 'fecha' => '2027-01-20', 'curso_id' => $grupoB->id])->assertJsonValidationErrors('curso_id');
+        $this->estado($m, ['estado' => 'activo', 'fecha' => '2027-01-20', 'curso_id' => $grupoB->id, 'jornada_confirmada' => $grupoB->jornada])->assertOk();
         $this->assertSame('2027-02-01', $derecho->fresh()->fecha_vencimiento->toDateString());
     }
 

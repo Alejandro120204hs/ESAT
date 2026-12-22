@@ -56,6 +56,17 @@ class AdministradorController extends Controller
     /** Activa o desactiva la cuenta. Desactivada pierde la sesión en su siguiente petición (EnsureAccountIsEnabled). */
     public function toggleActivo(User $administrador): JsonResponse
     {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($administrador) {
+            \App\Models\Institucional\Configuracion::bloquear('estado_admin_general');
+            $actual = User::whereKey($administrador->id)->lockForUpdate()->firstOrFail();
+            abort_if($actual->activo !== $administrador->activo, 409, 'El estado de esta cuenta ya cambió. Recarga la página.');
+
+            return $this->cambiarActivo($actual);
+        });
+    }
+
+    private function cambiarActivo(User $administrador): JsonResponse
+    {
         $this->asegurarAdmin($administrador);
         // ESAT nunca se queda sin quien la maneje: el último Admin activo no se desactiva (primero se crea o activa otro)
         if ($administrador->activo && ! User::where('role', RolUsuario::AdminGeneral)->where('activo', true)->whereKeyNot($administrador->id)->exists()) {

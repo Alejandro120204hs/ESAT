@@ -82,6 +82,41 @@ class InscripcionTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_cambiar_de_carrera_al_matricular_exige_confirmar_el_destino(): void
+    {
+        $this->postJson('/inscripcion', $this->datos())->assertOk();
+        auth()->logout();
+        $e = User::where('numero_documento', '1070612345')->sole();
+        $e->documentos()->update(['entregado_en' => now()]);
+        $otra = $this->programa(['Noche']);
+        $grupo = $this->grupo($otra, 'Noche', null, 'planificacion', '2027-02-08');
+        $datos = ['estudiante_id' => $e->id, 'curso_id' => $grupo->id];
+        $this->actingAs($this->admin)->postJson('/admin/matriculas', $datos)->assertJsonValidationErrors('curso_id');
+        $this->postJson('/admin/matriculas', $datos + ['carrera_confirmada' => $otra->id])->assertOk();
+        $this->assertSame($this->programa->id, Inscripcion::sole()->programa_id);
+        $this->assertSame($otra->id, $e->matriculas()->sole()->programa_id);
+    }
+
+    public function test_cambiar_jornada_exige_confirmar_la_del_grupo(): void
+    {
+        $this->postJson('/inscripcion', $this->datos())->assertOk();
+        auth()->logout();
+        $e = User::where('numero_documento', '1070612345')->sole();
+        $e->documentos()->update(['entregado_en' => now()]);
+        $grupo = $this->grupo($this->programa, 'Mañana', null, 'planificacion', '2027-02-08');
+        $this->actingAs($this->admin);
+        $datos = ['estudiante_id' => $e->id, 'curso_id' => $grupo->id];
+        foreach ([null, 'Tarde'] as $confirmada) {
+            $this->postJson('/admin/matriculas', $datos + ['jornada_confirmada' => $confirmada])
+                ->assertUnprocessable()->assertJsonValidationErrors('curso_id');
+        }
+        $this->assertDatabaseMissing('matriculas', ['estudiante_id' => $e->id]);
+        $this->assertSame('pendiente', Inscripcion::sole()->estado);
+        $this->postJson('/admin/matriculas', $datos + ['jornada_confirmada' => 'Mañana'])->assertOk();
+        $this->assertDatabaseHas('matriculas', $datos);
+        $this->assertSame('matriculada', Inscripcion::sole()->estado);
+    }
+
     public function test_la_administracion_la_ve_y_al_matricular_queda_atendida(): void
     {
         $this->postJson('/inscripcion', $this->datos())->assertOk();

@@ -2,7 +2,7 @@
 
 {{-- Página de una escuela: sus programas con la foto, el lema y la entrada de
      cada uno (los mismos textos de las páginas de programa, en
-     config/contenido.php). Escuela y orden de programas: config/sitio.php. --}}
+     config/contenido.php). La oferta se consulta en CatalogoPublico. --}}
 
 @php
     $n = count($programas);
@@ -46,7 +46,7 @@
                 @php $fp = $foto($p['foto_portada']); if ($fp) { $conFoto++; } @endphp
                 <article class="sub-fila {{ $fp ? ($conFoto % 2 === 0 ? 'es-invertida' : '') : 'sin-foto' }}">
                     @if ($fp)
-                        <a href="{{ route('programas.' . $p['slug']) }}" class="sub-fila-foto" data-revelar="mascara" tabindex="-1" aria-hidden="true">
+                        <a href="{{ $urlPrograma($p['slug']) }}" class="sub-fila-foto" data-revelar="mascara" tabindex="-1" aria-hidden="true">
                             <img src="{{ $fp['src'] }}" @if ($fp['srcset']) srcset="{{ $fp['srcset'] }}" sizes="(max-width: 900px) 100vw, 50vw" @endif alt="" loading="lazy" decoding="async" data-parallax="0.06">
                         </a>
                     @endif
@@ -55,7 +55,7 @@
                             @unless ($fp)
                                 <span class="sub-fila-icono"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $escuela['icono'] }}"/></svg></span>
                             @endunless
-                            <a href="{{ route('programas.' . $p['slug']) }}">{{ $p['nombre'] }}</a>
+                            <a href="{{ $urlPrograma($p['slug']) }}">{{ $p['nombre'] }}</a>
                         </h2>
                         <p class="sub-fila-lema">{{ $p['lema'] }}</p>
                         <p>{{ $p['intro'] }}</p>
@@ -65,7 +65,7 @@
                             @endforeach
                         </ul>
                         <div class="sub-fila-acciones">
-                            <a href="{{ route('programas.' . $p['slug']) }}" class="btn btn-navy">
+                            <a href="{{ $urlPrograma($p['slug']) }}" class="btn btn-navy">
                                 Ver el programa
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ico-arrow"/></svg>
                             </a>
@@ -82,13 +82,14 @@
 
     @include('paginas.partes.respaldo')
 
+    @if ($otrasEscuelas)
     {{-- ============ OTRAS ESCUELAS ============ --}}
     <section class="sub-otras-lineas">
         <div class="section-inner">
             <h2 data-revelar>Otras escuelas de ESAT</h2>
             <ul class="sub-chips" data-revelar="escalonar">
                 @foreach ($otrasEscuelas as $otra)
-                    <li><a href="{{ route('escuelas.' . $otra['slug']) }}">
+                    <li><a href="{{ $urlEscuela($otra['slug']) }}">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ $otra['icono'] }}"/></svg>
                         {{ $otra['nombre'] }}
                     </a></li>
@@ -96,4 +97,5 @@
             </ul>
         </div>
     </section>
+    @endif
 @endsection

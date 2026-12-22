@@ -565,6 +565,13 @@
             fecha_inicio: valor('cur-inp-inicio'),
             estado: cbEstado.value()
         };
+        var original = data.find(function (x) { return x.id === editandoId; });
+        if (original && original.vigentes && original.jornada !== cuerpo.jornada) {
+            if (!window.confirm('El cambio de ' + original.jornada + ' a ' + cuerpo.jornada +
+                ' afecta a ' + original.vigentes + ' matrícula(s) vigente(s). ¿Confirmas el cambio de jornada?')) return;
+            cuerpo.jornada_anterior = original.jornada;
+            cuerpo.confirmar_inscritos = original.vigentes;
+        }
         btnWizNext.disabled = true;
         enviar(editandoId ? 'PUT' : 'POST', editandoId ? '/admin/cursos/' + editandoId : '/admin/cursos', cuerpo)
             .then(function (r) { recargarConAviso(r.mensaje); })
